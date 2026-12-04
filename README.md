@@ -323,22 +323,23 @@ report id or an unknown order's PDF, which CashCtrl answers with HTTP 404. An un
 order's ZIP is no refusal: CashCtrl answers it with a ZIP at HTTP 200, which is written,
 so the ids come from `list_orders` (`docs/upstream/OBSERVED.md`).
 
-- **Cut at 100.** Upstream documents `limit` as the records a file holds, 100 when it is
-  left out (the account export, like its list, takes no `limit`): read the list task's
-  `meta.total` first and pass a `limit` of at least that. The person and the order file
-  without `limit` say so in `meta.notes`; the journal's CSV file held every entry of 2025
-  with `limit` 5 sent, so `download_journal_entries` states no bound
-  (`docs/upstream/OBSERVED.md`, https://github.com/xippios/sdk-cashctrl/issues/183).
+- **No bound by `limit`.** Upstream documents `limit` as the records a file holds, 100
+  when it is left out (the account export, like its list, takes no `limit`), but its files
+  held more: the journal's CSV and Excel file every entry of 2025, the person file and the
+  vCards twelve persons and the order file six orders, each with a smaller `limit` sent.
+  `limit` is sent as given, and no file states a bound, in its docstring or in
+  `meta.notes` (`docs/upstream/OBSERVED.md`,
+  https://github.com/xippios/sdk-cashctrl/issues/183).
 - **Personal identifiers.** Without `columns`, `download_persons` sends none, and the
   file holds upstream's default columns, ten labels such as `Name` and `E-Mail Work`,
   none of them `ssn` or an `iban` (`docs/upstream/OBSERVED.md`); `tasks.PERSON_COLUMNS`
   names the fields `list_persons` returns. A caller that names `ssn` or `iban` in
   `columns` gets them, deliberately (sdk-core ADR-0017). The vCards are served whatever
-  they hold: a vCard may carry a person's bank account numbers and social security
-  number, which no `columns` keeps out. An order
-  document is what its recipient gets: an invoice's QR-bill may carry the
-  organisation's IBAN or QR-IBAN and the recipient's name and address. Where a file
-  goes is the caller's choice.
+  they hold: a vCard carries the IBAN of a person's bank account, as `X-CASHCTRL-IBAN`,
+  which no `columns` keeps out, though not the AHV number (`docs/upstream/OBSERVED.md`).
+  An order document is what its recipient gets: an invoice's QR-bill may carry the
+  organisation's IBAN or QR-IBAN and the recipient's name and address. Where a file goes
+  is the caller's choice.
 - **Reports.** A report file that holds a payroll or people report is refused before
   its download, by `get_report_data`'s rule (Status below) on the types the report tree
   shows right then, one request; a collection holding one is refused whole. Anything
@@ -442,10 +443,10 @@ files, is taken by the write tools and by the files but the report files, which 
 | `GET report/element/data.json` (Read JSON data) | `get_report_data` | `cashctrl_get_report_data` | available; rows as upstream sends them; payroll and people reports refused |
 | `GET history/list.json` (List history) | `list_history` | `cashctrl_list_history` | available; paged; HTTP route is `POST` |
 | `GET order/document/read.pdf`, `read.zip` (Download PDF, ZIP) | `download_order_document` | none, Python only | available; one PDF, or a ZIP of one PDF per order, to `dest`; a ZIP is served for an id no order has; an invoice's QR-bill may carry the organisation's IBAN or QR-IBAN and the recipient's address |
-| `GET journal/list.csv`, `list.xlsx`, `list.pdf` (Export to CSV, Excel, PDF) | `download_journal_entries` | none, Python only | available; a file to `dest`; `limit` sent as given, which the CSV file did not keep to |
+| `GET journal/list.csv`, `list.xlsx`, `list.pdf` (Export to CSV, Excel, PDF) | `download_journal_entries` | none, Python only | available; a file to `dest`; `limit` sent as given, which the files did not keep to |
 | `GET account/list.csv`, `list.xlsx`, `list.pdf` (Export to CSV, Excel, PDF) | `download_accounts` | none, Python only | available; a file to `dest`; every matching account |
-| `GET person/list.csv`, `list.xlsx`, `list.pdf`, `list.vcf` (Export to CSV, Excel, PDF, vCard) | `download_persons` | none, Python only | available; a file to `dest`; at most `limit`, upstream's default 100; upstream's default columns, without `ssn` and `iban`, unless `columns` names them; a vCard served whatever it holds |
-| `GET order/list.csv`, `list.xlsx`, `list.pdf` (Export to CSV, Excel, PDF) | `download_orders` | none, Python only | available; a file to `dest`; at most `limit`, upstream's default 100 |
+| `GET person/list.csv`, `list.xlsx`, `list.pdf`, `list.vcf` (Export to CSV, Excel, PDF, vCard) | `download_persons` | none, Python only | available; a file to `dest`; `limit` sent as given, which the files did not keep to; upstream's default columns, without `ssn` and `iban`, unless `columns` names them; a vCard served whatever it holds, the IBAN in it |
+| `GET order/list.csv`, `list.xlsx`, `list.pdf` (Export to CSV, Excel, PDF) | `download_orders` | none, Python only | available; a file to `dest`; `limit` sent as given, which the files did not keep to |
 | `GET report/element/download.pdf`, `download.xlsx`, `download.csv`, `download.xml` (Download PDF, Excel, CSV, XML) | `download_report` | none, Python only | available; a file to `dest`; payroll and people reports refused; XML only where upstream's validation passes |
 | `GET report/collection/download.pdf`, `download.xlsx`, `download.csv` (Download PDF, Excel, CSV) | `download_report_collection` | none, Python only | available; a file to `dest`, the CSV files in a ZIP; refused whole when it holds a payroll or people report |
 | `GET report/collection/download_annualreport.pdf` (Download annual report) | `download_annual_report` | none, Python only | available; a PDF to `dest`; refused as its collection would be |

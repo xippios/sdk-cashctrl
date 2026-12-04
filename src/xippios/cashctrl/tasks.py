@@ -59,9 +59,10 @@ the person file holds the columns its caller names, ``ssn`` or ``iban`` among th
 deliberately, or else upstream's default columns, which name neither, and an invoice's
 QR-bill may carry the organisation's IBAN or QR-IBAN (sdk-core ADR-0017). A report file is
 refused by ``get_report_data``'s type rule on the tree read right before its download
-(``_tree_now``), but no key is dropped from a file. The person and the order file without
-``limit``, and a task without ``fiscal_period_id``, say so in ``meta.notes``
-(``NO_LIMIT_NOTE``, ``NO_PERIOD_NOTE``, ``NO_PERIOD_ASSUMED_NOTE``).
+(``_tree_now``), but no key is dropped from a file. A task without ``fiscal_period_id``
+says so in ``meta.notes`` (``NO_PERIOD_NOTE``, ``NO_PERIOD_ASSUMED_NOTE``); a list file
+says nothing of ``limit``, since upstream's files held more records than the ``limit``
+sent (``docs/upstream/OBSERVED.md``).
 """
 
 import os
@@ -311,25 +312,11 @@ NO_PERIOD_ASSUMED_NOTE = (
 ``docs/upstream/OBSERVED.md`` holds the current period for the journal, order and account
 lists, and ``docs/upstream/order.md`` for the order categories.
 """
-NO_LIMIT_NOTE = "No limit was sent, so upstream exported at most 100 records, its default."
-"""The note of the person and the order file called without ``limit``: a longer list is cut
-at 100.
-
-The account file takes no ``limit``, since its list documents none and the file holds every
-account (https://github.com/xippios/sdk-cashctrl/issues/76). The journal's file gets no note:
-upstream's CSV held more entries than the ``limit`` sent (``docs/upstream/OBSERVED.md``,
-https://github.com/xippios/sdk-cashctrl/issues/183).
-"""
 
 
 def _period_notes(fiscal_period_id: int | None, note: str = NO_PERIOD_NOTE) -> list[str]:
     """``note`` when no ``fiscal_period_id`` was given, else no note."""
     return [note] if fiscal_period_id is None else []
-
-
-def _limit_notes(limit: int | None) -> list[str]:
-    """``NO_LIMIT_NOTE`` when the person or the order file was given no ``limit``, else none."""
-    return [NO_LIMIT_NOTE] if limit is None else []
 
 
 def _meta(
@@ -2128,9 +2115,10 @@ async def download_persons_async(
 
     The file is upstream's export of the people list (``person/list.csv``, ``list.xlsx``,
     ``list.pdf``, or the vCard file ``list.vcf``) with the filters of ``list_persons``.
-    A vCard is served whatever it holds: a card may carry a person's bank account numbers
-    (IBAN) and social security number (AHV number), which no ``columns`` keeps out, so
-    where it goes is the caller's choice (sdk-core ADR-0017). Without ``columns`` it sends
+    A vCard is served whatever it holds: a card carries the IBAN of a person's bank account,
+    as ``X-CASHCTRL-IBAN``, which no ``columns`` keeps out, though not the AHV number
+    (``docs/upstream/OBSERVED.md``), so where it goes is the caller's choice (sdk-core
+    ADR-0017). Without ``columns`` it sends
     none, and the file holds upstream's default columns: ten, named by labels in the
     organisation's language (``No.``, ``Name``, ``E-Mail Work``, ``Phone Work``,
     ``Address``, ``Zip``, ``Location``, ``Country``, ``Attachments``, ``Notes``), none
@@ -2143,18 +2131,18 @@ async def download_persons_async(
     or cached; no MCP tool or HTTP route serves it (``BULK_TASKS``). ``data`` describes
     it: ``path``, ``bytes``, ``content_type``, ``filename`` and ``retrieved_at``.
 
-    Upstream exports at most ``limit`` persons, 100 when ``limit`` is left out: read
-    ``meta.total`` of ``list_persons`` with the same filters first (``limit=1`` is one
-    request) and pass a ``limit`` of at least that, or a longer list is cut at 100, as
-    ``meta.notes`` then says. A refusal (HTTP 200 with ``success: false``) raises
-    ``RequestRejected`` and writes nothing, and a file already at ``dest`` stays as it
-    was. Arguments upstream would ignore are refused before anything is sent, as by
-    ``list_persons``.
+    ``limit`` is sent as given, but upstream's Excel file and vCards held twelve persons
+    with ``limit`` 2 sent (``docs/upstream/OBSERVED.md``), so neither ``limit`` nor its
+    absence is known to bound the file, and ``meta.notes`` says nothing of it
+    (https://github.com/xippios/sdk-cashctrl/issues/183). A refusal (HTTP 200 with
+    ``success: false``) raises ``RequestRejected`` and writes nothing, and a file already
+    at ``dest`` stays as it was. Arguments upstream would ignore are refused before
+    anything is sent, as by ``list_persons``.
 
     Args:
         org: A declared organisation name, e.g. ``demo``.
-        format: The file: ``csv``, ``xlsx`` (Excel), ``pdf`` or ``vcf`` (vCard, which may
-            carry bank account and social security numbers).
+        format: The file: ``csv``, ``xlsx`` (Excel), ``pdf`` or ``vcf`` (vCard, which
+            carries the IBAN of a person's bank account).
         dest: The file to write, e.g. ``"customers.csv"``, in a directory that exists; a
             file there is replaced once the export is complete.
         query: Full-text search, e.g. ``"Muster"``.
@@ -2179,7 +2167,8 @@ async def download_persons_async(
             ``name`` (upstream's default) or ``nr``; upstream ignores one it does not know.
         dir: ``ASC`` (upstream's default) or ``DESC``.
         start: The offset of the first person, e.g. ``100``; upstream's default is 0.
-        limit: The most persons the file holds, e.g. ``500``; upstream's default is 100.
+        limit: Sent as ``limit``, e.g. ``500``, "the number of entries to retrieve" by
+            upstream's documentation, which the files did not keep to.
         lang: The language of the file's labels and texts that upstream writes: ``de``,
             ``fr``, ``it`` or ``en``, e.g. ``de``; upstream's default when left out.
     """
@@ -2221,7 +2210,7 @@ async def download_persons_async(
         query_sent,
         path="person/list",
         wrappers=_PERSON_EXPORTS,
-        notes=_limit_notes(limit),
+        notes=[],
     )
 
 
@@ -2259,14 +2248,15 @@ async def download_orders_async(
     (``BULK_TASKS``). ``data`` describes the file: ``path``, ``bytes``,
     ``content_type``, ``filename`` and ``retrieved_at``.
 
-    Upstream exports at most ``limit`` orders, 100 when ``limit`` is left out: read
-    ``meta.total`` of ``list_orders`` with the same filters first (``limit=1`` is one
-    request) and pass a ``limit`` of at least that, or a longer list is cut at 100, as
-    ``meta.notes`` then says. Pass ``fiscal_period_id`` for a reproducible file; without
-    it upstream uses the API user's current period, as ``meta.notes`` says. A refusal (HTTP 200 with
-    ``success: false``) raises ``RequestRejected`` and writes nothing, and a file
-    already at ``dest`` stays as it was. Arguments upstream would ignore are refused
-    before anything is sent, as by ``list_orders``.
+    ``limit`` is sent as given, but upstream's CSV and Excel file held six orders with
+    ``limit`` 2 sent (``docs/upstream/OBSERVED.md``), so neither ``limit`` nor its absence
+    is known to bound the file, and ``meta.notes`` says nothing of it
+    (https://github.com/xippios/sdk-cashctrl/issues/183). Pass ``fiscal_period_id`` for a
+    reproducible file; without it upstream uses the API user's current period, as
+    ``meta.notes`` says. A refusal (HTTP 200 with ``success: false``) raises
+    ``RequestRejected`` and writes nothing, and a file already at ``dest`` stays as it was.
+    Arguments upstream would ignore are refused before anything is sent, as by
+    ``list_orders``.
 
     Args:
         org: A declared organisation name, e.g. ``demo``.
@@ -2296,7 +2286,8 @@ async def download_orders_async(
             ``date`` (upstream's default) or ``nr``; upstream ignores one it does not know.
         dir: ``DESC`` (upstream's default) or ``ASC``.
         start: The offset of the first order, e.g. ``100``; upstream's default is 0.
-        limit: The most orders the file holds, e.g. ``500``; upstream's default is 100.
+        limit: Sent as ``limit``, e.g. ``500``, "the number of entries to retrieve" by
+            upstream's documentation, which the files did not keep to.
         lang: The language of the file's labels and texts that upstream writes: ``de``,
             ``fr``, ``it`` or ``en``, e.g. ``de``; upstream's default when left out.
     """
@@ -2336,7 +2327,7 @@ async def download_orders_async(
         query_sent,
         path="order/list",
         wrappers=_ORDER_EXPORTS,
-        notes=[*_period_notes(fiscal_period_id), *_limit_notes(limit)],
+        notes=_period_notes(fiscal_period_id),
     )
 
 
