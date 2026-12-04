@@ -1,0 +1,45 @@
+{
+  "recorded_at": "2026-12-04T16:43:55.068929Z",
+  "request": {
+    "body": "company=xippios-live+Bank+Fixture+GmbH&bankAccounts=%5B%7B%22iban%22%3A%22REDACTED%22%2C%22type%22%3A%22DEFAULT%22%7D%5D&isCustomer=true&language=DE&nr=xippios-live",
+    "body_base64": false,
+    "content_type": "application/x-www-form-urlencoded; charset=UTF-8",
+    "method": "POST",
+    "url": "https://demo.cashctrl.com/api/v1/person/create.json"
+  },
+  "response": {
+    "body": "{\"success\":true,\"message\":\"Person saved\",\"insertId\":80}",
+    "body_base64": false,
+    "headers": [
+      [
+        "cache-control",
+        "must-revalidate"
+      ],
+      [
+        "content-type",
+        "application/json;charset=utf-8"
+      ],
+      [
+        "date",
+        "Fri, 04 Dec 2026 16:43:56 GMT"
+      ],
+      [
+        "etag",
+        "\"1796069196179\""
+      ],
+      [
+        "set-cookie",
+        "REDACTED"
+      ],
+      [
+        "via",
+        "1.1 Caddy"
+      ],
+      [
+        "x-cashctrl-requests-left",
+        "299"
+      ]
+    ],
+    "status": 200
+  }
+}

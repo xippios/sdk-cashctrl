@@ -1,0 +1,41 @@
+{
+  "recorded_at": "2026-12-04T16:44:14.066262Z",
+  "request": {
+    "body": "id=369&amount=100&creditId=42&debitId=3&allocations=%5B%7B%22share%22%3A1%2C%22toCostCenterId%22%3A1%7D%5D&currencyRate=1&dateAdded=2026-10-24&items=%5B%7B%22accountId%22%3A3%2C%22debit%22%3A100%7D%2C%7B%22accountId%22%3A42%2C%22allocations%22%3A%5B%7B%22share%22%3A1%2C%22toCostCenterId%22%3A1%7D%5D%2C%22credit%22%3A100%7D%5D&title=xippios-live+fixture+line+allocations+updated",
+    "body_base64": false,
+    "content_type": "application/x-www-form-urlencoded; charset=UTF-8",
+    "method": "POST",
+    "url": "https://demo.cashctrl.com/api/v1/journal/update.json"
+  },
+  "response": {
+    "body": "{\"success\":true,\"message\":\"Book entry saved\",\"insertId\":369}",
+    "body_base64": false,
+    "headers": [
+      [
+        "cache-control",
+        "must-revalidate"
+      ],
+      [
+        "content-type",
+        "application/json;charset=utf-8"
+      ],
+      [
+        "date",
+        "Fri, 04 Dec 2026 16:44:14 GMT"
+      ],
+      [
+        "etag",
+        "\"1796069196179\""
+      ],
+      [
+        "via",
+        "1.1 Caddy"
+      ],
+      [
+        "x-cashctrl-requests-left",
+        "299"
+      ]
+    ],
+    "status": 200
+  }
+}

@@ -669,12 +669,6 @@ def item_values(order: OrderDetailProjection) -> list[dict[str, Any]]:
     return [item.model_dump(exclude={"id", "allocations"}) for item in order.items]
 
 
-def key_of(item: object, key: str) -> object:
-    """One key of an item a read model keeps as sent, such as a bank account."""
-    assert isinstance(item, dict), "an item of the list is an object"
-    return item.get(key)
-
-
 def derived_except(values: dict[str, Any], changed: str) -> dict[str, Any]:
     """The fields an update derives from the record, but the one the test changed."""
     return {name: value for name, value in values.items() if name != changed}
@@ -818,10 +812,9 @@ async def test_person_create_update_delete(demo_org: str) -> None:
         after = person_values(read_back.data)
         assert after["department"] == MARK
         assert derived_except(after, "department") == derived_except(before, "department")
-        shown = read_back.data.bank_accounts
-        assert [key_of(account, "type") for account in shown] == ["DEFAULT"]
+        assert [account.type for account in read_back.data.bank_accounts] == ["DEFAULT"]
         stored = (await api.person_read(demo_org, created)).payload.bank_accounts
-        assert [str(key_of(account, "iban")).replace(" ", "").upper() for account in stored] == [
+        assert [str(account.iban).replace(" ", "").upper() for account in stored] == [
             EXAMPLE_IBAN
         ], "the iban as created, compared and never shown"
         deleted = await tasks_write.delete_person_async(demo_org, created, confirm=True)

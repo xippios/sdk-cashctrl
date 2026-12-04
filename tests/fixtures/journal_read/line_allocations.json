@@ -1,0 +1,45 @@
+{
+  "recorded_at": "2026-12-04T16:44:11.048076Z",
+  "request": {
+    "body": null,
+    "body_base64": false,
+    "content_type": null,
+    "method": "GET",
+    "url": "https://demo.cashctrl.com/api/v1/journal/read.json?id=369"
+  },
+  "response": {
+    "body": "{\"success\":true,\"data\":{\"id\":369,\"created\":\"2026-12-04 17:44:10.0\",\"createdBy\":\"API:REDACTED\",\"lastUpdated\":\"2026-12-04 17:44:10.0\",\"lastUpdatedBy\":\"API:REDACTED\",\"creditId\":42,\"debitId\":3,\"associateId\":null,\"taxId\":null,\"orderId\":null,\"orderBookEntryId\":null,\"statementId\":null,\"salaryBookEntryId\":null,\"inventoryId\":null,\"currencyId\":null,\"importEntryId\":null,\"recurrenceId\":null,\"items\":[{\"id\":11,\"journalId\":369,\"accountId\":3,\"taxId\":null,\"associateId\":null,\"description\":null,\"debit\":100,\"credit\":null,\"taxRate\":null,\"pos\":0,\"allocations\":[],\"amount\":100,\"accountName\":\"<values><de>Bank</de><en>Bank account</en><fr>Compte courant</fr><it>Conto corrente</it></values>\",\"associateName\":null,\"taxCode\":null},{\"id\":10,\"journalId\":369,\"accountId\":42,\"taxId\":null,\"associateId\":null,\"description\":null,\"debit\":null,\"credit\":100,\"taxRate\":null,\"pos\":1,\"allocations\":[{\"id\":3,\"fromJournalId\":369,\"fromJournalItemId\":10,\"toCostCenterId\":1,\"dimension\":1,\"share\":1,\"pos\":0,\"fullName\":\"100 Verkauf B\u00fcrom\u00f6bel\"}],\"amount\":100,\"accountName\":\"<values><de>Handelsertrag</de><en>Trading revenue</en><fr>Produits de marchandises</fr><it>Ricavi merci di rivendita</it></values>\",\"associateName\":null,\"taxCode\":null}],\"attachments\":[],\"allocations\":[{\"id\":3,\"fromJournalId\":369,\"fromJournalItemId\":10,\"toCostCenterId\":1,\"dimension\":1,\"share\":1,\"pos\":0,\"fullName\":\"100 Verkauf B\u00fcrom\u00f6bel\"}],\"type\":\"COLLECTIVE\",\"dateAdded\":\"2026-10-24 00:00:00.0\",\"title\":\"xippios-live fixture line allocations\",\"custom\":null,\"notes\":null,\"reference\":null,\"amount\":100,\"currencyRate\":1,\"accountIds\":\"[\\\"3\\\",\\\"42\\\"]\",\"itemsIndex\":\"1020 <values><de>Bank</de><en>Bank account</en><fr>Compte courant</fr><it>Conto corrente</it></values> 3200 <values><de>Handelsertrag</de><en>Trading revenue</en><fr>Produits de marchandises</fr><it>Ricavi merci di rivendita</it></values>\",\"itemsCount\":2,\"taxed\":false,\"taxRate\":null,\"attachmentCount\":0,\"allocationCount\":null,\"costCenterIds\":null,\"imported\":null,\"importedBy\":null,\"costCenterNumbers\":null,\"currencyCode\":null,\"startDate\":null,\"recurrence\":null,\"endDate\":null,\"daysBefore\":null,\"notifyType\":null,\"notifyPersonId\":null,\"notifyUserId\":null,\"nr\":null,\"notifyEmail\":null,\"associateName\":null,\"associates\":[],\"taxCode\":null,\"taxedItems\":[],\"defaultCurrencyAmount\":100,\"rows\":[{\"fcDebit\":100,\"fcCredit\":0,\"acDebit\":100,\"acCredit\":0,\"dcDebit\":100,\"dcCredit\":0,\"fcTax\":0,\"acTax\":0,\"dcTax\":0,\"taxPercentage\":null,\"accountId\":3,\"accountName\":\"1020 <values><de>Bank</de><en>Bank account</en><fr>Compte courant</fr><it>Conto corrente</it></values>\",\"isTaxed\":false,\"isTax\":false},{\"fcDebit\":0,\"fcCredit\":100,\"acDebit\":0,\"acCredit\":100,\"dcDebit\":0,\"dcCredit\":100,\"fcTax\":0,\"acTax\":0,\"dcTax\":0,\"taxPercentage\":null,\"accountId\":42,\"accountName\":\"3200 <values><de>Handelsertrag</de><en>Trading revenue</en><fr>Produits de marchandises</fr><it>Ricavi merci di rivendita</it></values>\",\"isTaxed\":false,\"isTax\":false}]}}",
+    "body_base64": false,
+    "headers": [
+      [
+        "cache-control",
+        "must-revalidate"
+      ],
+      [
+        "content-type",
+        "application/json;charset=utf-8"
+      ],
+      [
+        "date",
+        "Fri, 04 Dec 2026 16:44:11 GMT"
+      ],
+      [
+        "etag",
+        "\"1796069196179-gzip\""
+      ],
+      [
+        "vary",
+        "Accept-Encoding"
+      ],
+      [
+        "via",
+        "1.1 Caddy"
+      ],
+      [
+        "x-cashctrl-requests-left",
+        "299"
+      ]
+    ],
+    "status": 200
+  }
+}

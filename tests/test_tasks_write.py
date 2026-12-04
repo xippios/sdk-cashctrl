@@ -24,6 +24,13 @@ the marked purchase order 70 (created and deleted through the write tools, not
 recorded): its book entry 146 booked, read, updated, read back and deleted, and the entry
 150, booked on it through the create tool, read after the order's delete. The entry the
 seeded purchase order 5 booked from its items is ``order_bookentry_read/generated``.
+
+The stored lists (https://github.com/xippios/sdk-cashctrl/issues/77) record on 2026-12-04,
+each created, read, updated and deleted, the forms the tasks themselves sent: the person 80
+with a bank account (``bank_account``, the example IBAN for Switzerland that SWIFT's IBAN
+Registry publishes, ``REDACTED`` in every fixture), the journal entry 368 allocated to cost
+centre 1 (``allocations``), the collective entry 369 whose second line is
+(``line_allocations``) and the order 146 whose item is (``item_allocations``).
 """
 
 import inspect
@@ -47,6 +54,7 @@ from xippios.core import (
     XippiosError,
     tool_name,
 )
+from xippios.core import ValidationError as CoreValidationError
 from xippios.core.testing import (
     ReplayFixture,
     assert_time_between,
@@ -427,16 +435,23 @@ def test_update_journal_entry_refuses_stored_lists_it_cannot_carry(
 
 ALLOCATIONS = [{"share": 3, "toCostCenterId": 1}, {"share": 1.5, "toCostCenterId": 2}]
 """Two allocations under the keys the allocations table documents, split 3:1.5."""
+ALLOCATED = [{"share": 1, "toCostCenterId": 1}]
+"""The one allocation of each record recorded on 2026-12-04: all of it to cost centre 1."""
+ENTRY, LINE_ENTRY, BANK_PERSON, ALLOCATED_ORDER = 368, 369, 80, 146
+"""The records of 2026-12-04: an entry and a collective entry with allocations, a person
+with a bank account and an order whose item has an allocation."""
 
 UNCARRIED_ALLOCATIONS = [
     [{"share": 1}],
     [{"toCostCenterId": 1}],
-    [{"share": "a third", "toCostCenterId": 1}],
-    [1],
+    [{"share": 1, "toCostCenterId": 1, "dimension": 2}],
 ]
-"""Allocations outside the table's keys or value sets: no cost center, no share, a share that
-is no number, an item that is no object."""
-UNCARRIED_IDS = ["no-cost-center", "no-share", "share-not-a-number", "not-an-object"]
+"""Allocations the update cannot send back as stored: no cost center, no share, and one in a
+dimension other than ``1``, the one value seen, which the allocations table cannot send."""
+UNCARRIED_IDS = ["no-cost-center", "no-share", "another-dimension"]
+UNREAD_ALLOCATIONS = [[{"share": "a third", "toCostCenterId": 1}], [1]]
+"""Allocations the read model refuses: a share that is no number, an item that is no object."""
+UNREAD_IDS = ["share-not-a-number", "not-an-object"]
 
 
 def test_update_journal_entry_carries_its_allocations_back(
@@ -477,6 +492,61 @@ def test_update_journal_entry_refuses_allocations_it_cannot_carry(
     assert not write.called
     replaced = tasks_write.update_journal_entry(DEMO, JOURNAL_ENTRY, allocations=[])
     assert "allocations" not in preview_of(replaced).payload
+
+
+@pytest.mark.parametrize("stored", UNREAD_ALLOCATIONS, ids=UNREAD_IDS)
+def test_an_allocation_the_read_model_refuses_writes_nothing(
+    respx_mock: respx.MockRouter, fixtures_dir: Path, stored: list[Any]
+) -> None:
+    """Changed in memory: the read itself is refused, before any write."""
+    body = recorded_read(fixtures_dir, "journal_read", "for_update")
+    body["data"]["allocations"] = stored
+    serve_read(respx_mock, "journal/read.json", body)
+    write = respx_mock.post(f"{BASE}/journal/update.json")
+    with pytest.raises(CoreValidationError):
+        tasks_write.update_journal_entry(DEMO, JOURNAL_ENTRY, title="x", confirm=True)
+    assert not write.called
+
+
+def test_update_journal_entry_sends_a_collective_entrys_allocations_with_their_lines(
+    replay_fixture: ReplayFixture, fixtures_dir: Path
+) -> None:
+    """The recorded collective entry lists its line's allocation under the entry as well.
+
+    That copy names its line (``fromJournalItemId``) and the allocation's id, which the line
+    lists too. The update sends the allocation with its line alone, as the create did, never
+    as an allocation of the whole entry. The recorded update sent it at both levels and was
+    answered; its answer serves the confirmed call here, for a form without the entry's
+    ``allocations`` (conventions §10, kind 3).
+    """
+    replay_fixture("journal_read", "line_allocations")
+    recorded = recorded_body(fixtures_dir, "journal_update", "line_allocations")
+    title = "xippios-live fixture line allocations updated"
+    preview = preview_of(tasks_write.update_journal_entry(DEMO, LINE_ENTRY, title=title))
+    assert list(preview.payload.items()) == [
+        (name, value) for name, value in recorded if name != "allocations"
+    ]
+    lines = json.loads(preview.payload["items"])
+    assert [line.get("allocations") for line in lines] == [None, ALLOCATED]
+    update = replay_fixture("journal_update", "line_allocations")
+    result = tasks_write.update_journal_entry(DEMO, LINE_ENTRY, title=title, confirm=True)
+    assert sent_bodies(update)[-1] == dict(preview.payload)
+    assert isinstance(result.data, WriteResult)
+    assert (result.data.insert_id, result.data.message) == (LINE_ENTRY, "Book entry saved")
+
+
+def test_update_journal_entry_refuses_an_entrys_copy_of_a_line_allocation_no_line_lists(
+    respx_mock: respx.MockRouter, fixtures_dir: Path
+) -> None:
+    """The recorded collective entry, its line's allocation removed in memory, not the copy."""
+    body = recorded_read(fixtures_dir, "journal_read", "line_allocations")
+    body["data"]["items"][1]["allocations"] = []
+    serve_read(respx_mock, "journal/read.json", body)
+    with pytest.raises(
+        InvalidRequestError,
+        match="holds allocations, one outside the documented keys or value sets",
+    ):
+        tasks_write.update_journal_entry(DEMO, LINE_ENTRY, title="x")
 
 
 def test_update_journal_entry_carries_the_allocations_of_its_lines(
@@ -1216,7 +1286,9 @@ def test_a_previewed_record_leaves_out_ssn_and_iban(
     serve_read(respx_mock, "person/read.json", body)
     preview = preview_of(tasks_write.delete_person(DEMO, PERSON))
     assert isinstance(preview.before, PersonDetailProjection)
-    assert preview.before.bank_accounts == [{"type": "DEFAULT"}]
+    assert [a.model_dump(exclude_none=True) for a in preview.before.bank_accounts] == [
+        {"type": "DEFAULT"}
+    ]
     assert SSN not in preview.model_dump_json()
     assert IBAN not in preview.model_dump_json()
 
@@ -1286,15 +1358,17 @@ def test_update_person_carries_its_bank_accounts_back(
     [
         [{"iban": IBAN}],
         [{"type": "DEFAULT"}],
-        [{"iban": IBAN, "type": "SAVINGS"}],
-        [IBAN],
+        [{"iban": IBAN, "type": "DEFAULT", "currencyId": 2}],
     ],
-    ids=["no-type", "no-iban", "type-outside-the-value-set", "not-an-object"],
+    ids=["no-type", "no-iban", "with-a-currency"],
 )
 def test_update_person_refuses_a_bank_account_it_cannot_carry(
     respx_mock: respx.MockRouter, fixtures_dir: Path, stored: list[Any]
 ) -> None:
-    """Changed in memory: an account outside the table's keys or value sets is not guessed."""
+    """Changed in memory: an account the update cannot send back as stored is not guessed.
+
+    A currency was only seen ``null`` and the ``bankAccounts`` table cannot send one.
+    """
     body = recorded_read(fixtures_dir, "person_read", "for_update")
     body["data"]["bankAccounts"] = stored
     serve_read(respx_mock, "person/read.json", body)
@@ -1309,6 +1383,25 @@ def test_update_person_refuses_a_bank_account_it_cannot_carry(
     assert IBAN not in str(raised.value)
     cleared = preview_of(tasks_write.update_person(DEMO, PERSON, clear=["bank_accounts"]))
     assert "bankAccounts" not in cleared.payload
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [[{"iban": IBAN, "type": "SAVINGS"}], [IBAN]],
+    ids=["type-outside-the-value-set", "not-an-object"],
+)
+def test_a_bank_account_the_read_model_refuses_writes_nothing(
+    respx_mock: respx.MockRouter, fixtures_dir: Path, stored: list[Any]
+) -> None:
+    """Changed in memory: the read itself is refused, before any write, the value unnamed."""
+    body = recorded_read(fixtures_dir, "person_read", "for_update")
+    body["data"]["bankAccounts"] = stored
+    serve_read(respx_mock, "person/read.json", body)
+    write = respx_mock.post(f"{BASE}/person/update.json")
+    with pytest.raises(CoreValidationError) as raised:
+        tasks_write.update_person(DEMO, PERSON, department="x", confirm=True)
+    assert not write.called
+    assert IBAN not in str(raised.value)
 
 
 def test_a_shown_iban_is_redacted_whatever_the_case_of_its_key() -> None:
