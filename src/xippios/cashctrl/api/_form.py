@@ -52,6 +52,7 @@ __all__ = [
     "json_text",
     "merge_custom",
     "post_form",
+    "with_lang",
 ]
 
 FORM_CONTENT_TYPE = "application/x-www-form-urlencoded; charset=UTF-8"
@@ -253,6 +254,15 @@ def ids_csv(ids: Sequence[int]) -> str:
     return ",".join(str(item) for item in ids)
 
 
-def delete_fields(ids: Sequence[int]) -> dict[str, str]:
-    """The form fields of a ``delete.json`` operation: ``{"ids": "3,5"}``."""
-    return {"ids": ids_csv(ids)}
+def delete_fields(ids: Sequence[int], lang: str | None = None) -> dict[str, str]:
+    """The form fields of a ``delete.json`` operation: ``{"ids": "3,5"}``, ``lang`` when given."""
+    return with_lang({"ids": ids_csv(ids)}, lang)
+
+
+def with_lang(fields: Mapping[str, str], lang: str | None) -> dict[str, str]:
+    """A write's ``fields`` with ``lang`` added last when it is given, else as they are.
+
+    ``lang`` is the request parameter every request takes (``docs/upstream/language.md``),
+    sent here as one more form field: ``{"ids": "3", "lang": "de"}``.
+    """
+    return dict(fields) if lang is None else {**fields, "lang": lang}

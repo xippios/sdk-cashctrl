@@ -316,6 +316,20 @@ entry; samples `tests/fixtures/account_read/missing_id.json`,
 `tests/fixtures/journal_create/rejected.json` and
 `tests/fixtures/journal_delete/already_deleted.json`.
 
+### A refusal's messages come in `lang`, in English without it
+
+A write's field errors come in the language `lang` names: a journal entry's create without
+`debitId` answers "This field cannot be empty." with `lang` `en` and "Dieses Feld darf
+nicht leer sein." with `de`, and without `lang` the English text, the same answer as the
+create that sent none on 2026-10-24: HTTP 200, `success` false, `message` `null` and the
+one error under `debitId`, whatever the language. `fr` and `it` were not sent.
+
+Probe: 2026-12-04, `POST journal/create.json` without `debitId`, sent with `lang` `en`,
+with `de` and without `lang`, one request each; samples
+`tests/fixtures/journal_create/rejected_lang_en.json`,
+`tests/fixtures/journal_create/rejected_lang_de.json` and
+`tests/fixtures/journal_create/rejected_no_lang.json`.
+
 ### An unknown id on a read is a refusal at HTTP 200
 
 A `read.json` by an id no record has answers HTTP 200, `success` false and an
@@ -341,11 +355,12 @@ Probe: 2026-10-23, 2026-11-17 and 2026-12-04, `GET account/read.json?id=99999999
 
 ### An unknown id on a file operation is HTTP 404
 
-`order/document/read.pdf` by `ids`, and a report element's or collection's `download.pdf`
-and `download.xlsx` by `elementId` or `collectionId`, answer an id no record has with
-HTTP 404, `text/plain;charset=utf-8`, `CashCtrl - 404 Not Found`, where the existing
-record's file is served. `_client.classify` raises `NotFoundError` there, the one 404 that
-is no unknown endpoint.
+`order/document/read.pdf` by `ids`, a report element's `download.pdf`, `download.xlsx`,
+`download.csv` and `download.xml` by `elementId`, and a report collection's
+`download.pdf`, `download.xlsx` and `download.csv` by `collectionId` answer an id no record
+has with HTTP 404, `text/plain;charset=utf-8`, `CashCtrl - 404 Not Found`, where the
+existing record's file is served. `_client.classify` raises `NotFoundError` there, the one
+404 that is no unknown endpoint. `order/document/read.zip` does not: see the next note.
 
 Probe: 2026-10-29, 2026-11-17 and 2026-11-21, `GET order/document/read.pdf`,
 `GET report/element/download.pdf`, `GET report/element/download.xlsx`,
@@ -357,7 +372,37 @@ the same run, and the element's PDF and the collection's Excel file in the live 
 `tests/fixtures/report_element_download_pdf/unknown_id.json`,
 `tests/fixtures/report_element_download_xlsx/unknown_id.json`,
 `tests/fixtures/report_collection_download_pdf/unknown_id.json` and
-`tests/fixtures/report_collection_download_xlsx/unknown_id.json`.
+`tests/fixtures/report_collection_download_xlsx/unknown_id.json`. The CSV and XML files
+were asked on 2026-12-04 for the same id, `GET report/element/download.csv`,
+`GET report/element/download.xml` and `GET report/collection/download.csv`; samples,
+recorded 2026-12-04: `tests/fixtures/report_element_download_csv/unknown_id.json`,
+`tests/fixtures/report_element_download_xml/unknown_id.json` and
+`tests/fixtures/report_collection_download_csv/unknown_id.json`.
+
+### An unknown order's ZIP is a ZIP at HTTP 200
+
+`order/document/read.zip` answers `ids` that name no order with HTTP 200 and
+`application/zip;charset=UTF-8`, a file like the one an existing order's documents come
+in, where `read.pdf` answers HTTP 404. No status tells the unknown id apart, so
+`download_order_document` writes the ZIP to `dest` and raises no `NotFoundError` for it;
+its entries were not read.
+
+Probe: 2026-12-04, `GET order/document/read.zip?ids=999999999`, one request,
+answered HTTP 200 with `application/zip;charset=UTF-8`, kept no answer: the recorder
+writes no file.
+
+### The VAT settlement's XML answered a server error
+
+`report/element/download.xml` for the VAT settlement of 2025, element 37 of the demo
+organisation's tree, fiscal period 2, answered HTTP 500 with a `text/html` error page,
+`HTTP Status 500 – Internal Server Error`, where the documentation describes a validation
+that refuses an XML file it cannot build. `download_report` raises the server error as
+`UpstreamError` and writes no file; whether the synthetic books or upstream caused it was
+not seen.
+
+Probe: 2026-12-04, `GET report/element/download.xml?elementId=37&fiscalPeriod=2`, one
+request; sample, recorded 2026-12-04:
+`tests/fixtures/report_element_download_xml/vat_settlement_2025.json`.
 
 ## Writes
 
@@ -519,6 +564,62 @@ labels came in English; their language was not varied, and no `lang` was sent.
 Probe: 2026-11-24, `GET person/list.csv?limit=1` with no `columns`, the one request
 under the demo organisation's key, of which the header row alone was read, kept no
 answer: a file is not recorded, and the one person the file held was not read.
+
+### A list file holds more records than `limit`
+
+`journal/list.xlsx` held the twelve entries of 2025 with `limit` 2 sent, as
+`journal/list.csv` held them with `limit` 5; `person/list.xlsx` and `person/list.vcf` held
+twelve persons with `limit` 2, and `order/list.csv` and `order/list.xlsx` six orders of
+2026 with `limit` 2. The documentation gives `limit` as the records a file holds; the files
+held more. The PDFs' rows were not counted. Whether a file without `limit` stops at 100,
+the documented default, was not seen, since no list of the demo organisation that takes
+`limit` holds 100 records; `account/list.csv` and `account/list.xlsx`, whose list takes no
+`limit`, held 139 accounts.
+
+Probe: 2026-12-04, `GET journal/list.xlsx`, `GET person/list.xlsx`, `GET person/list.vcf`,
+`GET order/list.csv` and `GET order/list.xlsx` with `limit=2`, `GET journal/list.csv` with
+`limit=5`, and `GET account/list.csv` and `GET account/list.xlsx`, in the live run that
+day, kept no answer: a file is not recorded, and its rows were counted, never read.
+
+### A list file's labels follow `lang`
+
+`journal/list.csv` wrote its header in English with `lang` `en`,
+`Date;Description;Business partner;Reference / Receipt;Debit;Credit;Tax code;Currency;Amount;Attachments;Notes`,
+and in German with `de`,
+`Datum;Beschreibung;Geschäftspartner;Referenz / Beleg;Soll;Haben;Steuercode;Währung;Betrag;Anhänge;Notizen`,
+the twelve entries of 2025 in each.
+
+Probe: 2026-12-04, `GET journal/list.csv?lang=en` and `GET journal/list.csv?lang=de`,
+each with `fiscalPeriodId` and `limit=5`, in the live run that day, kept no answer: the
+header row alone was read.
+
+### The media types of the CSV, vCard and ZIP files
+
+A list file came as `text/csv`, as the spreadsheet media type or as `application/pdf`, a
+report element's CSV as `text/csv`, a report collection's CSV as `application/zip`, a ZIP
+archive, and an order's documents with `format` `zip` as `application/zip`, one file in it
+for one order. The persons' vCards came as `text/vcard;charset=UTF-8`, named `People` and
+the day's date, `.vcf`. The live run kept each media type without its parameters, so their
+charset was not seen but the vCards'.
+
+Probe: 2026-12-04, `GET report/element/download.csv`, `GET report/collection/download.csv`,
+`GET order/document/read.zip`, `GET journal/list.xlsx`, `GET person/list.xlsx`,
+`GET order/list.csv` and `GET account/list.csv`, in the live run that day, and
+`GET person/list.vcf?query=vcardprobe` beside it, kept no answer: a file is not recorded.
+
+### A person's vCard carries the IBAN, not the AHV number
+
+`person/create.json` took a marked employee holding an example AHV number of the published
+form as `ssn` and the example IBAN for Switzerland that SWIFT's IBAN Registry publishes in
+one bank account, and `person/read.json` answered both as given. `person/list.vcf` with
+`query` the person's last name held one card, with the properties `N`, `FN`, `VERSION`,
+`PRODID`, `X-CASHCTRL-NR`, `X-CASHCTRL-ROLES` and `X-CASHCTRL-IBAN`: the IBAN once, under
+`X-CASHCTRL-IBAN`, and the AHV number nowhere in the file. The person was deleted in the
+same run.
+
+Probe: 2026-12-04, `POST person/create.json`, `GET person/read.json`,
+`GET person/list.vcf?query=vcardprobe` and `POST person/delete.json`, one request each,
+kept no answer: the card was counted, never kept.
 
 ### A report file's type and name
 

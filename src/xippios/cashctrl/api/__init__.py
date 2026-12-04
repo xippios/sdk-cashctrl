@@ -14,10 +14,11 @@ A write wrapper (``*_create``, ``*_update``, ``*_delete``, ``order_update_status
 parameters as upstream names them, so a task can preview exactly what it would send
 (``tasks_write``).
 
-A file wrapper (``*_list_csv``, ``*_list_xlsx``, ``*_list_pdf``, ``order_document_read_pdf``,
-``report_*_download_*``) streams the file to a path through ``_download.download`` and
-returns core's ``Downloaded``; an export takes its list's query, from ``*_list_params``,
-with ``columns`` added by ``export_params``.
+A file wrapper (``*_list_csv``, ``*_list_xlsx``, ``*_list_pdf``, ``person_list_vcf``,
+``order_document_read_pdf``, ``order_document_read_zip``, ``report_*_download_*``) streams
+the file to a path through ``_download.download`` and returns core's ``Downloaded``; an
+export takes its list's query, from ``*_list_params``, with ``columns`` and ``lang`` added
+by ``export_params``.
 """
 
 from xippios.cashctrl.api._download import export_params
@@ -66,6 +67,7 @@ from xippios.cashctrl.api.order_document_read_pdf import (
     order_document_read_pdf,
     order_document_read_pdf_params,
 )
+from xippios.cashctrl.api.order_document_read_zip import order_document_read_zip
 from xippios.cashctrl.api.order_list import order_list, order_list_params
 from xippios.cashctrl.api.order_list_csv import order_list_csv
 from xippios.cashctrl.api.order_list_pdf import order_list_pdf
@@ -86,6 +88,7 @@ from xippios.cashctrl.api.person_delete import person_delete
 from xippios.cashctrl.api.person_list import person_list, person_list_params
 from xippios.cashctrl.api.person_list_csv import person_list_csv
 from xippios.cashctrl.api.person_list_pdf import person_list_pdf
+from xippios.cashctrl.api.person_list_vcf import person_list_vcf
 from xippios.cashctrl.api.person_list_xlsx import person_list_xlsx
 from xippios.cashctrl.api.person_read import person_read
 from xippios.cashctrl.api.person_title_list import person_title_list
@@ -93,6 +96,7 @@ from xippios.cashctrl.api.person_update import person_update
 from xippios.cashctrl.api.report_collection_download_annualreport import (
     report_collection_download_annualreport,
 )
+from xippios.cashctrl.api.report_collection_download_csv import report_collection_download_csv
 from xippios.cashctrl.api.report_collection_download_pdf import (
     report_collection_download_pdf,
     report_collection_params,
@@ -102,8 +106,10 @@ from xippios.cashctrl.api.report_element_data import (
     report_element_data,
     report_element_data_params,
 )
+from xippios.cashctrl.api.report_element_download_csv import report_element_download_csv
 from xippios.cashctrl.api.report_element_download_pdf import report_element_download_pdf
 from xippios.cashctrl.api.report_element_download_xlsx import report_element_download_xlsx
+from xippios.cashctrl.api.report_element_download_xml import report_element_download_xml
 from xippios.cashctrl.api.report_tree import report_tree
 from xippios.cashctrl.api.tax_list import tax_list
 
@@ -153,6 +159,7 @@ __all__ = [
     "order_document_read",
     "order_document_read_pdf",
     "order_document_read_pdf_params",
+    "order_document_read_zip",
     "order_fields",
     "order_list",
     "order_list_csv",
@@ -173,18 +180,22 @@ __all__ = [
     "person_list_csv",
     "person_list_params",
     "person_list_pdf",
+    "person_list_vcf",
     "person_list_xlsx",
     "person_read",
     "person_title_list",
     "person_update",
     "report_collection_download_annualreport",
+    "report_collection_download_csv",
     "report_collection_download_pdf",
     "report_collection_download_xlsx",
     "report_collection_params",
     "report_element_data",
     "report_element_data_params",
+    "report_element_download_csv",
     "report_element_download_pdf",
     "report_element_download_xlsx",
+    "report_element_download_xml",
     "report_tree",
     "tax_list",
 ]

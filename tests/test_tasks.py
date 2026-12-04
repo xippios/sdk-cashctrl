@@ -3012,31 +3012,48 @@ def test_a_value_set_written_by_hand_is_upstreams(
         assert listed == [typing.get_args(literal)] * len(listed), (path, parameter, listed)
 
 
-LEFT_OUT_FORMATS = {"list": frozenset({"vcf"}), "report": frozenset({"csv", "xml"})}
-"""Formats upstream documents that no file task takes yet, the persons' vCard and a report's
-CSV and XML: the release after builds them (https://github.com/xippios/sdk-cashctrl/issues/75)."""
+FILE_FORMATS = {
+    "ExportFormat": models.ExportFormat,
+    "PersonExportFormat": models.PersonExportFormat,
+    "ReportFormat": models.ReportFormat,
+    "ReportCollectionFormat": models.ReportCollectionFormat,
+    "OrderDocumentFormat": models.OrderDocumentFormat,
+}
+"""The formats of the file tasks, each the extensions of the paths of one operation."""
 
 
 def test_the_file_formats_are_the_extensions_upstream_documents() -> None:
-    """``ExportFormat`` and ``ReportFormat`` are the extensions of the paths, not a table.
+    """Each file format is the extensions of the paths, not a table, and none is left out.
 
-    A list file is a format that the four lists document, a report file one that the
-    element's and the collection's downloads document, less the formats left out above.
+    A list file is a format that each of the four lists documents, and the person list's
+    vCard besides; a report's file one that the element's download documents, a
+    collection's one that the collection's does, and the order documents' one that
+    ``order/document/read`` does beside its ``.json``
+    (https://github.com/xippios/sdk-cashctrl/issues/75).
     """
     operations = documented_value_sets()
 
     def extensions(stem: str) -> set[str]:
         return {path.rsplit(".", 1)[1] for path in operations if path.rsplit(".", 1)[0] == stem}
 
+    def formats(name: str) -> set[str]:
+        return set(typing.get_args(FILE_FORMATS[name]))
+
     lists = [extensions(f"{module}/list") - {"json"} for module in EXPORT_MODULES]
-    export_formats = set(typing.get_args(models.ExportFormat))
-    assert set.union(*lists) - LEFT_OUT_FORMATS["list"] == export_formats
-    assert set.intersection(*lists) == export_formats, "each of the four lists documents each"
-    reports = [extensions(f"report/{kind}/download") for kind in ("element", "collection")]
-    assert set.union(*reports) - LEFT_OUT_FORMATS["report"] == set(
-        typing.get_args(models.ReportFormat)
-    )
-    assert set.union(*reports) >= LEFT_OUT_FORMATS["report"], "each left out is documented"
+    assert set.intersection(*lists) == formats("ExportFormat"), "each of the four lists has each"
+    assert extensions("person/list") - {"json"} == formats("PersonExportFormat")
+    assert set.union(*lists) == formats("PersonExportFormat"), "the vCard is the person list's"
+    assert extensions("report/element/download") == formats("ReportFormat")
+    assert extensions("report/collection/download") == formats("ReportCollectionFormat")
+    assert extensions("order/document/read") - {"json"} == formats("OrderDocumentFormat")
+
+
+def test_lang_is_the_languages_upstream_lists() -> None:
+    """``Lang`` is no table's "Possible values": ``docs/upstream/language.md`` lists them."""
+    page = (UPSTREAM_DOCS / "language.md").read_text(encoding="utf-8")
+    listed = re.search(r"Available languages: ([a-z, ]+)\.", page)
+    assert listed is not None
+    assert typing.get_args(models.Lang) == tuple(listed.group(1).split(", "))
 
 
 EXPORT_MODULES = ("journal", "account", "person", "order")
@@ -3044,15 +3061,16 @@ EXPORT_MODULES = ("journal", "account", "person", "order")
 
 
 def test_every_value_set_written_by_hand_is_held() -> None:
-    """The sixteen ``Literal`` sets of ``models.py``: fourteen tables and two file formats."""
-    held = {*VALUE_SETS, "ExportFormat", "ReportFormat"}
+    """The twenty ``Literal`` sets of ``models.py``: fourteen tables, five file formats and
+    ``Lang``."""
+    held = {*VALUE_SETS, *FILE_FORMATS, "Lang"}
     written = {
         name
         for name in models.__all__
         if typing.get_origin(getattr(models, name)) is typing.Literal
     }
     assert written == held
-    assert len(held) == 16
+    assert len(held) == 20
 
 
 @pytest.mark.parametrize(

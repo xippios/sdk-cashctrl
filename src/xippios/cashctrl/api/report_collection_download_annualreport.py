@@ -22,7 +22,11 @@ __all__ = ["report_collection_download_annualreport"]
 
 
 async def report_collection_download_annualreport(
-    org: str, dest: str | os.PathLike[str], *, fiscal_period_id: int | None = None
+    org: str,
+    dest: str | os.PathLike[str],
+    *,
+    fiscal_period_id: int | None = None,
+    lang: str | None = None,
 ) -> Downloaded:
     """Call ``report/collection/download_annualreport.pdf`` for ``org``; write it to ``dest``.
 
@@ -31,10 +35,12 @@ async def report_collection_download_annualreport(
         dest: The file to write, in a directory that exists.
         fiscal_period_id: ``fiscalPeriodId``, a fiscal period's id; not sent when
             ``None``.
+        lang: ``lang``, the language of the report, e.g. ``"de"``, as
+            ``docs/upstream/language.md``'s example sends it; not sent when ``None``.
 
     Raises:
         RequestRejected: Upstream refused the download (HTTP 200, ``"success": false``);
             ``dest`` is left as it was.
     """
-    params = present({"fiscalPeriodId": fiscal_period_id})
+    params = present({"fiscalPeriodId": fiscal_period_id, "lang": lang})
     return await download(org, params, dest, endpoint="report/collection/download_annualreport.pdf")

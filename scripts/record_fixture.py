@@ -68,14 +68,16 @@ never shows a value, and exits with status 1:
   behind: after a book entry, the entry's delete before its orders'; upstream documents
   no delete of a payment, so after one it asks for the orders' delete, which leaves the
   payment behind.
-- ``.json`` only, and five file paths for their refusals. An endpoint without the
+- ``.json`` only, and eight file paths for their refusals. An endpoint without the
   extension answers a bare number or a document (``account/balance``,
   ``account/costcenter/balance``, ``fiscalperiod/result``, ``setting/get``) and an export
   (``.pdf``, ``.xlsx``, ``.csv``, ``.zip``) a file; both are refused before a request is
-  sent. ``FILE_PATHS`` names the five file paths a GET may be recorded for, the downloads
+  sent. ``FILE_PATHS`` names the eight file paths a GET may be recorded for, the downloads
   whose 404 for an id no record has ``_client.classify`` maps: ``order/document/read.pdf``
   and the PDF and Excel files of a report element and of a report collection, as the
-  maintainer decided on 2026-11-21, so that the mapping rests on recorded answers. Their
+  maintainer decided on 2026-11-21, so that the mapping rests on recorded answers, and a
+  report element's CSV and XML and a report collection's CSV beside them
+  (https://github.com/xippios/sdk-cashctrl/issues/75). Their
   answer is written only when it is no file: an error of HTTP 4xx or 5xx whose body is
   text, or at HTTP 2xx CashCtrl's refusal, a JSON object with ``success`` false. Any other
   2xx and any answer whose body is binary, whatever its content type says, is refused
@@ -257,16 +259,20 @@ FILE_PATHS = frozenset(
         "order/document/read.pdf",
         "report/element/download.pdf",
         "report/element/download.xlsx",
+        "report/element/download.csv",
+        "report/element/download.xml",
         "report/collection/download.pdf",
         "report/collection/download.xlsx",
+        "report/collection/download.csv",
     }
 )
 """The file paths a GET may be recorded for, its answer only when it is no file.
 
 The downloads whose 404 for an id no record has ``_client.classify`` maps to
 ``NotFoundError``, admitted by the maintainer's decision of 2026-11-21 so that the mapping
-rests on recorded answers; only an error of HTTP 4xx or 5xx with a text body or CashCtrl's
-refusal at HTTP 2xx is written (``kept_at_a_file_path``).
+rests on recorded answers, five then, and the three formats added beside them
+(https://github.com/xippios/sdk-cashctrl/issues/75); only an error of HTTP 4xx or 5xx with
+a text body or CashCtrl's refusal at HTTP 2xx is written (``kept_at_a_file_path``).
 """
 MARK = "xippios-live"
 """The marker a recorded create must carry in one of its values (title, company, ...)."""
@@ -475,7 +481,7 @@ def refusal(method: str, endpoint: str) -> str | None:
         )
     if not endpoint.endswith(".json") and endpoint not in FILE_PATHS:
         return (
-            f"only .json endpoints and five file paths are recorded, not {endpoint}: one "
+            f"only .json endpoints and eight file paths are recorded, not {endpoint}: one "
             "without the extension answers a bare number or a document, and an export is a "
             f"file; the file paths are {', '.join(sorted(FILE_PATHS))}, for their refusals"
         )

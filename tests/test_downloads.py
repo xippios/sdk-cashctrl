@@ -3,11 +3,12 @@
 The order document and the list exports of https://github.com/xippios/sdk-cashctrl/pull/20,
 and the reports' PDF and Excel files of https://github.com/xippios/sdk-cashctrl/issues/45,
 each refused by type on the recorded report tree before its download. The recorder keeps no
-file, only the refusals of five file paths, so each test mounts a small made-up body with
-respx under the content type upstream is assumed to send (``BODIES``), as core's own
-download tests do, and checks the request's path and query (``sent_query``), the bytes at
-``dest``, the ``Downloaded`` fields and ``meta``. A JSON answer, a refusal sent as HTTP 200,
-is raised and leaves no file, as the same pull request decided.
+file, only the refusals of its file paths, so each test mounts a small made-up body with
+respx under the media type upstream was seen sending (``BODIES``,
+``docs/upstream/OBSERVED.md``), as core's own download tests do, and checks the request's
+path and query (``sent_query``), the bytes at ``dest``, the ``Downloaded`` fields and
+``meta``. A JSON answer, a refusal sent as HTTP 200, is raised and leaves no file, as the
+same pull request decided.
 """
 
 import inspect
@@ -38,12 +39,18 @@ from xippios.core.testing import (
     sent_urls,
 )
 
-from xippios.cashctrl import api, tasks
+from xippios.cashctrl import api, models, tasks
 from xippios.cashctrl._client import DEMO, SOURCE
 from xippios.cashctrl.errors import FieldError, RequestRejected
 from xippios.cashctrl.mcp import server
 from xippios.cashctrl.mcp_write import server as write_server
-from xippios.cashctrl.models import Filter, Person, PersonProjection, ReportFormat
+from xippios.cashctrl.models import (
+    Filter,
+    Person,
+    PersonProjection,
+    ReportCollectionFormat,
+    ReportFormat,
+)
 
 BASE = "https://demo.cashctrl.com/api/v1"
 """The placeholder host every offline test replays against (``tests/conftest.py``)."""
@@ -53,7 +60,21 @@ BODIES: dict[str, tuple[bytes, str]] = {
     "xlsx": (b"PK\x03\x04 synthetic, no workbook", XLSX),
     "pdf": (b"%PDF-1.4\n% synthetic, no document\n%%EOF\n", "application/pdf"),
 }
-"""A made-up body per format, under the content type upstream is assumed to send."""
+"""A made-up body per format, under the media type upstream was seen sending
+(``docs/upstream/OBSERVED.md``)."""
+MORE_BODIES: dict[str, tuple[bytes, str]] = {
+    "vcf": (
+        b"BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Synthetic\r\nEND:VCARD\r\n",
+        "text/vcard;charset=UTF-8",
+    ),
+    "xml": (b'<?xml version="1.0" encoding="UTF-8"?><synthetic/>', "application/xml"),
+    "zip": (b"PK\x05\x06" + bytes(18), "application/zip;charset=UTF-8"),
+}
+"""A made-up body of each format the first three leave out, the persons' vCard, a report's
+XML and a ZIP: the vCards' and the order ZIP's content types as upstream was seen sending
+them (``docs/upstream/OBSERVED.md``), the XML's assumed, since the one XML asked answered a
+server error (https://github.com/xippios/sdk-cashctrl/issues/75)."""
+FILE_BODIES = {**BODIES, **MORE_BODIES}
 JSON_UTF8 = "application/json;charset=utf-8"
 """The content type of every ``.json`` answer recorded (``docs/upstream/OBSERVED.md``)."""
 
@@ -164,18 +185,23 @@ FILE_WRAPPERS = {
     name: getattr(api, name)
     for name in api.__all__
     if re.fullmatch(
-        r"[a-z]+_list_(csv|xlsx|pdf)|order_document_read_pdf|report_[a-z]+_download_[a-z_]+",
+        r"[a-z]+_list_(csv|xlsx|pdf|vcf)|order_document_read_(pdf|zip)"
+        r"|report_[a-z]+_download_[a-z_]+",
         name,
     )
 }
 REPORT_WRAPPERS = {
     "report_element_download_pdf",
     "report_element_download_xlsx",
+    "report_element_download_csv",
+    "report_element_download_xml",
     "report_collection_download_pdf",
     "report_collection_download_xlsx",
+    "report_collection_download_csv",
     "report_collection_download_annualreport",
 }
-"""The PDF and Excel files of ``docs/upstream/report.md``, the annual report's among them."""
+"""The files of ``docs/upstream/report.md``: an element's PDF, Excel, CSV and XML file, a
+collection's PDF, Excel and CSV file and the annual report's PDF."""
 
 DOCUMENTED_PATHS = frozenset(
     re.findall(
@@ -213,7 +239,8 @@ def test_a_file_wrapper_is_named_after_its_path(wrapper: Callable[..., typing.An
 
 def test_there_is_a_wrapper_for_every_format_of_every_export() -> None:
     expected = {f"{module}_list_{ext}" for *_, module in EXPORTS.values() for ext in BODIES}
-    assert set(FILE_WRAPPERS) == expected | {"order_document_read_pdf"} | REPORT_WRAPPERS
+    documents = {"order_document_read_pdf", "order_document_read_zip"}
+    assert set(FILE_WRAPPERS) == expected | {"person_list_vcf"} | documents | REPORT_WRAPPERS
 
 
 # The order document: ids, one PDF a call (https://github.com/xippios/sdk-cashctrl/pull/20).
@@ -404,7 +431,7 @@ def test_an_export_takes_its_lists_parameters_and_columns(
 ) -> None:
     """The snapshot documents each export as its ``list.json`` plus ``columns``."""
     export, listing, _ = case
-    exported = set(inspect.signature(export).parameters) - {"format", "dest", "columns"}
+    exported = set(inspect.signature(export).parameters) - {"format", "dest", "columns", "lang"}
     assert exported == set(inspect.signature(listing).parameters)
     assert set(EVERY_FILTER[name]) == exported - {"org"}
 
@@ -436,16 +463,21 @@ def test_an_export_sends_every_filter_as_its_list_does(
 
 
 @pytest.mark.parametrize(
-    "name", ["download_journal_entries", "download_persons", "download_orders"]
+    ("name", "seen"),
+    [
+        ("download_journal_entries", "held every entry of 2025 with ``limit`` 5 sent"),
+        ("download_persons", "held twelve persons with ``limit`` 2 sent"),
+        ("download_orders", "held six orders with ``limit`` 2 sent"),
+    ],
 )
-def test_limit_is_passed_through_and_upstreams_default_otherwise(
-    respx_mock: respx.MockRouter, tmp_path: Path, name: str
+def test_limit_is_passed_through_and_bounds_no_file_the_docstring_says(
+    respx_mock: respx.MockRouter, tmp_path: Path, name: str, seen: str
 ) -> None:
-    """No export is cut at 100 by the task: ``limit`` goes as given, or not at all.
+    """No export is cut by the task: ``limit`` goes as given, or not at all.
 
-    The journal's file says that upstream's CSV held more entries than ``limit``
-    (https://github.com/xippios/sdk-cashctrl/issues/183); the others that upstream's
-    default cuts at 100.
+    Each file's docstring says what upstream's files held with a ``limit`` sent, more
+    records than it, and promises no bound, 100 or another
+    (``docs/upstream/OBSERVED.md``, https://github.com/xippios/sdk-cashctrl/issues/183).
     """
     export, _, module = EXPORTS[name]
     route = mount(respx_mock, f"{module}/list.csv", *BODIES["csv"])
@@ -456,23 +488,15 @@ def test_limit_is_passed_through_and_upstreams_default_otherwise(
     assert sent_query(route)["limit"] == "1000"
     assert result.meta.request["limit"] == 1000
     doc = " ".join((inspect.getdoc(export) or "").split())
-    if name == "download_journal_entries":
-        assert "100 when ``limit`` is left out" not in doc
-        assert "held every entry of 2025 with ``limit`` 5 sent" in doc
-    else:
-        assert "100 when ``limit`` is left out" in doc
-        assert "``meta.total``" in doc
+    assert seen in doc
+    assert "neither ``limit`` nor its absence is known to bound the file" in doc
+    assert not re.search(r"100 when|default is 100|cut at 100|at most 100", doc), "no bound"
 
 
 def test_the_account_export_takes_no_limit_as_upstream_documents_none() -> None:
     assert {"start", "limit"}.isdisjoint(inspect.signature(tasks.download_accounts).parameters)
 
 
-NO_LIMIT = "No limit was sent, so upstream exported at most 100 records, its default."
-"""The note of a list file sent without ``limit``.
-
-https://github.com/xippios/sdk-cashctrl/issues/76
-"""
 NO_PERIOD = (
     "No fiscal_period_id was sent, so upstream answered for the API user's current fiscal "
     "period, which get_fiscal_period without an id names."
@@ -490,12 +514,11 @@ def test_a_list_file_says_in_its_notes_what_it_sent_no_value_for(
     name: str,
     case: tuple[Callable[..., typing.Any], Callable[..., typing.Any], str],
 ) -> None:
-    """Without ``fiscal_period_id`` and without ``limit`` each says so; with them, nothing.
+    """Without ``fiscal_period_id`` each says so; with it, nothing.
 
-    The account file takes no ``limit``, since upstream documents none and exports every
-    account, and the person file no period; neither gets the note it cannot need. The
-    journal's file gets no note on ``limit`` either, since upstream's CSV held more entries
-    than the ``limit`` sent (https://github.com/xippios/sdk-cashctrl/issues/183).
+    The person file takes no period, and gets no note it cannot need. No file gets a note on
+    ``limit``: upstream's files held more records than the ``limit`` sent, in every format
+    counted (``docs/upstream/OBSERVED.md``, https://github.com/xippios/sdk-cashctrl/issues/183).
     """
     export, _, module = case
     route = mount(respx_mock, f"{module}/list.csv", *BODIES["csv"])
@@ -503,8 +526,7 @@ def test_a_list_file_says_in_its_notes_what_it_sent_no_value_for(
     period = {"fiscal_period_id": 2} if "fiscal_period_id" in parameters else {}
     limit = {"limit": 1000} if "limit" in parameters else {}
     bare = export(DEMO, "csv", dest=tmp_path / "bare.csv")
-    noted = limit and name != "download_journal_entries"
-    assert bare.meta.notes == [*([NO_PERIOD] if period else []), *([NO_LIMIT] if noted else [])]
+    assert bare.meta.notes == ([NO_PERIOD] if period else [])
     given = export(DEMO, "csv", dest=tmp_path / "given.csv", **period, **limit)
     assert given.meta.notes == []
     assert route.call_count == 2, "the notes cost no request"
@@ -611,7 +633,8 @@ def test_every_export_checks_format_and_columns(
     arguments: dict[str, typing.Any] = {"format": "docx", "columns": []}
     with pytest.raises(InvalidRequestError) as info:
         export(DEMO, dest=tmp_path / "x", **arguments)
-    assert str(info.value) == "format must be csv or xlsx or pdf, not 'docx'. Nothing was sent."
+    formats = "csv or xlsx or pdf or vcf" if name == "download_persons" else "csv or xlsx or pdf"
+    assert str(info.value) == f"format must be {formats}, not 'docx'. Nothing was sent."
     arguments["format"] = "csv"
     with pytest.raises(InvalidRequestError) as info:
         export(DEMO, dest=tmp_path / "x", **arguments)
@@ -802,8 +825,17 @@ async def test_the_async_twins_are_the_tasks(respx_mock: respx.MockRouter, tmp_p
 
 FP2025 = 2
 """The demo organisation's fiscal period 2025."""
-REPORT_MEDIA = {"pdf": "application/pdf;charset=UTF-8", "xlsx": f"{XLSX};charset=UTF-8"}
-"""The content types of a report's PDF and Excel file (``docs/upstream/OBSERVED.md``)."""
+REPORT_MEDIA = {
+    "pdf": "application/pdf;charset=UTF-8",
+    "xlsx": f"{XLSX};charset=UTF-8",
+    "csv": "text/csv;charset=UTF-8",
+    "xml": "application/xml;charset=UTF-8",
+}
+"""The content types of a report's PDF and Excel file and the media type of its CSV file as
+upstream was seen sending them (``docs/upstream/OBSERVED.md``), the CSV's charset as the
+PDF's, and the XML's content type assumed, since the one XML asked answered a server error."""
+ZIP_MEDIA = "application/zip"
+"""The media type a collection's CSV files, a ZIP, came as (``docs/upstream/OBSERVED.md``)."""
 TREE = f"{BASE}/report/tree.json"
 RULE = (
     "payroll and people reports, every type that starts with SALARY_ or contains PERSON, "
@@ -858,20 +890,27 @@ def mount_report(
 ) -> respx.Route:
     """Answer ``GET <endpoint>`` with ``format``'s synthetic body under upstream's type.
 
-    NOT RECORDED: the body of ``BODIES``, made up, of no shape upstream sends, which the file
-    tasks leave to core's ``download`` (conventions §10, kind 5).
+    A collection's ``download.csv`` is answered with the ZIP of ``MORE_BODIES``.
+
+    NOT RECORDED: the body of ``FILE_BODIES``, made up, of no shape upstream sends, which the
+    file tasks leave to core's ``download`` (conventions §10, kind 5).
     """
-    headers = {"Content-Type": REPORT_MEDIA[format]}
+    zipped = endpoint.endswith("collection/download.csv")
+    media = ZIP_MEDIA if zipped else REPORT_MEDIA[format]
+    headers = {"Content-Type": media}
     if filename is not None:
         headers["Content-Disposition"] = f'attachment; filename="{filename}"'
-    return router.get(f"{BASE}/{endpoint}").respond(200, content=BODIES[format][0], headers=headers)
+    body = FILE_BODIES["zip" if zipped else format][0]
+    return router.get(f"{BASE}/{endpoint}").respond(200, content=body, headers=headers)
 
 
-def test_the_report_files_are_pdf_and_excel() -> None:
-    assert tasks.REPORT_FORMATS == ("pdf", "xlsx")
+def test_the_report_files_take_every_format_upstream_documents() -> None:
+    """An element's PDF, Excel, CSV and XML; a collection's PDF, Excel and CSV (a ZIP)."""
+    assert tasks.REPORT_FORMATS == ("pdf", "xlsx", "csv", "xml")
+    assert tasks.REPORT_COLLECTION_FORMATS == ("pdf", "xlsx", "csv")
 
 
-@pytest.mark.parametrize("format", ["pdf", "xlsx"])
+@pytest.mark.parametrize("format", ["pdf", "xlsx", "csv", "xml"])
 def test_download_report_writes_the_file_where_the_caller_says(
     respx_mock: respx.MockRouter, fixtures_dir: Path, tmp_path: Path, format: ReportFormat
 ) -> None:
@@ -882,9 +921,9 @@ def test_download_report_writes_the_file_where_the_caller_says(
     result = tasks.download_report(DEMO, 1, format, dest=dest, fiscal_period=FP2025)
     assert (tree.call_count, route.call_count) == (1, 1), "the tree first, then the file"
     assert sent_query(route) == {"elementId": "1", "fiscalPeriod": str(FP2025)}
-    assert dest.read_bytes() == BODIES[format][0]
+    assert dest.read_bytes() == FILE_BODIES[format][0]
     assert result.data.path == dest
-    assert result.data.bytes == len(BODIES[format][0])
+    assert result.data.bytes == len(FILE_BODIES[format][0])
     assert result.data.filename == f"Balance 2025.{format}", "upstream's name, not dest's"
     assert result.data.content_type == REPORT_MEDIA[format]
     assert result.meta.endpoint == endpoint
@@ -924,11 +963,17 @@ def test_a_report_file_takes_and_sends_the_parameters_of_get_report_data(
     assert collection == downloaded - {"element_id"} | {"collection_id", "format", "dest"}
 
 
-@pytest.mark.parametrize("format", ["pdf", "xlsx"])
+@pytest.mark.parametrize("format", ["pdf", "xlsx", "csv"])
 def test_download_report_collection_writes_the_file_where_the_caller_says(
-    respx_mock: respx.MockRouter, fixtures_dir: Path, tmp_path: Path, format: ReportFormat
+    respx_mock: respx.MockRouter,
+    fixtures_dir: Path,
+    tmp_path: Path,
+    format: ReportCollectionFormat,
 ) -> None:
-    """Collection 1 holds the balance sheet and the profit and loss: both pass."""
+    """Collection 1 holds the balance sheet and the profit and loss: both pass.
+
+    Its ``csv`` is a ZIP of one CSV file for each report, as upstream documents it.
+    """
     tree = mount_tree(respx_mock, fixtures_dir)
     endpoint = f"report/collection/download.{format}"
     route = mount_report(respx_mock, endpoint, format, f"Annual report 2025.{format}")
@@ -936,7 +981,7 @@ def test_download_report_collection_writes_the_file_where_the_caller_says(
     result = tasks.download_report_collection(DEMO, 1, format, dest=dest, fiscal_period=FP2025)
     assert (tree.call_count, route.call_count) == (1, 1)
     assert sent_query(route) == {"collectionId": "1", "fiscalPeriod": str(FP2025)}
-    assert dest.read_bytes() == BODIES[format][0]
+    assert dest.read_bytes() == FILE_BODIES["zip" if format == "csv" else format][0]
     assert result.data.filename == f"Annual report 2025.{format}"
     assert result.meta.endpoint == endpoint
     assert result.meta.request == {"org": DEMO, "collectionId": 1, "fiscalPeriod": FP2025}
@@ -1005,7 +1050,7 @@ def test_the_annual_report_refuses_a_period_that_list_fiscal_periods_lacks(
         (6, "EXPENSE_BY_PERSON_CHART"),
     ],
 )
-@pytest.mark.parametrize("format", ["pdf", "xlsx"])
+@pytest.mark.parametrize("format", ["pdf", "xlsx", "csv", "xml"])
 def test_a_payroll_or_people_report_is_refused_before_its_download(
     respx_mock: respx.MockRouter,
     fixtures_dir: Path,
@@ -1050,18 +1095,20 @@ def test_the_debtor_report_passes_as_get_report_data_reads_it(
         ),
     ],
 )
+@pytest.mark.parametrize("format", ["pdf", "xlsx", "csv"])
 def test_a_collection_that_holds_a_refused_report_is_refused_before_its_download(
     respx_mock: respx.MockRouter,
     fixtures_dir: Path,
     tmp_path: Path,
     collection_id: int,
     types: str,
+    format: ReportCollectionFormat,
 ) -> None:
     """Its file holds every report in it, so one refused report refuses the collection."""
     tree = mount_tree(respx_mock, fixtures_dir)
-    route = mount_report(respx_mock, "report/collection/download.pdf", "pdf")
+    route = mount_report(respx_mock, f"report/collection/download.{format}", format)
     with pytest.raises(InvalidRequestError) as refused:
-        tasks.download_report_collection(DEMO, collection_id, "pdf", dest=tmp_path / "x.pdf")
+        tasks.download_report_collection(DEMO, collection_id, format, dest=tmp_path / "x")
     assert refused.value.message == (
         f"report collection {collection_id} holds reports of the types {types}: "
         f"download_report_collection refuses {RULE}"
@@ -1192,8 +1239,8 @@ def test_a_report_files_refusal_sent_as_http_200_is_raised_and_removed(
 @pytest.mark.parametrize(
     ("task", "arguments", "message"),
     [
-        ("download_report", {"format": "csv"}, "format must be pdf or xlsx, not 'csv'"),
-        ("download_report", {"format": "PDF"}, "format must be pdf or xlsx, not 'PDF'"),
+        ("download_report", {"format": "zip"}, "format must be pdf, xlsx, csv or xml, not 'zip'"),
+        ("download_report", {"format": "PDF"}, "format must be pdf, xlsx, csv or xml, not 'PDF'"),
         ("download_report", {"element_id": "1"}, "element_id must be a whole number, not '1'"),
         (
             "download_report",
@@ -1221,7 +1268,18 @@ def test_a_report_files_refusal_sent_as_http_200_is_raised_and_removed(
             {"collection_id": True},
             "collection_id must be a whole number, not True",
         ),
-        ("download_report_collection", {"format": "xls"}, "format must be pdf or xlsx, not 'xls'"),
+        (
+            "download_report_collection",
+            {"format": "xls"},
+            "format must be pdf, xlsx or csv, not 'xls'",
+        ),
+        (
+            "download_report_collection",
+            {"format": "xml"},
+            "format must be pdf, xlsx or csv, not 'xml'",
+        ),
+        ("download_annual_report", {"lang": "es"}, "lang must be one of de, fr, it, en, not 'es'"),
+        ("download_annual_report", {"lang": "DE"}, "lang must be one of de, fr, it, en, not 'DE'"),
         (
             "download_annual_report",
             {"fiscal_period_id": "2"},
@@ -1258,7 +1316,7 @@ def test_a_report_file_names_the_first_problem_alone(
     arguments["element_id"] = 1
     with pytest.raises(InvalidRequestError) as info:
         tasks.download_report(DEMO, dest=tmp_path / "x", **arguments)
-    assert str(info.value) == "format must be pdf or xlsx, not 'docx'. Nothing was sent."
+    assert str(info.value) == "format must be pdf, xlsx, csv or xml, not 'docx'. Nothing was sent."
     assert not respx_mock.calls
 
 
@@ -1298,3 +1356,256 @@ async def test_the_report_files_async_twins_are_the_tasks(
     await tasks.download_annual_report_async(DEMO, dest=tmp_path / "a.pdf", fiscal_period_id=FP2025)
     assert (element.call_count, collection.call_count, annual.call_count) == (1, 1, 1)
     assert sent_query(annual) == {"fiscalPeriodId": str(FP2025)}
+
+
+# The formats upstream documents beside the first ones
+# (https://github.com/xippios/sdk-cashctrl/issues/75).
+
+
+def test_the_person_file_takes_the_vcard(respx_mock: respx.MockRouter, tmp_path: Path) -> None:
+    """``person/list.vcf`` takes the person list's query, as the other three files do.
+
+    NOT RECORDED: ``MORE_BODIES``' made-up card, of no shape upstream sends, which the task
+    leaves to core's ``download`` (conventions §10, kind 5).
+    """
+    body, content_type = MORE_BODIES["vcf"]
+    route = mount(respx_mock, "person/list.vcf", body, content_type)
+    dest = tmp_path / "persons.vcf"
+    result = tasks.download_persons(DEMO, "vcf", dest=dest, only_customers=True, limit=5)
+    assert httpx.URL(sent_urls(route)[-1]).path == "/api/v1/person/list.vcf"
+    assert sent_query(route) == {"onlyCustomers": "true", "limit": "5"}
+    assert dest.read_bytes() == body
+    assert result.data.content_type == content_type
+    assert result.meta.endpoint == "person/list.vcf"
+    assert result.meta.request == {"org": DEMO, "onlyCustomers": "true", "limit": 5}
+    assert files(tmp_path) == [dest.name]
+
+
+@pytest.mark.parametrize("name", sorted(set(EXPORTS) - {"download_persons"}))
+def test_only_the_person_file_takes_the_vcard(
+    respx_mock: respx.MockRouter, tmp_path: Path, name: str
+) -> None:
+    with pytest.raises(InvalidRequestError) as info:
+        EXPORTS[name][0](DEMO, "vcf", dest=tmp_path / "x.vcf")
+    assert str(info.value) == "format must be csv or xlsx or pdf, not 'vcf'. Nothing was sent."
+    assert not respx_mock.calls
+
+
+def test_the_vcard_is_served_with_a_warning_of_what_a_card_carries() -> None:
+    """Served whatever the card holds, as the maintainer decided on 2026-12-04: the task's
+    docstring and the README say that a card carries the IBAN of a person's bank account and
+    not the AHV number (``docs/upstream/OBSERVED.md``)."""
+    doc = " ".join((inspect.getdoc(tasks.download_persons) or "").split())
+    assert "A vCard is served whatever it holds" in doc
+    assert "a card carries the IBAN of a person's bank account, as ``X-CASHCTRL-IBAN``" in doc
+    assert "though not the AHV number" in doc
+    readme = " ".join(
+        (Path(__file__).parent.parent / "README.md").read_text(encoding="utf-8").split()
+    )
+    assert "a vCard carries the IBAN of a person's bank account, as `X-CASHCTRL-IBAN`" in readme
+    assert "may carry a person's bank account numbers and social security number" not in readme
+
+
+def test_download_order_document_writes_the_zip_where_the_caller_says(
+    respx_mock: respx.MockRouter, tmp_path: Path
+) -> None:
+    """``format="zip"``: one PDF for each order in one ZIP, the same ``ids`` sent.
+
+    NOT RECORDED: ``MORE_BODIES``' made-up ZIP, of no shape upstream sends, which the task
+    leaves to core's ``download`` (conventions §10, kind 5).
+    """
+    body, content_type = MORE_BODIES["zip"]
+    route = mount(respx_mock, "order/document/read.zip", body, content_type)
+    dest = tmp_path / "invoices.zip"
+    result = tasks.download_order_document(DEMO, [3, 5], "zip", dest=dest)
+    assert httpx.URL(sent_urls(route)[-1]).path == "/api/v1/order/document/read.zip"
+    assert sent_query(route) == {"ids": "3,5"}
+    assert dest.read_bytes() == body
+    assert result.meta.endpoint == "order/document/read.zip"
+    assert result.meta.request == {"org": DEMO, "ids": "3,5"}
+    assert files(tmp_path) == [dest.name]
+
+
+def test_the_order_documents_format_is_pdf_unless_zip_is_asked(
+    respx_mock: respx.MockRouter, tmp_path: Path
+) -> None:
+    """``pdf`` by default, so a call without ``format`` sends what it sent before."""
+    assert tasks.ORDER_DOCUMENT_FORMATS == ("pdf", "zip")
+    parameter = inspect.signature(tasks.download_order_document).parameters["format"]
+    assert (parameter.kind, parameter.default) == (parameter.POSITIONAL_OR_KEYWORD, "pdf")
+    with pytest.raises(InvalidRequestError) as info:
+        tasks.download_order_document(DEMO, [3], "PDF", dest=tmp_path / "x.pdf")  # type: ignore[arg-type]
+    assert str(info.value) == "format must be pdf or zip, not 'PDF'. Nothing was sent."
+    assert not respx_mock.calls
+
+
+@pytest.mark.parametrize(
+    ("task", "wrapper", "fmt"),
+    [
+        ("download_report", "report_element_download_csv", "csv"),
+        ("download_report", "report_element_download_xml", "xml"),
+        ("download_report_collection", "report_collection_download_csv", "csv"),
+    ],
+)
+def test_an_unknown_report_in_a_new_format_is_not_found_and_dest_stays(
+    replay_fixture: ReplayFixture,
+    respx_mock: respx.MockRouter,
+    fixtures_dir: Path,
+    tmp_path: Path,
+    task: str,
+    wrapper: str,
+    fmt: str,
+) -> None:
+    """The recorded 404 of an id no report has, asked without a period, answers the request
+    that sends one, a state upstream answers alike (conventions §10, kind 3)."""
+    tree = mount_tree(respx_mock, fixtures_dir)
+    route = replay_fixture(wrapper, "unknown_id")
+    endpoint = load_fixture(fixture_path(fixtures_dir, wrapper, "unknown_id")).request.url
+    path = httpx.URL(endpoint).path
+    dest = tmp_path / f"missing.{fmt}"
+    dest.write_bytes(b"the caller's earlier file")
+    with pytest.raises(NotFoundError) as info:
+        getattr(tasks, task)(DEMO, 999999999, fmt, dest=dest, fiscal_period=FP2025)
+    assert str(info.value) == f"CashCtrl: no record has an id asked, HTTP 404 (GET {path})"
+    assert (tree.call_count, route.call_count) == (1, 1)
+    assert dest.read_bytes() == b"the caller's earlier file"
+    assert files(tmp_path) == [dest.name]
+
+
+def test_an_unknown_orders_zip_is_written_as_upstream_serves_it(
+    respx_mock: respx.MockRouter, tmp_path: Path
+) -> None:
+    """Upstream answers ``ids`` that name no order with a ZIP at HTTP 200, not with the 404 of
+    ``read.pdf`` (``docs/upstream/OBSERVED.md``): no status tells it apart, so it is written.
+
+    NOT RECORDED: ``MORE_BODIES``' made-up ZIP, of no shape upstream sends, under the status
+    and the content type the request was seen answering; the recorder keeps no file
+    (conventions §10, kind 5).
+    """
+    body, content_type = MORE_BODIES["zip"]
+    route = mount(respx_mock, "order/document/read.zip", body, content_type)
+    dest = tmp_path / "invoices.zip"
+    result = tasks.download_order_document(DEMO, [999999999], "zip", dest=dest)
+    assert sent_query(route) == {"ids": "999999999"}
+    assert dest.read_bytes() == body
+    assert result.data.content_type == "application/zip;charset=UTF-8"
+    assert files(tmp_path) == [dest.name]
+
+
+def test_the_vat_settlements_xml_answered_a_server_error_and_nothing_is_written(
+    replay_fixture: ReplayFixture,
+    respx_mock: respx.MockRouter,
+    fixtures_dir: Path,
+    tmp_path: Path,
+) -> None:
+    """The recorded HTTP 500 of the VAT settlement's XML of 2025 (``docs/upstream/OBSERVED.md``):
+    ``UpstreamError``, after the client's four attempts of a read, and no file."""
+    tree = mount_tree(respx_mock, fixtures_dir)
+    route = replay_fixture("report_element_download_xml", "vat_settlement_2025")
+    dest = tmp_path / "vat.xml"
+    dest.write_bytes(b"the caller's earlier file")
+    with pytest.raises(UpstreamError) as info:
+        tasks.download_report(DEMO, 37, "xml", dest=dest, fiscal_period=FP2025)
+    assert info.value.status == 500
+    assert not isinstance(info.value, NotFoundError)
+    assert str(info.value).startswith("500 from GET /api/v1/report/element/download.xml")
+    assert sent_query(route) == {"elementId": "37", "fiscalPeriod": str(FP2025)}
+    assert (tree.call_count, route.call_count) == (1, 4)
+    assert dest.read_bytes() == b"the caller's earlier file"
+    assert files(tmp_path) == [dest.name]
+
+
+# The caller's language (https://github.com/xippios/sdk-cashctrl/issues/74).
+
+
+LANG_TASKS = (*EXPORTS, "download_order_document", "download_annual_report")
+"""The file tasks that take ``lang``; the report and the collection take ``language``."""
+
+
+@pytest.mark.parametrize("name", sorted(FILE_TASKS))
+def test_the_list_files_the_documents_and_the_annual_report_take_lang(name: str) -> None:
+    """``lang``, keyword-only and ``None`` by default, typed as upstream's four languages.
+
+    The report and the collection keep upstream's own ``language`` and take no ``lang``.
+    """
+    parameters = inspect.signature(getattr(tasks, name)).parameters
+    if name not in LANG_TASKS:
+        assert "lang" not in parameters
+        return
+    lang = parameters["lang"]
+    assert (lang.kind, lang.default) == (lang.KEYWORD_ONLY, None)
+    hint = typing.get_type_hints(getattr(tasks, name))["lang"]
+    assert set(typing.get_args(hint)) == {models.Lang, type(None)}
+    assert typing.get_args(models.Lang) == ("de", "fr", "it", "en")
+
+
+@pytest.mark.parametrize(("name", "case"), EXPORTS.items(), ids=EXPORTS.keys())
+def test_a_list_file_sends_lang_last_and_nothing_without_it(
+    respx_mock: respx.MockRouter,
+    tmp_path: Path,
+    name: str,
+    case: tuple[Callable[..., typing.Any], Callable[..., typing.Any], str],
+) -> None:
+    export, _, module = case
+    route = mount(respx_mock, f"{module}/list.csv", *BODIES["csv"])
+    result = export(DEMO, "csv", dest=tmp_path / "de.csv", columns=["nr"], lang="de")
+    assert list(sent_query(route).items())[-2:] == [("columns", "nr"), ("lang", "de")]
+    assert result.meta.request["lang"] == "de"
+    result = export(DEMO, "csv", dest=tmp_path / "default.csv", columns=["nr"])
+    assert "lang" not in sent_query(route)
+    assert "lang" not in result.meta.request
+
+
+@pytest.mark.parametrize("format", ["pdf", "zip"])
+def test_the_order_documents_send_lang(
+    respx_mock: respx.MockRouter, tmp_path: Path, format: str
+) -> None:
+    route = mount(respx_mock, f"order/document/read.{format}", *FILE_BODIES[format])
+    result = tasks.download_order_document(DEMO, [3], format, dest=tmp_path / "x", lang="fr")  # type: ignore[arg-type]
+    assert sent_query(route) == {"ids": "3", "lang": "fr"}
+    assert result.meta.request == {"org": DEMO, "ids": "3", "lang": "fr"}
+
+
+def test_the_annual_report_sends_lang_with_the_file_alone(
+    respx_mock: respx.MockRouter, fixtures_dir: Path, replay_fixture: ReplayFixture, tmp_path: Path
+) -> None:
+    """``docs/upstream/language.md``'s own example: the annual report's PDF in German.
+
+    The tree and the fiscal periods are read as the recordings were, without ``lang``.
+    """
+    tree = mount_tree(respx_mock, fixtures_dir)
+    periods = replay_fixture("fiscalperiod_list", "default")
+    route = mount_report(respx_mock, "report/collection/download_annualreport.pdf", "pdf")
+    result = tasks.download_annual_report(
+        DEMO, dest=tmp_path / "annual.pdf", fiscal_period_id=FP2025, lang="de"
+    )
+    assert sent_query(route) == {"fiscalPeriodId": str(FP2025), "lang": "de"}
+    assert "lang" not in sent_query(tree)
+    assert "lang" not in sent_query(periods)
+    assert result.meta.request == {"org": DEMO, "fiscalPeriodId": FP2025, "lang": "de"}
+
+
+@pytest.mark.parametrize("name", LANG_TASKS)
+@pytest.mark.parametrize("lang", ["es", "DE", "", 1])
+def test_a_file_task_refuses_a_lang_upstream_does_not_list(
+    respx_mock: respx.MockRouter, tmp_path: Path, name: str, lang: object
+) -> None:
+    first = FIRST_ARGUMENTS[name]
+    with pytest.raises(InvalidRequestError) as info:
+        getattr(tasks, name)(DEMO, *first, dest=tmp_path / "x", lang=lang)
+    assert str(info.value) == f"lang must be one of de, fr, it, en, not {lang!r}. Nothing was sent."
+    assert not respx_mock.calls
+    assert files(tmp_path) == []
+
+
+def test_export_params_adds_columns_then_lang() -> None:
+    """``export_params`` is the one place a list file's query gains ``columns`` and ``lang``.
+
+    ``{"limit": 5}`` and the column names are inputs of the test, not an answer from CashCtrl.
+    """
+    assert api.export_params({"limit": 5}, ["dateAdded", "title"], "de") == {
+        "limit": 5,
+        "columns": "dateAdded,title",
+        "lang": "de",
+    }
+    assert api.export_params({"limit": 5}, None) == {"limit": 5}

@@ -117,6 +117,7 @@ __all__ = [
     "JournalItem",
     "JournalItemInput",
     "JournalRow",
+    "Lang",
     "Language",
     "ListResponse",
     "Location",
@@ -130,6 +131,7 @@ __all__ = [
     "OrderDetail",
     "OrderDetailProjection",
     "OrderDocument",
+    "OrderDocumentFormat",
     "OrderDocumentProjection",
     "OrderItem",
     "OrderItemInput",
@@ -144,10 +146,12 @@ __all__ = [
     "PersonContactInput",
     "PersonDetail",
     "PersonDetailProjection",
+    "PersonExportFormat",
     "PersonProjection",
     "PersonTitle",
     "ReadResponse",
     "Recurrence",
+    "ReportCollectionFormat",
     "ReportData",
     "ReportFormat",
     "ReportTreeNode",
@@ -207,9 +211,30 @@ ExportFormat = Literal["csv", "xlsx", "pdf"]
 ``list.pdf`` ("Export to CSV", "Export to Excel", "Export to PDF" of the journal, account,
 person and order lists)."""
 
-ReportFormat = Literal["pdf", "xlsx"]
-"""The file a report download writes, the extension of its path: ``download.pdf`` and
-``download.xlsx`` ("Download PDF", "Download Excel" of a report element and a collection)."""
+PersonExportFormat = Literal["csv", "xlsx", "pdf", "vcf"]
+"""The file the person export writes: ``ExportFormat``'s three and ``list.vcf``, "Export to
+vCard", which the person list alone documents."""
+
+ReportFormat = Literal["pdf", "xlsx", "csv", "xml"]
+"""The file a report element's download writes, the extension of its path: ``download.pdf``,
+``download.xlsx``, ``download.csv`` and ``download.xml`` ("Download PDF", "Download Excel",
+"Download CSV", "Download XML" of a report element). The XML exists "only where an XML
+representation exists (e.g. the VAT settlement report)"."""
+
+ReportCollectionFormat = Literal["pdf", "xlsx", "csv"]
+"""The file a report collection's download writes: ``download.pdf``, ``download.xlsx`` and
+``download.csv``, "a ZIP file containing the CSV files" of its reports; a collection has no
+XML."""
+
+OrderDocumentFormat = Literal["pdf", "zip"]
+"""The file the order documents' download writes: ``read.pdf``, the documents in one PDF, or
+``read.zip``, "a ZIP file (one PDF for each document)"."""
+
+Lang = Literal["de", "fr", "it", "en"]
+"""``lang``, the language upstream answers in, which every request takes ("Available
+languages: de, fr, it, en.", ``docs/upstream/language.md``): the language of its error
+messages and of its PDF, Excel and CSV files. Not ``Language``, a person's or an order's
+stored language, which upstream spells in capitals."""
 
 
 class ListResponse[T](UpstreamModel):

@@ -322,8 +322,11 @@ one parameter, so its refusal is an unknown order, as ``order/read.json``'s is.
 _REPORT_DOWNLOADS = {
     "/report/element/download.pdf": "elementId",
     "/report/element/download.xlsx": "elementId",
+    "/report/element/download.csv": "elementId",
+    "/report/element/download.xml": "elementId",
     "/report/collection/download.pdf": "collectionId",
     "/report/collection/download.xlsx": "collectionId",
+    "/report/collection/download.csv": "collectionId",
 }
 """The report downloads this package wraps: a path's end and the parameter naming the report."""
 
@@ -351,7 +354,7 @@ def _reads_pdf_by_ids(url: httpx.URL) -> bool:
 
 
 def _downloads_report_by_id(url: httpx.URL) -> bool:
-    """A report's PDF or Excel file asked by its non-empty ``elementId`` or ``collectionId``."""
+    """A file of ``_REPORT_DOWNLOADS`` asked by its non-empty ``elementId`` or ``collectionId``."""
     for end, name in _REPORT_DOWNLOADS.items():
         if url.path.endswith(end):
             return _text(url.params.get(name)) is not None
@@ -460,11 +463,13 @@ def classify(response: httpx.Response) -> XippiosError | None:
     decision 1). One 404 does mean an absent record: on a ``<...>/read.pdf`` asked by
     non-empty ``ids`` (``order/document/read.pdf``), which answers an id no order has with
     HTTP 404 ("CashCtrl - 404 Not Found") and serves the existing order's PDF; it raises
-    ``NotFoundError``, upstream signalling absence (conventions
-    §5). So does a 404 on a report's ``download.pdf`` or
-    ``download.xlsx`` by ``elementId`` or ``collectionId``, an element or a collection no
-    report has; the annual report's download
-    takes no such id. ``docs/upstream/OBSERVED.md`` notes both, with their recordings.
+    ``NotFoundError``, upstream signalling absence (conventions §5). So does a 404 on a
+    report's ``download.pdf``, ``download.xlsx``, ``download.csv`` or, for an element,
+    ``download.xml`` by ``elementId`` or ``collectionId``, an element or a collection no
+    report has (``_REPORT_DOWNLOADS``); the annual report's download takes no such id.
+    ``docs/upstream/OBSERVED.md`` notes both, with their recordings, and that
+    ``order/document/read.zip`` answers an id no order has with a ZIP at HTTP 200, a file
+    like any other, which no status tells apart.
 
     Every error ``classify`` words itself, ``NotFoundError`` for these 404s and for a read
     by id refused below and ``RequestRejected`` for any other refusal, names the request as

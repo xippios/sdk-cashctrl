@@ -357,6 +357,9 @@ FILE_404S = {
     "/report/element/download.xlsx": ("report_element_download_xlsx", "unknown_id"),
     "/report/collection/download.pdf": ("report_collection_download_pdf", "unknown_id"),
     "/report/collection/download.xlsx": ("report_collection_download_xlsx", "unknown_id"),
+    "/report/element/download.csv": ("report_element_download_csv", "unknown_id"),
+    "/report/element/download.xml": ("report_element_download_xml", "unknown_id"),
+    "/report/collection/download.csv": ("report_collection_download_csv", "unknown_id"),
 }
 """The file paths whose 404 for an id no record has is recorded, by path: the fixture."""
 
@@ -392,6 +395,9 @@ def test_the_recorded_404_of_an_unknown_id_is_not_found(fixtures_dir: Path, path
         "/report/element/download.xlsx?elementId=999999&startDate=2025-01-01&language=de",
         "/report/collection/download.pdf?collectionId=999999",
         "/report/collection/download.xlsx?collectionId=999999&fiscalPeriod=2",
+        "/report/element/download.csv?elementId=999999&fiscalPeriod=2",
+        "/report/element/download.xml?elementId=999999&fiscalPeriod=2",
+        "/report/collection/download.csv?collectionId=999999&language=de",
     ],
 )
 def test_a_404_by_the_id_with_other_parameters_is_not_found(fixtures_dir: Path, path: str) -> None:
@@ -415,7 +421,9 @@ def test_a_404_by_the_id_with_other_parameters_is_not_found(fixtures_dir: Path, 
         "/report/element/download.pdf?fiscalPeriod=2",
         "/report/element/download.pdf?elementId=",
         "/report/element/download.pdf?collectionId=1",
-        "/report/element/download.xml?elementId=1",
+        "/report/element/download.xml?fiscalPeriod=2",
+        "/report/collection/download.csv?elementId=1",
+        "/report/collection/download.xml?collectionId=1",
         "/report/collection/download.pdf?elementId=1",
         "/report/collection/download_annualreport.pdf?fiscalPeriodId=2",
     ],
@@ -802,3 +810,21 @@ async def test_missing_id_replays_as_request_rejected(
         await client_for(DEMO).get_answer("/account/read.json")
     assert info.value.upstream_message == "ID missing."
     assert info.value.errors == []
+
+
+def test_the_recorded_server_error_of_the_vat_settlements_xml_is_an_upstream_error(
+    fixtures_dir: Path,
+) -> None:
+    """The demo organisation's VAT settlement answered its XML with HTTP 500 and an HTML page
+    (docs/upstream/OBSERVED.md): an ``UpstreamError`` that names the status, no refusal."""
+    answer = recorded(fixtures_dir, "report_element_download_xml", "vat_settlement_2025")
+    assert (answer.status_code, answer.headers["content-type"]) == (
+        500,
+        "text/html;charset=utf-8",
+    )
+    error = classify(answer)
+    assert isinstance(error, UpstreamError)
+    assert not isinstance(error, (NotFoundError, RequestRejected))
+    assert error.status == 500
+    assert str(error).startswith("500 from GET /api/v1/report/element/download.xml")
+    assert "elementId" not in str(error), "the path, never the query"

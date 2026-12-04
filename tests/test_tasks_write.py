@@ -63,6 +63,7 @@ from xippios.core.testing import (
     mcp_call,
     mcp_call_text,
     sent_bodies,
+    sent_query,
 )
 
 from xippios.cashctrl import api, mcp_write, tasks_write
@@ -85,6 +86,7 @@ from xippios.cashctrl.models import (
     JournalEntryDetail,
     JournalEntryDetailProjection,
     JournalItemInput,
+    Lang,
     ListResponse,
     OrderBookEntry,
     OrderCategory,
@@ -219,7 +221,7 @@ async def test_the_write_server_serves_write_tasks_only() -> None:
 # Journal entries ---------------------------------------------------------------------
 
 
-def create_the_recorded_journal_entry(confirm: bool = False) -> Any:
+def create_the_recorded_journal_entry(confirm: bool = False, lang: Lang | None = None) -> Any:
     return tasks_write.create_journal_entry(
         DEMO,
         date_added=DAY,
@@ -228,6 +230,7 @@ def create_the_recorded_journal_entry(confirm: bool = False) -> Any:
         credit_id=42,
         title="xippios-live fixture",
         tax_id=9,
+        lang=lang,
         confirm=confirm,
     )
 
@@ -283,7 +286,9 @@ def test_a_preview_carries_the_time_of_its_read(
     entry = ReadResponse[JournalEntryDetail].model_validate_json(body).data
     read_at = datetime(2026, 11, 24, 9, 0, 1, tzinfo=UTC)
 
-    async def journal_read(org: str, id: int) -> Answer[JournalEntryDetail]:
+    async def journal_read(
+        org: str, id: int, *, lang: str | None = None
+    ) -> Answer[JournalEntryDetail]:
         return Answer(entry, read_at)
 
     monkeypatch.setattr(api, "journal_read", journal_read)
@@ -3249,3 +3254,153 @@ def test_every_write_docstring_says_whether_its_preview_sends_a_read(name: str) 
         (read,) = reads
         said = rf"The preview reads the [a-z ]+ once with ``{re.escape(read)}``, one request, "
         assert re.search(said + r"and names it in ``reads``\.", doc), doc[:200]
+
+
+# The caller's language ---------------------------------------------------------------
+
+LANG_REFUSED = "lang must be one of de, fr, it, en, not 'es'. Nothing was sent."
+LEAST_ARGUMENTS: dict[str, dict[str, Any]] = {
+    "create_journal_entry": {},
+    "create_order": {"associate_id": 1, "category_id": 1, "date": DAY},
+    "create_order_book_entry": {"account_id": 1, "order_ids": [ORDER]},
+    "create_order_payment": {"date": DAY, "order_ids": [ORDER]},
+    "create_person": {},
+    "delete_journal_entry": {"id": JOURNAL_ENTRY},
+    "delete_order": {"id": ORDER},
+    "delete_order_book_entry": {"id": 1},
+    "delete_person": {"id": PERSON},
+    "update_journal_entry": {"id": JOURNAL_ENTRY},
+    "update_order": {"id": ORDER},
+    "update_order_book_entry": {"id": 1},
+    "update_order_status": {"ids": [ORDER], "status_id": 1},
+    "update_person": {"id": PERSON},
+}
+"""Each write task's required arguments, valid, so that ``lang`` is the one refused."""
+
+
+@pytest.mark.parametrize("task", WRITE_TASKS.values(), ids=WRITE_TASKS.keys())
+def test_every_write_task_takes_lang_before_confirm(task: Callable[..., Any]) -> None:
+    """``lang`` is upstream's own parameter, ``de``, ``fr``, ``it`` or ``en``, and left out
+    by default, so a call without it sends what it sent before
+    (https://github.com/xippios/sdk-cashctrl/issues/74)."""
+    parameters = list(inspect.signature(task).parameters.values())
+    lang = parameters[-2]
+    assert lang.name == "lang"
+    assert lang.kind is inspect.Parameter.KEYWORD_ONLY
+    assert lang.default is None
+    assert typing.get_type_hints(task)["lang"] == Lang | None
+    doc = " ".join((inspect.getdoc(task) or "").split())
+    assert "lang: The language of upstream's answer, its refusal's messages among them" in doc
+
+
+def test_least_arguments_name_every_write_task() -> None:
+    assert set(LEAST_ARGUMENTS) == set(WRITE_TASKS)
+
+
+@pytest.mark.parametrize("confirm", [False, True])
+@pytest.mark.parametrize("name", sorted(LEAST_ARGUMENTS))
+def test_a_write_refuses_an_unknown_lang_before_anything_is_sent(
+    respx_mock: respx.MockRouter, name: str, confirm: bool
+) -> None:
+    """A preview's read is a request as well: none is sent, confirmed or not."""
+    with pytest.raises(InvalidRequestError) as raised:
+        WRITE_TASKS[name](DEMO, **LEAST_ARGUMENTS[name], lang="es", confirm=confirm)
+    assert str(raised.value) == LANG_REFUSED
+    assert not respx_mock.calls
+
+
+def test_a_create_sends_lang_after_its_fields(
+    replay_fixture: ReplayFixture, fixtures_dir: Path
+) -> None:
+    """The recorded create's pairs, then ``lang``, in the preview and in the write.
+
+    The create recorded without ``lang`` answers it, a replay for another form in a test
+    that asserts only what was sent (conventions §10, kind 3).
+    """
+    recorded = recorded_body(fixtures_dir, "journal_create", "ok")
+    preview = preview_of(create_the_recorded_journal_entry(lang="de"))
+    assert list(preview.payload.items()) == [*recorded, ("lang", "de")]
+    route = replay_fixture("journal_create", "ok")
+    create_the_recorded_journal_entry(lang="de", confirm=True)
+    assert list(sent_bodies(route)[-1].items()) == [*recorded, ("lang", "de")]
+
+
+@pytest.mark.parametrize(
+    ("case", "lang", "message"),
+    [
+        ("rejected_lang_en", "en", "This field cannot be empty."),
+        ("rejected_lang_de", "de", "Dieses Feld darf nicht leer sein."),
+        ("rejected_no_lang", None, "This field cannot be empty."),
+    ],
+)
+def test_a_refusal_comes_in_lang_and_in_english_without_it(
+    replay_fixture: ReplayFixture,
+    fixtures_dir: Path,
+    case: str,
+    lang: Lang | None,
+    message: str,
+) -> None:
+    """The recorded refusal of a create without ``debitId``, asked in English, in German
+    and without ``lang``: the field error in the language asked, English left out
+    (``docs/upstream/OBSERVED.md``). Each answer was recorded for the form sent here."""
+    route = replay_fixture("journal_create", case)
+    with pytest.raises(RequestRejected) as raised:
+        tasks_write.create_journal_entry(
+            DEMO,
+            date_added=DAY,
+            amount=Decimal("100.00"),
+            credit_id=42,
+            title="xippios-live fixture rejected",
+            tax_id=9,
+            lang=lang,
+            confirm=True,
+        )
+    assert list(sent_bodies(route)[-1].items()) == recorded_body(
+        fixtures_dir, "journal_create", case
+    )
+    assert raised.value.errors == [FieldError(field="debitId", message=message)]
+    assert str(raised.value) == (
+        f"CashCtrl rejected the request: debitId: {message} (POST /api/v1/journal/create.json)"
+    )
+
+
+def test_an_update_reads_and_writes_in_lang(
+    replay_fixture: ReplayFixture, fixtures_dir: Path
+) -> None:
+    """The read the update starts from asks in ``lang`` too, so that its refusal does.
+
+    The read and the update recorded without ``lang`` answer them, replays for another
+    query and form in a test that asserts only what was sent (conventions §10, kind 3).
+    """
+    read = replay_fixture("journal_read", "for_update")
+    update = replay_fixture("journal_update", "ok")
+    tasks_write.update_journal_entry(
+        DEMO, JOURNAL_ENTRY, title="xippios-live fixture updated", lang="fr", confirm=True
+    )
+    assert sent_query(read) == {"id": str(JOURNAL_ENTRY), "lang": "fr"}
+    recorded = recorded_body(fixtures_dir, "journal_update", "ok")
+    assert list(sent_bodies(update)[-1].items()) == [*recorded, ("lang", "fr")]
+
+
+def test_a_delete_reads_and_deletes_in_lang(replay_fixture: ReplayFixture) -> None:
+    """``lang`` on the read the delete starts from, and on the delete.
+
+    The read and the delete recorded without ``lang`` answer them, replays for another
+    query and form in a test that asserts only what was sent (conventions §10, kind 3).
+    """
+    read = replay_fixture("journal_read", "for_update")
+    route = replay_fixture("journal_delete", "ok")
+    preview = preview_of(tasks_write.delete_journal_entry(DEMO, JOURNAL_ENTRY, lang="it"))
+    assert preview.payload == {"ids": str(JOURNAL_ENTRY), "lang": "it"}
+    tasks_write.delete_journal_entry(DEMO, JOURNAL_ENTRY, lang="it", confirm=True)
+    assert sent_query(read) == {"id": str(JOURNAL_ENTRY), "lang": "it"}
+    assert sent_bodies(route)[-1] == {"ids": str(JOURNAL_ENTRY), "lang": "it"}
+
+
+def test_a_write_without_lang_sends_none(replay_fixture: ReplayFixture) -> None:
+    """Left out, ``lang`` is in no request: upstream answers in its default, as before."""
+    read = replay_fixture("journal_read", "for_update")
+    route = replay_fixture("journal_delete", "ok")
+    tasks_write.delete_journal_entry(DEMO, JOURNAL_ENTRY, confirm=True)
+    assert sent_query(read) == {"id": str(JOURNAL_ENTRY)}
+    assert sent_bodies(route)[-1] == {"ids": str(JOURNAL_ENTRY)}
