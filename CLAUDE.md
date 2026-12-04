@@ -61,8 +61,9 @@ docstrings of `_client.py` and `tests/test_org_lock.py` say how the package wire
   snippet nor `UpstreamError.body` carries it. Both servers are built and run by core's
   `build_server` and `main`, which raise the `httpx` and `httpcore` loggers to WARNING so
   request URLs are never logged. For the HTTP router, which quiets no logger, the first
-  client `_build` makes installs `_NeutralHost` on those loggers, which writes
-  `cashctrl.com` for any host under it in their records, by pattern.
+  client `_build` makes installs `_NeutralHost` on each of their modules' loggers by name
+  (`_LOGGERS`), httpcore's before httpx imports it, which writes `cashctrl.com` for any
+  host under it in their records, by pattern.
 - Isolation is by configuration: a deployment reaches exactly what its environment
   declares. Nothing is cross-tenant: no task, tool or helper spans organisations, and
   `TENANTS.names()` and `list_organisations` return names only.

@@ -110,8 +110,9 @@ def refused(problem: str, *, sent: str = NOTHING_SENT) -> InvalidRequestError:
     A refusal names the first problem it finds and stops, and says what was sent
     (conventions §5; sdk-core ADR-0061, decision 7): ``Nothing was sent.`` before any
     request; once a write has read the record it would change, ``nothing_written``; once
-    a report's task has read the report tree, that only the tree was read. Every refusal
-    the package makes itself is built here.
+    a report's task has read the report tree, that only the tree was read, and once
+    ``download_annual_report`` has read the fiscal periods too, that only the tree and the
+    fiscal periods were read. Every refusal the package makes itself is built here.
 
     Args:
         problem: The first problem, naming the argument or the record, without a final
@@ -213,8 +214,19 @@ _HOST_UNDER_CASHCTRL = re.compile(
     re.IGNORECASE,
 )
 """Any host under ``cashctrl.com``, in any letter case: an organisation's, by pattern."""
-_LOGGERS = ("httpx", "httpcore")
-"""The loggers whose records name a request's host: httpx's request line, httpcore's trace."""
+_LOGGERS = (
+    "httpx",
+    "httpcore.connection",
+    "httpcore.http11",
+    "httpcore.http2",
+    "httpcore.proxy",
+    "httpcore.socks",
+)
+"""The loggers whose records name a request's host: httpx's request line, httpcore's trace.
+
+Every name that httpx's and httpcore's modules pass to ``logging.getLogger``, which
+``tests/test_errors.py`` reads from their files.
+"""
 
 
 class _NeutralHost(logging.Filter):
@@ -245,18 +257,16 @@ _NEUTRAL_HOST_FILTER = _NeutralHost()
 
 
 def _neutral_host_logs() -> None:
-    """Install ``_NeutralHost`` on the httpx logger and on httpcore's, once each.
+    """Install ``_NeutralHost`` on each logger of ``_LOGGERS``, once each.
 
-    A logger's filter sees the records logged to it, not those of its children, and httpcore
-    logs to ``httpcore.connection``, ``httpcore.http11`` and its other modules' loggers, which
-    importing httpx creates; so each one is given the filter. ``addFilter`` adds it once.
+    A logger's filter sees the records logged to it, not those of its children, so each
+    module's logger is given the filter by name. httpx imports httpcore only when it makes a
+    transport, after the first client is built, and httpcore's ``http2`` and ``socks``
+    modules import only with ``h2`` and ``socksio``; ``logging.getLogger`` creates a logger
+    that does not exist yet, and the module that asks for it later gets that logger, filter
+    and all. ``addFilter`` adds the filter once.
     """
-    names = [
-        name
-        for name in [*_LOGGERS, *logging.root.manager.loggerDict]
-        if name in _LOGGERS or name.startswith(tuple(f"{logger}." for logger in _LOGGERS))
-    ]
-    for name in names:
+    for name in _LOGGERS:
         logging.getLogger(name).addFilter(_NEUTRAL_HOST_FILTER)
 
 

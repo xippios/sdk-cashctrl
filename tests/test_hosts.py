@@ -40,8 +40,12 @@ ALLOWED = {
 _JSON_ESCAPE = re.compile(r"\\+u([0-9a-fA-F]{4})")
 _PERCENT = re.compile(r"%([0-9a-fA-F]{2})")
 _LABEL = r"[^\W_](?:(?:[^\W_]|-)*[^\W_])?"
-_HOST = re.compile(rf"(?<![^\W_]|[.-])(?:{_LABEL}\.)+cashctrl\.com(?![^\W_]|-)")
-"""A host of one label or more under ``cashctrl.com``, never inside a longer name."""
+_HOST = re.compile(rf"(?<![^\W_])(?:{_LABEL}\.)+cashctrl\.com(?![^\W_])")
+"""A host of one label or more under ``cashctrl.com``, never inside a longer label.
+
+A host may follow a dot or a hyphen, as in a cookie's ``Domain=.<host>`` or a certificate's
+``*.<host>``, and precede a hyphen.
+"""
 
 
 def _decoded(line: str) -> str:

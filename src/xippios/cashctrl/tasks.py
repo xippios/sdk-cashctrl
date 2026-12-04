@@ -60,7 +60,8 @@ deliberately, or else upstream's default columns, which name neither, and an inv
 QR-bill may carry the organisation's IBAN or QR-IBAN (sdk-core ADR-0017). A report file is
 refused by ``get_report_data``'s type rule on the tree read right before its download
 (``_tree_now``), but no key is dropped from a file. A list file without ``limit`` and a task
-without ``fiscal_period_id`` say so in ``meta.notes`` (``NO_LIMIT_NOTE``, ``NO_PERIOD_NOTE``).
+without ``fiscal_period_id`` say so in ``meta.notes`` (``NO_LIMIT_NOTE``, ``NO_PERIOD_NOTE``,
+``NO_PERIOD_ASSUMED_NOTE``).
 """
 
 import os
@@ -289,6 +290,15 @@ Upstream then answers for the API user's current period, server-side state that
 ``fiscalperiod/switch.json`` changes and ``meta.request`` does not show; the note names it
 without a second request (https://github.com/xippios/sdk-cashctrl/issues/82).
 """
+NO_PERIOD_ASSUMED_NOTE = (
+    "No fiscal_period_id was sent. Upstream documents no default for this list: the API "
+    "user's current fiscal period, which get_fiscal_period without an id names, is assumed."
+)
+"""``NO_PERIOD_NOTE`` for ``list_cost_centers``, whose default period upstream documents nowhere.
+
+``docs/upstream/OBSERVED.md`` holds the current period for the journal, order and account
+lists, and ``docs/upstream/order.md`` for the order categories.
+"""
 NO_LIMIT_NOTE = "No limit was sent, so upstream exported at most 100 records, its default."
 """The note of a list file called without ``limit``: a longer list is cut at 100.
 
@@ -297,9 +307,9 @@ account (https://github.com/xippios/sdk-cashctrl/issues/76).
 """
 
 
-def _period_notes(fiscal_period_id: int | None) -> list[str]:
-    """``NO_PERIOD_NOTE`` when no ``fiscal_period_id`` was given, else no note."""
-    return [NO_PERIOD_NOTE] if fiscal_period_id is None else []
+def _period_notes(fiscal_period_id: int | None, note: str = NO_PERIOD_NOTE) -> list[str]:
+    """``note`` when no ``fiscal_period_id`` was given, else no note."""
+    return [note] if fiscal_period_id is None else []
 
 
 def _limit_notes(limit: int | None) -> list[str]:
@@ -1386,8 +1396,8 @@ async def list_cost_centers_async(
             match), e.g. ``[{"comparison": "eq", "field": "number", "value": "100"}]``.
         category_id: Only the cost centers of one cost center category, e.g. ``1``.
         fiscal_period_id: The fiscal period whose balances are returned, an ``id`` from
-            ``list_fiscal_periods``, e.g. ``2``; the current fiscal period when left out,
-            as ``meta.notes`` then says.
+            ``list_fiscal_periods``, e.g. ``2``; the current fiscal period, assumed, when
+            left out, as ``meta.notes`` then says.
         only_active: ``true`` to leave out inactive cost centers.
         only_notes: ``true`` to list only cost centers with notes.
         sort: The column to sort by, e.g. ``number`` (upstream's default) or ``name``.
@@ -1413,7 +1423,7 @@ async def list_cost_centers_async(
         sent,
         total=response.total,
         retrieved_at=answer.retrieved_at,
-        notes=_period_notes(fiscal_period_id),
+        notes=_period_notes(fiscal_period_id, NO_PERIOD_ASSUMED_NOTE),
     )
     return Result(data=response.data, meta=meta)
 
