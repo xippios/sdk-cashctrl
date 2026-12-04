@@ -112,7 +112,9 @@ two: ``cost_center``'s one read and the person test's read through the wrapper
 nineteen (https://github.com/xippios/sdk-cashctrl/issues/78): the ten list files of
 ``test_download_a_list_file``, the journal's CSV in a second language, the balance sheet's
 and the system collection's CSV, two requests each with the tree read before, the VAT
-settlement's XML, two likewise, the persons' vCards and the order's ZIP.
+settlement's XML, two likewise, the persons' vCards and the order's ZIP; twenty-two while
+upstream answers the VAT settlement's XML with the server error it answered before
+(``docs/upstream/OBSERVED.md``), which the client tries four times.
 """
 
 import csv
@@ -126,7 +128,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from xippios.core import InvalidRequestError, NotFoundError
+from xippios.core import InvalidRequestError, NotFoundError, UpstreamError
 from xippios.core.testing import send_once
 
 from xippios.cashctrl import api, tasks, tasks_write
@@ -544,8 +546,10 @@ async def test_download_the_vat_settlement_as_xml(
 ) -> None:
     """The one report upstream names for XML, which it validates before it serves it.
 
-    A file or upstream's refusal of it, ``RequestRejected``, recorded as the property
-    ``vat_settlement_xml``: the synthetic books may not pass the validation.
+    A file, upstream's refusal of it, ``RequestRejected``, or the server error the demo
+    organisation's VAT settlement was answered with (``docs/upstream/OBSERVED.md``), an
+    ``UpstreamError`` of HTTP 5xx after the client's four attempts, recorded as the property
+    ``vat_settlement_xml``; no file is left by either error.
     """
     (vat, *_) = [node for node in report_tree if node.type == "VAT_SETTLEMENT"]
     assert vat.element_id is not None
@@ -560,8 +564,16 @@ async def test_download_the_vat_settlement_as_xml(
             "vat_settlement_xml", f"refusal: {len(refused.errors)} field errors; {refused}"
         )
         return
-    assert result.data.bytes == dest.stat().st_size > 0
-    record_property("vat_settlement_xml", f"file: {media_type(result.data.content_type)}")
+    except UpstreamError as failed:
+        status = failed.status
+    else:
+        assert result.data.bytes == dest.stat().st_size > 0
+        record_property("vat_settlement_xml", f"file: {media_type(result.data.content_type)}")
+        return
+    assert status is not None
+    assert status >= 500, "a server error, as the demo organisation's VAT settlement answered"
+    assert list(tmp_path.iterdir()) == [], "no file, no temporary file"
+    record_property("vat_settlement_xml", f"server error: HTTP {status}")
 
 
 async def test_download_persons_as_vcards(

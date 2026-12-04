@@ -2,7 +2,7 @@
 
 It also holds to its policies: GET only for a path the snapshot in docs/upstream/ documents
 as a GET, and POST for the write tools' operations only, an order write only for orders
-marked xippios-live, read first; .json paths, and of nine file paths the refusals alone; no
+marked xippios-live, read first; .json paths, and of eight file paths the refusals alone; no
 e-mail address, in the request body neither. The demo organisation is synthetic, so every
 module and every amount may be recorded. The key as given and binary bodies are core's
 ``Scrub``; the host, the encoded forms, the JSON-decoded verify and the rest are the
@@ -165,7 +165,7 @@ def test_a_3xx_is_refused_at_every_path_and_nothing_is_written(
     """A redirect is no final answer: core refuses it after the one request, at a .json path too.
 
     The refusal is core's on every path (sdk-core ADR-0066, decision 4), where the recorder's
-    own reached its nine file paths alone.
+    own reached its eight file paths alone.
 
     NOT RECORDED: a redirect of no shape upstream was seen to send, composed to show the
     refusal (conventions §10, kind 5).
@@ -1393,7 +1393,7 @@ def test_only_json_endpoints_are_recorded(
     assert not (tmp_path / "tests" / "fixtures").exists()
     out = capsys.readouterr().out
     assert out.startswith(
-        f"not recorded: only .json endpoints and nine file paths are recorded, not {endpoint}: "
+        f"not recorded: only .json endpoints and eight file paths are recorded, not {endpoint}: "
     )
     assert "a bare number or a document" in out
 
@@ -1408,36 +1408,14 @@ FILE_REFUSALS = {
     "report/element/download.csv": ("report_element_download_csv", "elementId"),
     "report/element/download.xml": ("report_element_download_xml", "elementId"),
     "report/collection/download.csv": ("report_collection_download_csv", "collectionId"),
-    "order/document/read.zip": ("order_document_read_zip", "ids"),
 }
-"""The nine file paths whose refusal is recorded, their wrappers' fixture directories and ids."""
-UNRECORDED_FILE_PATHS = frozenset(
-    {
-        "order/document/read.zip",
-        "report/element/download.csv",
-        "report/element/download.xml",
-        "report/collection/download.csv",
-    }
-)
-"""The four of them whose own 404 is not recorded yet, added beside the five
-(https://github.com/xippios/sdk-cashctrl/issues/75): ``recorded_404`` composes theirs."""
+"""The eight file paths whose refusal is recorded, their wrappers' fixture directories and ids."""
 JSON_UTF8 = "application/json;charset=utf-8"
 
 
 def recorded_404(endpoint: str) -> httpx.Response:
-    """The 404 recorded at ``endpoint`` for an id no record has, as upstream sent it.
-
-    NOT RECORDED at the paths of ``UNRECORDED_FILE_PATHS``: the 404 that
-    ``error-handling.md`` documents, composed in the shape the five recorded ones share,
-    plain text (conventions §10, kind 2).
-    """
+    """The 404 recorded at ``endpoint`` for an id no record has, as upstream sent it."""
     directory, _ = FILE_REFUSALS[endpoint]
-    if endpoint in UNRECORDED_FILE_PATHS:
-        return httpx.Response(
-            404,
-            content=b"CashCtrl - 404 Not Found",
-            headers={"content-type": "text/plain;charset=utf-8"},
-        )
     return response_from_fixture(load_fixture(FIXTURES / directory / "unknown_id.json"))
 
 
@@ -1464,13 +1442,13 @@ def recorded_404_changed(
 
 
 def test_the_file_paths_are_named_in_one_constant() -> None:
-    """The maintainer's decision of 2026-11-21, five, and the four formats beside them: nine,
-    and no other; a path's 404 is composed until its own is recorded."""
+    """The maintainer's decision of 2026-11-21, five, and the three formats beside them:
+    eight, and no other, each with its recorded 404. ``order/document/read.zip`` answers an
+    unknown id with a file, which a file path never records, so it is none of them."""
     assert frozenset(FILE_REFUSALS) == load_recorder().FILE_PATHS
-    assert len(FILE_REFUSALS) == 9
-    for endpoint, (directory, _) in FILE_REFUSALS.items():
-        recorded = (FIXTURES / directory / "unknown_id.json").is_file()
-        assert recorded is (endpoint not in UNRECORDED_FILE_PATHS), endpoint
+    assert len(FILE_REFUSALS) == 8
+    for directory, _ in FILE_REFUSALS.values():
+        assert (FIXTURES / directory / "unknown_id.json").is_file(), directory
 
 
 @pytest.mark.parametrize("endpoint", sorted(FILE_REFUSALS))
@@ -1603,6 +1581,7 @@ def test_a_file_path_writes_no_answer_but_an_error_or_a_refusal(
     [
         "report/collection/download.xml",
         "report/collection/download_annualreport.pdf",
+        "order/document/read.zip",
         "order/document/read.xlsx",
         "person/list.vcf",
         "journal/list.pdf",
@@ -1617,7 +1596,7 @@ def test_any_other_file_path_is_still_refused(
     assert recorder.main([endpoint, "not_json", "id=1"]) == 1
     assert not respx_mock.calls, "refused before any request"
     assert capsys.readouterr().out.startswith(
-        f"not recorded: only .json endpoints and nine file paths are recorded, not {endpoint}: "
+        f"not recorded: only .json endpoints and eight file paths are recorded, not {endpoint}: "
     )
 
 
@@ -2338,7 +2317,7 @@ def test_a_settled_token_like_field_needs_no_review(recorder: ModuleType) -> Non
 def test_every_committed_fixture_passes_the_final_check(recorder: ModuleType) -> None:
     """The recorded fixtures hold no tag, address or credential the check would refuse."""
     fixtures = sorted((Path(__file__).parent / "fixtures").glob("*/*.json"))
-    assert len(fixtures) == 110
+    assert len(fixtures) == 114
     for path in fixtures:
         assert recorder.check(path.read_text(encoding="utf-8"), "demo", "") == ([], []), path.name
 

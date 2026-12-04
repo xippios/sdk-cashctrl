@@ -1,0 +1,53 @@
+{
+  "recorded_at": "2026-12-04T17:59:37.507785Z",
+  "request": {
+    "body": null,
+    "body_base64": false,
+    "content_type": null,
+    "method": "GET",
+    "url": "https://demo.cashctrl.com/api/v1/report/element/download.xml?elementId=37&fiscalPeriod=2"
+  },
+  "response": {
+    "body": "<!doctype html><html lang=\"en\"><head><title>HTTP Status 500 \u2013 Internal Server Error</title><style type=\"text/css\">body {font-family:Tahoma,Arial,sans-serif;} h1, h2, h3, b {color:white;background-color:#525D76;} h1 {font-size:22px;} h2 {font-size:16px;} h3 {font-size:14px;} p {font-size:12px;} a {color:black;} .line {height:1px;background-color:#525D76;border:none;}</style></head><body><h1>HTTP Status 500 \u2013 Internal Server Error</h1></body></html>",
+    "body_base64": false,
+    "headers": [
+      [
+        "cache-control",
+        "must-revalidate"
+      ],
+      [
+        "content-description",
+        "File Transfer"
+      ],
+      [
+        "content-disposition",
+        "attachment; filename=\"VAT settlement 2025.xml\""
+      ],
+      [
+        "content-language",
+        "en"
+      ],
+      [
+        "content-type",
+        "text/html;charset=utf-8"
+      ],
+      [
+        "date",
+        "Fri, 04 Dec 2026 17:59:38 GMT"
+      ],
+      [
+        "etag",
+        "\"1796069196179\""
+      ],
+      [
+        "via",
+        "1.1 Caddy"
+      ],
+      [
+        "x-cashctrl-requests-left",
+        "299"
+      ]
+    ],
+    "status": 500
+  }
+}

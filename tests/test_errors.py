@@ -256,15 +256,13 @@ def test_a_top_level_message_is_read_when_error_message_is_absent(
         "/fiscalperiod/read.json?id=3",
         "/order/document/read.pdf?ids=3",
         "/order/document/read.pdf?ids=3%2C5&lang=de",
-        "/order/document/read.zip?ids=3",
-        "/order/document/read.zip?ids=3%2C5&lang=fr",
         "/order/bookentry/list.json?id=5",
         "/order/bookentry/list.json?id=5&lang=de",
     ],
 )
 def test_reading_one_record_by_id_is_not_found(path: str) -> None:
     """A ``read.json`` by ``id``, ``order/bookentry/list.json`` by the order's ``id``, and a
-    ``read.pdf`` or ``read.zip`` by ``ids``, whose unknown id was recorded as a 404
+    ``read.pdf`` by ``ids``, whose unknown id was recorded as a 404
     (``order_document_read_pdf/unknown_id``): a refusal at HTTP 200 there as well.
 
     NOT RECORDED: the refusal is composed in the shape ``account_read/unknown_id`` recorded,
@@ -287,7 +285,7 @@ def test_reading_one_record_by_id_is_not_found(path: str) -> None:
         "/account/balance?id=7",
         "/order/document/read.pdf?ids=",
         "/order/document/read.pdf?id=3",
-        "/order/document/read.zip?id=3",
+        "/order/document/read.zip?ids=3",
         "/order/bookentry/list.json",
         "/order/list.json?id=5",
         "/journal/list.csv?limit=5",
@@ -359,6 +357,9 @@ FILE_404S = {
     "/report/element/download.xlsx": ("report_element_download_xlsx", "unknown_id"),
     "/report/collection/download.pdf": ("report_collection_download_pdf", "unknown_id"),
     "/report/collection/download.xlsx": ("report_collection_download_xlsx", "unknown_id"),
+    "/report/element/download.csv": ("report_element_download_csv", "unknown_id"),
+    "/report/element/download.xml": ("report_element_download_xml", "unknown_id"),
+    "/report/collection/download.csv": ("report_collection_download_csv", "unknown_id"),
 }
 """The file paths whose 404 for an id no record has is recorded, by path: the fixture."""
 
@@ -394,6 +395,9 @@ def test_the_recorded_404_of_an_unknown_id_is_not_found(fixtures_dir: Path, path
         "/report/element/download.xlsx?elementId=999999&startDate=2025-01-01&language=de",
         "/report/collection/download.pdf?collectionId=999999",
         "/report/collection/download.xlsx?collectionId=999999&fiscalPeriod=2",
+        "/report/element/download.csv?elementId=999999&fiscalPeriod=2",
+        "/report/element/download.xml?elementId=999999&fiscalPeriod=2",
+        "/report/collection/download.csv?collectionId=999999&language=de",
     ],
 )
 def test_a_404_by_the_id_with_other_parameters_is_not_found(fixtures_dir: Path, path: str) -> None:
@@ -411,7 +415,7 @@ def test_a_404_by_the_id_with_other_parameters_is_not_found(fixtures_dir: Path, 
         "/order/document/read.pdf",
         "/order/document/read.pdf?ids=",
         "/order/document/read.pdf?id=3",
-        "/order/document/read.zip?ids=",
+        "/order/document/read.zip?ids=3",
         "/order/read.json?id=3",
         "/journal/list.pdf?limit=5",
         "/report/element/download.pdf?fiscalPeriod=2",
@@ -808,27 +812,19 @@ async def test_missing_id_replays_as_request_rejected(
     assert info.value.errors == []
 
 
-@pytest.mark.parametrize(
-    "path",
-    [
-        "/order/document/read.zip?ids=999999999",
-        "/order/document/read.zip?ids=3%2C5&lang=de",
-        "/report/element/download.csv?elementId=999999999",
-        "/report/element/download.xml?elementId=999999999&fiscalPeriod=2",
-        "/report/collection/download.csv?collectionId=999999999",
-    ],
-)
-def test_a_404_by_the_id_on_a_new_file_path_is_not_found(path: str) -> None:
-    """``read.zip`` by ``ids``, an element's CSV and XML and a collection's CSV by their id.
-
-    NOT RECORDED: the 404 that ``error-handling.md`` documents, composed in the shape
-    ``report_element_download_pdf/unknown_id`` was recorded answering, plain text
-    (conventions §10, kind 2), at paths whose own 404 is not yet recorded.
-    """
-    error = classify(
-        response(path, 404, b"CashCtrl - 404 Not Found", {"content-type": "text/plain"})
+def test_the_recorded_server_error_of_the_vat_settlements_xml_is_an_upstream_error(
+    fixtures_dir: Path,
+) -> None:
+    """The demo organisation's VAT settlement answered its XML with HTTP 500 and an HTML page
+    (docs/upstream/OBSERVED.md): an ``UpstreamError`` that names the status, no refusal."""
+    answer = recorded(fixtures_dir, "report_element_download_xml", "vat_settlement_2025")
+    assert (answer.status_code, answer.headers["content-type"]) == (
+        500,
+        "text/html;charset=utf-8",
     )
-    assert isinstance(error, NotFoundError)
-    assert str(error) == (
-        f"CashCtrl: no record has an id asked, HTTP 404 (GET /api/v1{path.split('?', 1)[0]})"
-    )
+    error = classify(answer)
+    assert isinstance(error, UpstreamError)
+    assert not isinstance(error, (NotFoundError, RequestRejected))
+    assert error.status == 500
+    assert str(error).startswith("500 from GET /api/v1/report/element/download.xml")
+    assert "elementId" not in str(error), "the path, never the query"

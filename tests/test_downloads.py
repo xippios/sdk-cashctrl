@@ -63,10 +63,11 @@ BODIES: dict[str, tuple[bytes, str]] = {
 MORE_BODIES: dict[str, tuple[bytes, str]] = {
     "vcf": (b"BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Synthetic\r\nEND:VCARD\r\n", "text/vcard"),
     "xml": (b'<?xml version="1.0" encoding="UTF-8"?><synthetic/>', "application/xml"),
-    "zip": (b"PK\x05\x06" + bytes(18), "application/zip"),
+    "zip": (b"PK\x05\x06" + bytes(18), "application/zip;charset=UTF-8"),
 }
 """A made-up body of each format the first three leave out, the persons' vCard, a report's
-XML and a ZIP, under the content type upstream is assumed to send
+XML and a ZIP, under the content type upstream is assumed to send, the ZIP's the one
+``order/document/read.zip`` was seen answering (``docs/upstream/OBSERVED.md``)
 (https://github.com/xippios/sdk-cashctrl/issues/75)."""
 FILE_BODIES = {**BODIES, **MORE_BODIES}
 JSON_UTF8 = "application/json;charset=utf-8"
@@ -833,8 +834,7 @@ REPORT_MEDIA = {
 """The content types of a report's PDF and Excel file (``docs/upstream/OBSERVED.md``), and
 those its CSV and XML file are assumed to come as."""
 ZIP_MEDIA = "application/zip"
-"""The content type a ZIP, a collection's CSV files or the order documents, is assumed to
-come as."""
+"""The content type a collection's CSV files, a ZIP, are assumed to come as."""
 TREE = f"{BASE}/report/tree.json"
 RULE = (
     "payroll and people reports, every type that starts with SALARY_ or contains PERSON, "
@@ -1437,61 +1437,78 @@ def test_the_order_documents_format_is_pdf_unless_zip_is_asked(
     assert not respx_mock.calls
 
 
-NOT_FOUND_TEXT = b"CashCtrl - 404 Not Found"
-"""The body of every 404 upstream was recorded sending for an unknown id on a file path."""
-
-
-def not_found(router: respx.MockRouter, endpoint: str) -> respx.Route:
-    """Answer ``GET <endpoint>`` with a 404 for an id no record has.
-
-    NOT RECORDED: the 404 that ``docs/upstream/error-handling.md`` documents, composed in
-    the shape ``report_element_download_pdf/unknown_id`` was recorded answering, plain
-    text (conventions §10, kind 2), at a file path whose own answer is not yet recorded.
-    """
-    headers = {"Content-Type": "text/plain;charset=utf-8"}
-    return router.get(f"{BASE}/{endpoint}").respond(404, content=NOT_FOUND_TEXT, headers=headers)
-
-
 @pytest.mark.parametrize(
-    ("task", "endpoint", "fmt"),
+    ("task", "wrapper", "fmt"),
     [
-        ("download_report", "report/element/download.csv", "csv"),
-        ("download_report", "report/element/download.xml", "xml"),
-        ("download_report_collection", "report/collection/download.csv", "csv"),
+        ("download_report", "report_element_download_csv", "csv"),
+        ("download_report", "report_element_download_xml", "xml"),
+        ("download_report_collection", "report_collection_download_csv", "csv"),
     ],
 )
 def test_an_unknown_report_in_a_new_format_is_not_found_and_dest_stays(
+    replay_fixture: ReplayFixture,
     respx_mock: respx.MockRouter,
     fixtures_dir: Path,
     tmp_path: Path,
     task: str,
-    endpoint: str,
+    wrapper: str,
     fmt: str,
 ) -> None:
+    """The recorded 404 of an id no report has, asked without a period, answers the request
+    that sends one, a state upstream answers alike (conventions §10, kind 3)."""
     tree = mount_tree(respx_mock, fixtures_dir)
-    route = not_found(respx_mock, endpoint)
+    route = replay_fixture(wrapper, "unknown_id")
+    endpoint = load_fixture(fixture_path(fixtures_dir, wrapper, "unknown_id")).request.url
+    path = httpx.URL(endpoint).path
     dest = tmp_path / f"missing.{fmt}"
     dest.write_bytes(b"the caller's earlier file")
     with pytest.raises(NotFoundError) as info:
         getattr(tasks, task)(DEMO, 999999999, fmt, dest=dest, fiscal_period=FP2025)
-    assert (
-        str(info.value) == f"CashCtrl: no record has an id asked, HTTP 404 (GET /api/v1/{endpoint})"
-    )
+    assert str(info.value) == f"CashCtrl: no record has an id asked, HTTP 404 (GET {path})"
     assert (tree.call_count, route.call_count) == (1, 1)
     assert dest.read_bytes() == b"the caller's earlier file"
     assert files(tmp_path) == [dest.name]
 
 
-def test_an_unknown_orders_zip_is_not_found_and_dest_stays(
+def test_an_unknown_orders_zip_is_written_as_upstream_serves_it(
     respx_mock: respx.MockRouter, tmp_path: Path
 ) -> None:
-    route = not_found(respx_mock, "order/document/read.zip")
+    """Upstream answers ``ids`` that name no order with a ZIP at HTTP 200, not with the 404 of
+    ``read.pdf`` (``docs/upstream/OBSERVED.md``): no status tells it apart, so it is written.
+
+    NOT RECORDED: ``MORE_BODIES``' made-up ZIP, of no shape upstream sends, under the status
+    and the content type the request was seen answering; the recorder keeps no file
+    (conventions §10, kind 5).
+    """
+    body, content_type = MORE_BODIES["zip"]
+    route = mount(respx_mock, "order/document/read.zip", body, content_type)
     dest = tmp_path / "invoices.zip"
+    result = tasks.download_order_document(DEMO, [999999999], "zip", dest=dest)
+    assert sent_query(route) == {"ids": "999999999"}
+    assert dest.read_bytes() == body
+    assert result.data.content_type == "application/zip;charset=UTF-8"
+    assert files(tmp_path) == [dest.name]
+
+
+def test_the_vat_settlements_xml_answered_a_server_error_and_nothing_is_written(
+    replay_fixture: ReplayFixture,
+    respx_mock: respx.MockRouter,
+    fixtures_dir: Path,
+    tmp_path: Path,
+) -> None:
+    """The recorded HTTP 500 of the VAT settlement's XML of 2025 (``docs/upstream/OBSERVED.md``):
+    ``UpstreamError``, after the client's four attempts of a read, and no file."""
+    tree = mount_tree(respx_mock, fixtures_dir)
+    route = replay_fixture("report_element_download_xml", "vat_settlement_2025")
+    dest = tmp_path / "vat.xml"
     dest.write_bytes(b"the caller's earlier file")
-    with pytest.raises(NotFoundError) as info:
-        tasks.download_order_document(DEMO, [999999999], "zip", dest=dest)
-    assert str(info.value).endswith("(GET /api/v1/order/document/read.zip)")
-    assert route.call_count == 1
+    with pytest.raises(UpstreamError) as info:
+        tasks.download_report(DEMO, 37, "xml", dest=dest, fiscal_period=FP2025)
+    assert info.value.status == 500
+    assert not isinstance(info.value, NotFoundError)
+    assert str(info.value).startswith("500 from GET /api/v1/report/element/download.xml")
+    assert sent_query(route) == {"elementId": "37", "fiscalPeriod": str(FP2025)}
+    assert (tree.call_count, route.call_count) == (1, 4)
     assert dest.read_bytes() == b"the caller's earlier file"
     assert files(tmp_path) == [dest.name]
 
