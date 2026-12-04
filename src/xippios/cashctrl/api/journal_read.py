@@ -9,24 +9,26 @@ with HTTP 200 and ``"success": false`` ("This book entry does not exist.",
 from xippios.core import Answer
 
 from xippios.cashctrl._client import client_for
+from xippios.cashctrl.api._params import present
 from xippios.cashctrl.models import JournalEntryDetail, ReadResponse
 
 __all__ = ["journal_read"]
 
 
-async def journal_read(org: str, id: int) -> Answer[JournalEntryDetail]:
+async def journal_read(org: str, id: int, *, lang: str | None = None) -> Answer[JournalEntryDetail]:
     """Call ``journal/read.json`` for organisation ``org`` and return the entry.
 
     Args:
         org: A declared organisation, e.g. ``"demo"``.
         id: ``id``, the journal entry's id.
+        lang: ``lang``, the language of a refusal, e.g. ``"de"``; not sent when ``None``.
 
     Raises:
         NotFoundError: No journal entry has this id.
     """
     answer = await client_for(org).get_answer(
         "/journal/read.json",
-        params={"id": id},
+        params=present({"id": id, "lang": lang}),
         parse=ReadResponse[JournalEntryDetail],
         endpoint="journal/read.json",
     )

@@ -313,7 +313,12 @@ _REJECTED = re.compile(rb'"success"\s*:\s*false')
 _BODY_HEADERS = frozenset(
     {"content-encoding", "content-length", "content-type", "transfer-encoding"}
 )
-_READS_BY_ID = {"/read.json": "id", "/read.pdf": "ids", "/order/bookentry/list.json": "id"}
+_READS_BY_ID = {
+    "/read.json": "id",
+    "/read.pdf": "ids",
+    "/read.zip": "ids",
+    "/order/bookentry/list.json": "id",
+}
 """The reads by id: a path's end and the parameter that names the record or records.
 
 ``order/bookentry/list.json`` reads the book entries of one order by the order's ``id``, its
@@ -322,8 +327,11 @@ one parameter, so its refusal is an unknown order, as ``order/read.json``'s is.
 _REPORT_DOWNLOADS = {
     "/report/element/download.pdf": "elementId",
     "/report/element/download.xlsx": "elementId",
+    "/report/element/download.csv": "elementId",
+    "/report/element/download.xml": "elementId",
     "/report/collection/download.pdf": "collectionId",
     "/report/collection/download.xlsx": "collectionId",
+    "/report/collection/download.csv": "collectionId",
 }
 """The report downloads this package wraps: a path's end and the parameter naming the report."""
 
@@ -345,13 +353,13 @@ def _text(value: Any) -> str | None:
     return value if isinstance(value, str) and value.strip() else None
 
 
-def _reads_pdf_by_ids(url: httpx.URL) -> bool:
-    """``<...>/read.pdf`` asked for records by non-empty ``ids``, at most ``lang`` besides."""
-    return url.path.endswith("/read.pdf") and _reads_by_id(url)
+def _reads_file_by_ids(url: httpx.URL) -> bool:
+    """``<...>/read.pdf`` or ``read.zip`` asked by non-empty ``ids``, at most ``lang`` besides."""
+    return url.path.endswith(("/read.pdf", "/read.zip")) and _reads_by_id(url)
 
 
 def _downloads_report_by_id(url: httpx.URL) -> bool:
-    """A report's PDF or Excel file asked by its non-empty ``elementId`` or ``collectionId``."""
+    """A file of ``_REPORT_DOWNLOADS`` asked by its non-empty ``elementId`` or ``collectionId``."""
     for end, name in _REPORT_DOWNLOADS.items():
         if url.path.endswith(end):
             return _text(url.params.get(name)) is not None
@@ -359,7 +367,7 @@ def _downloads_report_by_id(url: httpx.URL) -> bool:
 
 
 def _reads_by_id(url: httpx.URL) -> bool:
-    """A read by id: ``<...>/read.json`` by ``id``, or ``<...>/read.pdf`` by ``ids``.
+    """A read by id: ``<...>/read.json`` by ``id``, or ``<...>/read.pdf`` or ``.zip`` by ``ids``.
 
     ``order/bookentry/list.json`` by ``id`` too, the order's (``_READS_BY_ID``). The
     parameter non-empty, and at most ``lang`` besides.
@@ -424,10 +432,11 @@ def _status_error(response: httpx.Response) -> XippiosError | None:
     error = error_from_response(neutral, source=SOURCE)
     url = response.request.url
     if isinstance(error, NotFoundError) and (
-        _reads_pdf_by_ids(url) or _downloads_report_by_id(url)
+        _reads_file_by_ids(url) or _downloads_report_by_id(url)
     ):
-        # order/document/read.pdf and a report download answer an id no record has with
-        # a 404 (docs/upstream/OBSERVED.md); upstream signals absence there (conventions §5).
+        # order/document/read.pdf and read.zip and a report download answer an id no record
+        # has with a 404 (docs/upstream/OBSERVED.md); upstream signals absence there
+        # (conventions §5).
         return NotFoundError(
             f"CashCtrl: no record has an id asked, HTTP 404 ({request_description(response)})",
             source=SOURCE,
@@ -457,14 +466,15 @@ def classify(response: httpx.Response) -> XippiosError | None:
     nor ``UpstreamError.body`` carries an organisation's subdomain. A 404
     means "The requested endpoint doesn't exist" and raises ``UpstreamError`` with
     ``status=404``: ``NotFoundError`` only ever means an absent record (sdk-core ADR-0028,
-    decision 1). One 404 does mean an absent record: on a ``<...>/read.pdf`` asked by
-    non-empty ``ids`` (``order/document/read.pdf``), which answers an id no order has with
-    HTTP 404 ("CashCtrl - 404 Not Found") and serves the existing order's PDF; it raises
-    ``NotFoundError``, upstream signalling absence (conventions
-    §5). So does a 404 on a report's ``download.pdf`` or
-    ``download.xlsx`` by ``elementId`` or ``collectionId``, an element or a collection no
-    report has; the annual report's download
-    takes no such id. ``docs/upstream/OBSERVED.md`` notes both, with their recordings.
+    decision 1). One 404 does mean an absent record: on a ``<...>/read.pdf`` or
+    ``read.zip`` asked by non-empty ``ids`` (``order/document/read.pdf`` and ``read.zip``),
+    which answers an id no order has with HTTP 404 ("CashCtrl - 404 Not Found") and serves
+    the existing order's file; it raises ``NotFoundError``, upstream signalling absence
+    (conventions §5). So does a 404 on a report's ``download.pdf``, ``download.xlsx``,
+    ``download.csv`` or, for an element, ``download.xml`` by ``elementId`` or
+    ``collectionId``, an element or a collection no report has (``_REPORT_DOWNLOADS``); the
+    annual report's download takes no such id. ``docs/upstream/OBSERVED.md`` notes both,
+    with their recordings.
 
     Every error ``classify`` words itself, ``NotFoundError`` for these 404s and for a read
     by id refused below and ``RequestRejected`` for any other refusal, names the request as
@@ -514,8 +524,9 @@ def classify(response: httpx.Response) -> XippiosError | None:
       that takes more parameters is no read by id, so ``journal/list.json``'s refusal of
       an unknown ``accountId``, ``"This account does not exist."``, stays a
       ``RequestRejected``.
-    - A ``<...>/read.pdf`` asked for records by non-empty ``ids`` (``order/document/read.pdf``,
-      the one this package downloads) reads by id too: a refusal with a message and no
+    - A ``<...>/read.pdf`` or ``read.zip`` asked for records by non-empty ``ids``
+      (``order/document/read.pdf`` and ``read.zip``, the ones this package downloads) reads
+      by id too: a refusal with a message and no
       field list there would raise ``NotFoundError`` (not observed: an unknown id answers
       a 404, above). A download's 200 reaches ``classify`` unread; ``api/_download.py``
       hands it a JSON answer's head.

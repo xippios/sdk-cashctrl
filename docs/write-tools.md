@@ -24,7 +24,10 @@ snake_cased, and returns the form fields under upstream's names through `api/_fo
 
 An async task in `tasks_write.py` takes `org` first and `confirm: bool = False` last, and the
 create table's parameters as keyword arguments between them,
-`custom: Mapping[str, str] | None` among them. Over MCP the tool's schema turns `"true"`,
+`custom: Mapping[str, str] | None` among them, and `lang: Lang | None = None` right before
+`confirm`: checked by `_check_lang` before anything is sent, added last to the form by
+`with_lang` and passed to the read the task starts from, so that upstream answers, and
+refuses, in the caller's language; left out, nothing is sent. Over MCP the tool's schema turns `"true"`,
 `"yes"`, `"1"` and `1` into `True` and refuses what is no boolean. The task returns
 `Result[WritePreview[<record>] | WriteResult]`:
 

@@ -54,16 +54,19 @@ def is_json(content_type: str | None) -> bool:
 
 
 def export_params(
-    params: Mapping[str, str | int], columns: Sequence[str] | None
+    params: Mapping[str, str | int], columns: Sequence[str] | None, lang: str | None = None
 ) -> dict[str, str | int]:
-    """A list's query with an export's ``columns``, "comma-separated", added when given.
+    """A list's query with an export's ``columns``, "comma-separated", and ``lang`` when given.
 
-    Example: ``export_params({"limit": 5}, ["dateAdded", "title"])`` gives
-    ``{"limit": 5, "columns": "dateAdded,title"}``.
+    Example: ``export_params({"limit": 5}, ["dateAdded", "title"], "de")`` gives
+    ``{"limit": 5, "columns": "dateAdded,title", "lang": "de"}``.
     """
-    if columns is None:
-        return dict(params)
-    return {**params, "columns": ",".join(columns)}
+    query = dict(params)
+    if columns is not None:
+        query["columns"] = ",".join(columns)
+    if lang is not None:
+        query["lang"] = lang
+    return query
 
 
 def _refusal(

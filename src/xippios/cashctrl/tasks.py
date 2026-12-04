@@ -103,6 +103,7 @@ from xippios.cashctrl.models import (
     JournalEntry,
     JournalEntryDetail,
     JournalEntryDetailProjection,
+    Lang,
     ListResponse,
     Location,
     LocationProjection,
@@ -112,14 +113,17 @@ from xippios.cashctrl.models import (
     OrderDetail,
     OrderDetailProjection,
     OrderDocument,
+    OrderDocumentFormat,
     OrderDocumentProjection,
     OrderType,
     Person,
     PersonCategory,
     PersonDetail,
     PersonDetailProjection,
+    PersonExportFormat,
     PersonProjection,
     PersonTitle,
+    ReportCollectionFormat,
     ReportData,
     ReportFormat,
     ReportTreeNode,
@@ -246,8 +250,16 @@ CUSTOM_FIELD_TYPES: tuple[str, ...] = get_args(CustomFieldType)
 """The values of ``type`` on ``customfield/list.json``, the modules: ``JOURNAL``, ``PERSON``, ..."""
 EXPORT_FORMATS: tuple[str, ...] = get_args(ExportFormat)
 """The values of ``format`` on the list exports, their extensions: ``csv``, ``xlsx``, ``pdf``."""
+PERSON_EXPORT_FORMATS: tuple[str, ...] = get_args(PersonExportFormat)
+"""The values of ``format`` on the person export: ``EXPORT_FORMATS`` and ``vcf``."""
 REPORT_FORMATS: tuple[str, ...] = get_args(ReportFormat)
-"""The values of ``format`` on the report files, their extensions: ``pdf``, ``xlsx``."""
+"""The values of ``format`` on a report's file: ``pdf``, ``xlsx``, ``csv``, ``xml``."""
+REPORT_COLLECTION_FORMATS: tuple[str, ...] = get_args(ReportCollectionFormat)
+"""The values of ``format`` on a collection's file: ``pdf``, ``xlsx``, ``csv``."""
+ORDER_DOCUMENT_FORMATS: tuple[str, ...] = get_args(OrderDocumentFormat)
+"""The values of ``format`` on the order documents' file: ``pdf``, ``zip``."""
+LANGS: tuple[str, ...] = get_args(Lang)
+"""The values of ``lang``, the language upstream answers in: ``de``, ``fr``, ``it``, ``en``."""
 PERSON_COLUMNS: tuple[str, ...] = tuple(
     field.validation_alias if isinstance(field.validation_alias, str) else name
     for name, field in PersonProjection.model_fields.items()
@@ -449,6 +461,16 @@ def _filter_item(where: str, item: object) -> Filter:
 def _whole(value: object) -> TypeGuard[int]:
     """An ``int`` that is not a ``bool``: a count or an offset."""
     return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _check_lang(lang: object) -> None:
+    """Refuse a ``lang`` outside ``LANGS`` before anything is sent; ``None`` is not sent.
+
+    The type says the same, so the MCP adapter refuses it before the task runs; this check
+    is for Python callers.
+    """
+    if lang is not None and lang not in LANGS:
+        raise refused(f"lang must be one of {', '.join(LANGS)}, not {lang!r}")
 
 
 def _check_columns(columns: object) -> None:
@@ -1776,6 +1798,7 @@ _PERSON_EXPORTS: Mapping[str, FileWrapper] = {
     "csv": api.person_list_csv,
     "xlsx": api.person_list_xlsx,
     "pdf": api.person_list_pdf,
+    "vcf": api.person_list_vcf,
 }
 _ORDER_EXPORTS: Mapping[str, FileWrapper] = {
     "csv": api.order_list_csv,
@@ -1809,35 +1832,55 @@ def _check_ids(ids: object) -> None:
             raise refused(f"ids must be whole numbers, the orders' ids, not {item!r}")
 
 
+_ORDER_DOCUMENTS: Mapping[str, Callable[..., Awaitable[Downloaded]]] = {
+    "pdf": api.order_document_read_pdf,
+    "zip": api.order_document_read_zip,
+}
+
+
 async def download_order_document_async(
-    org: str, ids: list[int], *, dest: str | os.PathLike[str]
+    org: str,
+    ids: list[int],
+    format: OrderDocumentFormat = "pdf",
+    *,
+    dest: str | os.PathLike[str],
+    lang: Lang | None = None,
 ) -> Result[Downloaded]:
-    """Download the documents of one or more orders as one PDF file at ``dest``.
+    """Download the documents of one or more orders as one PDF, or as a ZIP, at ``dest``.
 
     The PDF is upstream's order document (``order/document/read.pdf``) as the order's
     recipient gets it: sender and recipient, items and totals, and on an invoice the
     Swiss QR-bill, which may carry the organisation's IBAN or QR-IBAN and the
     recipient's name and address. Several ids give one PDF that holds each order's
-    document. The file is streamed to ``dest``, the path the caller gives, and is never
-    read into a result, kept in memory or cached; no MCP tool or HTTP route serves it
-    (``BULK_TASKS``), so where it goes is the caller's choice. ``data`` describes it:
-    ``path``, ``bytes``, ``content_type``, ``filename`` and ``retrieved_at``. An id no
-    order has raises ``NotFoundError`` (upstream answers it with HTTP 404) and a refusal
-    ``RequestRejected``; either way nothing is written, and a
-    file already at ``dest`` stays as it was.
+    document, or with ``format`` ``zip`` one ZIP file of one PDF each
+    (``order/document/read.zip``). The file is streamed to ``dest``, the path the caller
+    gives, and is never read into a result, kept in memory or cached; no MCP tool or HTTP
+    route serves it (``BULK_TASKS``), so where it goes is the caller's choice. ``data``
+    describes it: ``path``, ``bytes``, ``content_type``, ``filename`` and
+    ``retrieved_at``. An id no order has raises ``NotFoundError`` (upstream answers it with
+    HTTP 404) and a refusal ``RequestRejected``; either way nothing is written, and a file
+    already at ``dest`` stays as it was.
 
     Args:
         org: A declared organisation name, e.g. ``demo``.
         ids: The orders' ``id`` as ``list_orders`` gives them, at least one, e.g. ``[3]``
             or ``[3, 4]``; not their numbers ``nr``. Sent comma-separated, as upstream
             takes ``ids``.
-        dest: The PDF to write, e.g. ``"RE-2026-103.pdf"``, in a directory that exists;
+        format: ``pdf`` (the default), the documents in one PDF, or ``zip``, one PDF for
+            each order in one ZIP file.
+        dest: The file to write, e.g. ``"RE-2026-103.pdf"``, in a directory that exists;
             a file there is replaced once the download is complete.
+        lang: The language of the documents' texts that upstream writes: ``de``, ``fr``,
+            ``it`` or ``en``, e.g. ``de``; upstream's default when left out.
     """
     _check_ids(ids)
-    params = api.order_document_read_pdf_params(ids)
-    downloaded = await api.order_document_read_pdf(org, ids, dest)
-    meta = _meta(org, "order/document/read.pdf", params, retrieved_at=downloaded.retrieved_at)
+    if format not in ORDER_DOCUMENT_FORMATS:
+        raise refused(f"format must be {' or '.join(ORDER_DOCUMENT_FORMATS)}, not {format!r}")
+    _check_lang(lang)
+    params = api.order_document_read_pdf_params(ids, lang)
+    downloaded = await _ORDER_DOCUMENTS[format](org, ids, dest, lang=lang)
+    endpoint = f"order/document/read.{format}"
+    meta = _meta(org, endpoint, params, retrieved_at=downloaded.retrieved_at)
     return Result(data=downloaded, meta=meta)
 
 
@@ -1865,6 +1908,7 @@ async def download_journal_entries_async(
     dir: Direction | None = None,
     start: int | None = None,
     limit: int | None = None,
+    lang: Lang | None = None,
 ) -> Result[Downloaded]:
     """Download an organisation's journal entries as a CSV, Excel or PDF file at ``dest``.
 
@@ -1921,6 +1965,8 @@ async def download_journal_entries_async(
         start: The offset of the first entry, e.g. ``100``; upstream's default is 0.
         limit: Sent as ``limit``, e.g. ``500``, "the number of entries to retrieve" by
             upstream's documentation, default 100, which the CSV file did not keep to.
+        lang: The language of the file's labels and texts that upstream writes: ``de``,
+            ``fr``, ``it`` or ``en``, e.g. ``de``; upstream's default when left out.
     """
     filters = _check_list_arguments(
         dir=dir,
@@ -1931,6 +1977,7 @@ async def download_journal_entries_async(
         limit=limit,
         columns=columns,
     )
+    _check_lang(lang)
     params = api.journal_list_params(
         account_id=account_id,
         associate_id=associate_id,
@@ -1951,7 +1998,7 @@ async def download_journal_entries_async(
         start=start,
         limit=limit,
     )
-    query_sent = api.export_params(params, columns)
+    query_sent = api.export_params(params, columns, lang)
     return await _export(
         org,
         format,
@@ -1978,6 +2025,7 @@ async def download_accounts_async(
     only_notes: bool = False,
     sort: str | None = None,
     dir: Direction | None = None,
+    lang: Lang | None = None,
 ) -> Result[Downloaded]:
     """Download an organisation's accounts, its chart of accounts, as a CSV, Excel or PDF.
 
@@ -2015,6 +2063,8 @@ async def download_accounts_async(
         sort: The field to sort by, as the list's ``list.json`` spells it, e.g.
             ``number`` (upstream's default) or ``name``; upstream ignores one it does not know.
         dir: ``ASC`` (upstream's default) or ``DESC``.
+        lang: The language of the file's labels and texts that upstream writes: ``de``,
+            ``fr``, ``it`` or ``en``, e.g. ``de``; upstream's default when left out.
     """
     filters = _check_list_arguments(
         dir=dir,
@@ -2023,6 +2073,7 @@ async def download_accounts_async(
         choices={"format": (format, EXPORT_FORMATS)},
         columns=columns,
     )
+    _check_lang(lang)
     params = api.account_list_params(
         category_id=category_id,
         dir=dir,
@@ -2034,7 +2085,7 @@ async def download_accounts_async(
         query=query,
         sort=sort,
     )
-    query_sent = api.export_params(params, columns)
+    query_sent = api.export_params(params, columns, lang)
     return await _export(
         org,
         format,
@@ -2048,7 +2099,7 @@ async def download_accounts_async(
 
 async def download_persons_async(
     org: str,
-    format: ExportFormat,
+    format: PersonExportFormat,
     *,
     dest: str | os.PathLike[str],
     query: str | None = None,
@@ -2069,11 +2120,15 @@ async def download_persons_async(
     dir: Direction | None = None,
     start: int | None = None,
     limit: int | None = None,
+    lang: Lang | None = None,
 ) -> Result[Downloaded]:
     """Download an organisation's persons, its customers, vendors and contacts, as a file.
 
-    The file is upstream's export of the people list (``person/list.csv``, ``list.xlsx``
-    or ``list.pdf``) with the filters of ``list_persons``. Without ``columns`` it sends
+    The file is upstream's export of the people list (``person/list.csv``, ``list.xlsx``,
+    ``list.pdf``, or the vCard file ``list.vcf``) with the filters of ``list_persons``.
+    A vCard is served whatever it holds: a card may carry a person's bank account numbers
+    (IBAN) and social security number (AHV number), which no ``columns`` keeps out, so
+    where it goes is the caller's choice (sdk-core ADR-0017). Without ``columns`` it sends
     none, and the file holds upstream's default columns: ten, named by labels in the
     organisation's language (``No.``, ``Name``, ``E-Mail Work``, ``Phone Work``,
     ``Address``, ``Zip``, ``Location``, ``Country``, ``Attachments``, ``Notes``), none
@@ -2096,7 +2151,8 @@ async def download_persons_async(
 
     Args:
         org: A declared organisation name, e.g. ``demo``.
-        format: The file: ``csv``, ``xlsx`` (Excel) or ``pdf``.
+        format: The file: ``csv``, ``xlsx`` (Excel), ``pdf`` or ``vcf`` (vCard, which may
+            carry bank account and social security numbers).
         dest: The file to write, e.g. ``"customers.csv"``, in a directory that exists; a
             file there is replaced once the export is complete.
         query: Full-text search, e.g. ``"Muster"``.
@@ -2122,16 +2178,19 @@ async def download_persons_async(
         dir: ``ASC`` (upstream's default) or ``DESC``.
         start: The offset of the first person, e.g. ``100``; upstream's default is 0.
         limit: The most persons the file holds, e.g. ``500``; upstream's default is 100.
+        lang: The language of the file's labels and texts that upstream writes: ``de``,
+            ``fr``, ``it`` or ``en``, e.g. ``de``; upstream's default when left out.
     """
     filters = _check_list_arguments(
         dir=dir,
         filter=filter,
         texts={"query": query, "sort": sort},
-        choices={"format": (format, EXPORT_FORMATS)},
+        choices={"format": (format, PERSON_EXPORT_FORMATS)},
         start=0 if start is None else start,
         limit=limit,
         columns=columns,
     )
+    _check_lang(lang)
     params = api.person_list_params(
         category_id=category_id,
         dir=dir,
@@ -2151,7 +2210,8 @@ async def download_persons_async(
         start=start,
         limit=limit,
     )
-    query_sent = api.export_params(params, PERSON_DEFAULT_COLUMNS if columns is None else columns)
+    default = PERSON_DEFAULT_COLUMNS if columns is None else columns
+    query_sent = api.export_params(params, default, lang)
     return await _export(
         org,
         format,
@@ -2185,6 +2245,7 @@ async def download_orders_async(
     dir: Direction | None = None,
     start: int | None = None,
     limit: int | None = None,
+    lang: Lang | None = None,
 ) -> Result[Downloaded]:
     """Download an organisation's orders (offers, invoices and the like) as a file.
 
@@ -2234,6 +2295,8 @@ async def download_orders_async(
         dir: ``DESC`` (upstream's default) or ``ASC``.
         start: The offset of the first order, e.g. ``100``; upstream's default is 0.
         limit: The most orders the file holds, e.g. ``500``; upstream's default is 100.
+        lang: The language of the file's labels and texts that upstream writes: ``de``,
+            ``fr``, ``it`` or ``en``, e.g. ``de``; upstream's default when left out.
     """
     filters = _check_list_arguments(
         dir=dir,
@@ -2244,6 +2307,7 @@ async def download_orders_async(
         limit=limit,
         columns=columns,
     )
+    _check_lang(lang)
     params = api.order_list_params(
         category_id=category_id,
         dir=dir,
@@ -2262,7 +2326,7 @@ async def download_orders_async(
         start=start,
         limit=limit,
     )
-    query_sent = api.export_params(params, columns)
+    query_sent = api.export_params(params, columns, lang)
     return await _export(
         org,
         format,
@@ -2280,10 +2344,13 @@ ReportFileWrapper = Callable[..., Awaitable[Downloaded]]
 _ELEMENT_FILES: Mapping[str, ReportFileWrapper] = {
     "pdf": api.report_element_download_pdf,
     "xlsx": api.report_element_download_xlsx,
+    "csv": api.report_element_download_csv,
+    "xml": api.report_element_download_xml,
 }
 _COLLECTION_FILES: Mapping[str, ReportFileWrapper] = {
     "pdf": api.report_collection_download_pdf,
     "xlsx": api.report_collection_download_xlsx,
+    "csv": api.report_collection_download_csv,
 }
 _SYSTEM_UNMARKED = (
     "the report tree marks no collection as the system collection the annual report "
@@ -2293,17 +2360,21 @@ _SYSTEM_UNMARKED = (
 
 
 def _check_report_file(
-    format: object, ids: Mapping[str, object], period: Mapping[str, Any]
+    format: object,
+    ids: Mapping[str, object],
+    period: Mapping[str, Any],
+    formats: tuple[str, ...] = REPORT_FORMATS,
 ) -> None:
     """Refuse a report file's ``ids``, its ``format`` or its ``period`` before anything is sent.
 
-    In the order of the arguments, the first problem found. ``period`` holds
-    ``fiscal_period``, ``start_date``, ``end_date``, ``language`` and ``sort``, the
-    parameters ``get_report_data`` takes and checks.
+    In the order of the arguments, the first problem found; ``format`` is one of
+    ``formats``, an element's or a collection's. ``period`` holds ``fiscal_period``,
+    ``start_date``, ``end_date``, ``language`` and ``sort``, the parameters
+    ``get_report_data`` takes and checks.
     """
     _check_report_ids(ids)
-    if format not in REPORT_FORMATS:
-        raise refused(f"format must be {' or '.join(REPORT_FORMATS)}, not {format!r}")
+    if format not in formats:
+        raise refused(f"format must be {', '.join(formats[:-1])} or {formats[-1]}, not {format!r}")
     _check_report_period(**period)
 
 
@@ -2319,10 +2390,11 @@ async def download_report_async(
     language: str | None = None,
     sort: str | None = None,
 ) -> Result[Downloaded]:
-    """Download one report, such as a balance sheet, as a PDF or Excel file at ``dest``.
+    """Download one report, such as a balance sheet, as a PDF, Excel, CSV or XML file.
 
-    The file is upstream's ``report/element/download.pdf`` or ``download.xlsx`` of the
-    element ``element_id`` of ``get_report_tree``, for the fiscal period
+    The file is upstream's ``report/element/download.pdf``, ``download.xlsx``,
+    ``download.csv`` or ``download.xml`` of the element ``element_id`` of
+    ``get_report_tree``, for the fiscal period
     ``fiscal_period`` or for ``start_date`` to ``end_date``, as ``get_report_data`` takes
     them. It is streamed to ``dest``, the path the caller gives, and is never read into
     a result, kept in memory or cached; no MCP tool or HTTP route serves it
@@ -2331,10 +2403,12 @@ async def download_report_async(
     ``retrieved_at``.
 
     It refuses payroll and people reports as ``get_report_data`` does, by the type the
-    report tree shows, read right before the download. The file is upstream's
-    rendering, and no key is dropped from a file: the identifier drop of
-    ``get_report_data`` cannot reach into a PDF or a workbook. An element the tree does
-    not list is asked of upstream as given: an id no report has raises
+    report tree shows, read right before the download, in every format. The file is
+    upstream's rendering, and no key is dropped from a file: the identifier drop of
+    ``get_report_data`` cannot reach into a PDF, a workbook or a CSV file. Upstream offers
+    the XML "only where an XML representation exists (e.g. the VAT settlement report)" and
+    validates it, so ``xml`` may raise ``RequestRejected`` with its validation errors. An
+    element the tree does not list is asked of upstream as given: an id no report has raises
     ``NotFoundError`` (HTTP 404), a refusal ``RequestRejected``;
     either way nothing is written, and a file already at ``dest`` stays as it was.
 
@@ -2343,7 +2417,8 @@ async def download_report_async(
     Args:
         org: A declared organisation name, e.g. ``demo``.
         element_id: The report, an ``element_id`` from ``get_report_tree``, e.g. ``1``.
-        format: The file: ``pdf`` or ``xlsx`` (Excel).
+        format: The file: ``pdf``, ``xlsx`` (Excel), ``csv`` or ``xml``, which only a
+            report such as the VAT settlement has.
         dest: The file to write, e.g. ``"balance-2025.pdf"``, in a directory that exists;
             a file there is replaced once the download is complete.
         fiscal_period: The fiscal period, an ``id`` from ``list_fiscal_periods``, e.g.
@@ -2378,7 +2453,7 @@ async def download_report_async(
 async def download_report_collection_async(
     org: str,
     collection_id: int,
-    format: ReportFormat,
+    format: ReportCollectionFormat,
     *,
     dest: str | os.PathLike[str],
     fiscal_period: int | None = None,
@@ -2387,12 +2462,13 @@ async def download_report_collection_async(
     language: str | None = None,
     sort: str | None = None,
 ) -> Result[Downloaded]:
-    """Download a report collection, its reports in one PDF or Excel file, at ``dest``.
+    """Download a report collection, its reports in one PDF, Excel or ZIP file, at ``dest``.
 
     A collection of ``get_report_tree``, such as ``Jahresbericht`` (the balance sheet and
     the profit and loss), is one document of the reports in it: upstream's
-    ``report/collection/download.pdf``, or ``download.xlsx`` with a worksheet for each
-    report, for the fiscal period ``fiscal_period`` or for ``start_date`` to
+    ``report/collection/download.pdf``, ``download.xlsx`` with a worksheet for each
+    report, or ``download.csv``, a ZIP file of one CSV file for each report, for the fiscal
+    period ``fiscal_period`` or for ``start_date`` to
     ``end_date``. It is streamed to ``dest``, the path the caller gives, and is never
     read into a result, kept in memory or cached; no MCP tool or HTTP route serves it
     (``BULK_TASKS``). ``data`` describes the file: ``path``, ``bytes``,
@@ -2412,7 +2488,7 @@ async def download_report_collection_async(
         org: A declared organisation name, e.g. ``demo``.
         collection_id: The collection, the ``collection_id`` of a node of
             ``get_report_tree`` that has no ``element_id``, e.g. ``1``.
-        format: The file: ``pdf`` or ``xlsx`` (Excel).
+        format: The file: ``pdf``, ``xlsx`` (Excel) or ``csv``, a ZIP of CSV files.
         dest: The file to write, e.g. ``"annual-2025.pdf"``, in a directory that exists;
             a file there is replaced once the download is complete.
         fiscal_period: The fiscal period, an ``id`` from ``list_fiscal_periods``, e.g.
@@ -2431,7 +2507,7 @@ async def download_report_collection_async(
         "sort": sort,
         "start_date": start_date,
     }
-    _check_report_file(format, {"collection_id": collection_id}, period)
+    _check_report_file(format, {"collection_id": collection_id}, period, REPORT_COLLECTION_FORMATS)
     check_dest(dest, source=SOURCE)
     tree = await _tree_now(org)
     held = [node for node in _collections(tree) if node.collection_id == collection_id]
@@ -2447,7 +2523,11 @@ async def download_report_collection_async(
 
 
 async def download_annual_report_async(
-    org: str, *, dest: str | os.PathLike[str], fiscal_period_id: int | None = None
+    org: str,
+    *,
+    dest: str | os.PathLike[str],
+    fiscal_period_id: int | None = None,
+    lang: Lang | None = None,
 ) -> Result[Downloaded]:
     """Download the annual report of a fiscal period as a PDF file at ``dest``.
 
@@ -2479,9 +2559,14 @@ async def download_annual_report_async(
             exists; a file there is replaced once the download is complete.
         fiscal_period_id: The fiscal period, an ``id`` from ``list_fiscal_periods``,
             e.g. ``2``; the API user's current period when left out.
+        lang: The language of the report's titles and labels that upstream writes:
+            ``de``, ``fr``, ``it`` or ``en``, e.g. ``de``; upstream's default when left
+            out. Sent with the file alone: the report tree and the fiscal periods are read
+            without it.
     """
     if fiscal_period_id is not None and not _whole(fiscal_period_id):
         raise refused(f"fiscal_period_id must be a whole number, not {fiscal_period_id!r}")
+    _check_lang(lang)
     check_dest(dest, source=SOURCE)
     system = [node for node in _collections(await _tree_now(org)) if node.is_system]
     if not system:
@@ -2494,9 +2579,10 @@ async def download_annual_report_async(
     if fiscal_period_id is not None:
         await _check_fiscal_period(org, fiscal_period_id)
     downloaded = await api.report_collection_download_annualreport(
-        org, dest, fiscal_period_id=fiscal_period_id
+        org, dest, fiscal_period_id=fiscal_period_id, lang=lang
     )
-    sent = {} if fiscal_period_id is None else {"fiscalPeriodId": fiscal_period_id}
+    named = {"fiscalPeriodId": fiscal_period_id, "lang": lang}
+    sent = {name: value for name, value in named.items() if value is not None}
     endpoint = "report/collection/download_annualreport.pdf"
     meta = _meta(
         org,

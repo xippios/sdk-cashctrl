@@ -78,7 +78,7 @@ from xippios.core import REDACTED, InvalidRequestError, Result, sync
 
 from xippios.cashctrl import api
 from xippios.cashctrl._client import nothing_written, refused
-from xippios.cashctrl.api._form import json_text
+from xippios.cashctrl.api._form import json_text, with_lang
 from xippios.cashctrl.models import (
     Allocation,
     AllocationInput,
@@ -91,6 +91,7 @@ from xippios.cashctrl.models import (
     JournalEntryDetail,
     JournalEntryDetailProjection,
     JournalItemInput,
+    Lang,
     Language,
     NotifyType,
     OrderBookEntry,
@@ -108,7 +109,13 @@ from xippios.cashctrl.models import (
     WritePreview,
     WriteResult,
 )
-from xippios.cashctrl.tasks import _journal_entry_detail, _meta, _order_detail, _person_detail
+from xippios.cashctrl.tasks import (
+    _check_lang,
+    _journal_entry_detail,
+    _meta,
+    _order_detail,
+    _person_detail,
+)
 
 __all__ = [
     "create_journal_entry",
@@ -703,6 +710,7 @@ async def create_journal_entry_async(
     notify_person_id: int | None = None,
     notify_user_id: int | None = None,
     custom: Mapping[str, str] | None = None,
+    lang: Lang | None = None,
     confirm: bool = False,
 ) -> Result[JournalOutcome]:
     """Book a manual journal entry; without confirm=true it only previews the entry.
@@ -757,6 +765,9 @@ async def create_journal_entry_async(
         custom: Custom field values by upstream's name, ``customField<id>`` with an
             ``id`` from ``list_custom_fields`` (``type`` ``JOURNAL``), e.g.
             ``{"customField1": "Projekt A"}``.
+        lang: The language of upstream's answer, its refusal's messages among them: ``de``,
+            ``fr``, ``it`` or ``en``, e.g. ``de``; sent with every request of the call,
+            and upstream's default when left out.
         confirm: ``true`` books the entry; ``false`` (the default) only previews it.
     """
     _check_associate(associate_id)
@@ -764,6 +775,7 @@ async def create_journal_entry_async(
     allocation_inputs = _inputs("allocations", allocations, AllocationInput)
     attachment_inputs = _inputs("attachments", attachments, AttachmentInput)
     _choices(notify_type=(notify_type, NOTIFY_TYPES), recurrence=(recurrence, RECURRENCES))
+    _check_lang(lang)
     fields = api.journal_fields(
         amount=amount,
         credit_id=credit_id,
@@ -790,6 +802,7 @@ async def create_journal_entry_async(
         tax_id=tax_id,
         title=title,
     )
+    fields = with_lang(fields, lang)
     endpoint = "journal/create.json"
     if confirm is not True:
         return _preview(org, endpoint, fields, reads=[])
@@ -826,6 +839,7 @@ async def update_journal_entry_async(
     notify_user_id: int | None = None,
     custom: Mapping[str, str] | None = None,
     clear: list[str] | None = None,
+    lang: Lang | None = None,
     confirm: bool = False,
 ) -> Result[JournalOutcome]:
     """Change a manual journal entry; without confirm=true it only previews the change.
@@ -884,11 +898,15 @@ async def update_journal_entry_async(
             ``["custom"]`` empties every custom field. A parameter cannot be both given
             and cleared, and ``sequence_number_id``, not stored and sent only when
             given, cannot be cleared.
+        lang: The language of upstream's answer, its refusal's messages among them: ``de``,
+            ``fr``, ``it`` or ``en``, e.g. ``de``; sent with every request of the call,
+            and upstream's default when left out.
         confirm: ``true`` writes the change; ``false`` (the default) only previews it; ``true``
             reads the entry again and recomputes the payload, which can differ from the preview's if
             the entry changed in between.
     """
     _check_id(id)
+    _check_lang(lang)
     _check_associate(associate_id)
     given = _given(
         date_added=date_added,
@@ -918,7 +936,7 @@ async def update_journal_entry_async(
     _choices(notify_type=(notify_type, NOTIFY_TYPES), recurrence=(recurrence, RECURRENCES))
     cleared = _clear_names(clear, JOURNAL_UPDATE, given, custom)
     changes = _changes(api.journal_fields, JOURNAL_UPDATE, given, cleared, custom)
-    read = await api.journal_read(org, id)
+    read = await api.journal_read(org, id, lang=lang)
     entry = read.payload
     booked = _booked(entry, "updated")
     if booked is not None:
@@ -940,6 +958,7 @@ async def update_journal_entry_async(
                     "journal entry", upstream, "pass amount, credit_id and debit_id, or items"
                 )
     fields = api.journal_fields(id=entry.id, **merged)
+    fields = with_lang(fields, lang)
     endpoint = "journal/update.json"
     if confirm is not True:
         before = _journal_entry_detail(entry)
@@ -957,7 +976,7 @@ async def update_journal_entry_async(
 
 
 async def delete_journal_entry_async(
-    org: str, id: int, *, confirm: bool = False
+    org: str, id: int, *, lang: Lang | None = None, confirm: bool = False
 ) -> Result[JournalOutcome]:
     """Delete one manual journal entry; without confirm=true it only shows the entry.
 
@@ -979,12 +998,16 @@ async def delete_journal_entry_async(
             ``NotFoundError`` at the read, and an entry deleted between the read and the delete is
             refused by upstream with ``RequestRejected`` ("This book entry does not exist.",
             observed).
+        lang: The language of upstream's answer, its refusal's messages among them: ``de``,
+            ``fr``, ``it`` or ``en``, e.g. ``de``; sent with every request of the call,
+            and upstream's default when left out.
         confirm: ``true`` deletes the entry; ``false`` (the default) only shows it.
     """
     _check_id(id)
-    fields = api.delete_fields([id])
+    _check_lang(lang)
+    fields = api.delete_fields([id], lang)
     endpoint = "journal/delete.json"
-    read = await api.journal_read(org, id)
+    read = await api.journal_read(org, id, lang=lang)
     entry = read.payload
     booked = _booked(entry, "deleted")
     if booked is not None:
@@ -998,7 +1021,7 @@ async def delete_journal_entry_async(
             retrieved_at=read.retrieved_at,
             before=_journal_entry_detail(entry),
         )
-    answer = await api.journal_delete(org, [id])
+    answer = await api.journal_delete(org, [id], lang=lang)
     return _performed(org, endpoint, fields, answer)
 
 
@@ -1248,6 +1271,7 @@ async def create_person_async(
     insurance_member_nr: str | None = None,
     insurance_contracts: list[InsuranceContractInput] | None = None,
     custom: Mapping[str, str] | None = None,
+    lang: Lang | None = None,
     confirm: bool = False,
 ) -> Result[PersonOutcome]:
     """Create a person (customer, vendor, employee, ...); without confirm=true only a preview.
@@ -1324,6 +1348,9 @@ async def create_person_async(
         custom: Custom field values by upstream's name, ``customField<id>`` with an
             ``id`` from ``list_custom_fields`` (``type`` ``PERSON``), e.g.
             ``{"customField2": "Gold"}``.
+        lang: The language of upstream's answer, its refusal's messages among them: ``de``,
+            ``fr``, ``it`` or ``en``, e.g. ``de``; sent with every request of the call,
+            and upstream's default when left out.
         confirm: ``true`` creates the person; ``false`` (the default) only previews it.
     """
     lists = _person_inputs(
@@ -1336,6 +1363,7 @@ async def create_person_async(
         service_periods=service_periods,
     )
     _choices(language=(language, LANGUAGES), color=(color, COLORS))
+    _check_lang(lang)
     fields = api.person_fields(
         company=company,
         first_name=first_name,
@@ -1373,6 +1401,7 @@ async def create_person_async(
         vat_uid=vat_uid,
         **lists,
     )
+    fields = with_lang(fields, lang)
     endpoint = "person/create.json"
     if confirm is not True:
         return _preview(org, endpoint, fields, reads=[])
@@ -1426,6 +1455,7 @@ async def update_person_async(
     insurance_contracts: list[InsuranceContractInput] | None = None,
     custom: Mapping[str, str] | None = None,
     clear: list[str] | None = None,
+    lang: Lang | None = None,
     confirm: bool = False,
 ) -> Result[PersonOutcome]:
     """Change a person; without confirm=true it only previews the change.
@@ -1513,11 +1543,15 @@ async def update_person_async(
             insurance whose read shows no ``insurance_nr`` or ``insurance_member_nr``, or an
             employee whose read shows no ``user_id``: the read leaves empty fields out, and these
             were never seen come back, so their absence is unknown, not empty.
+        lang: The language of upstream's answer, its refusal's messages among them: ``de``,
+            ``fr``, ``it`` or ``en``, e.g. ``de``; sent with every request of the call,
+            and upstream's default when left out.
         confirm: ``true`` writes the change; ``false`` (the default) only previews it; ``true``
             reads the person again and recomputes the payload, which can differ from the preview's
             if the person changed in between.
     """
     _check_id(id)
+    _check_lang(lang)
     lists = _person_inputs(
         addresses=addresses,
         attachments=attachments,
@@ -1566,7 +1600,7 @@ async def update_person_async(
     _choices(language=(language, LANGUAGES), color=(color, COLORS))
     cleared = _clear_names(clear, PERSON_UPDATE, given, custom)
     changes = _changes(api.person_fields, PERSON_UPDATE, given, cleared, custom)
-    read = await api.person_read(org, id)
+    read = await api.person_read(org, id, lang=lang)
     person = read.payload
     values, stored, unknown = _person_values(person)
     decided = [*given, *cleared]
@@ -1590,6 +1624,7 @@ async def update_person_async(
             "upstream needs one of them; pass company, first_name or last_name",
         )
     fields = api.person_fields(id=person.id, **merged)
+    fields = with_lang(fields, lang)
     endpoint = "person/update.json"
     if confirm is not True:
         before = _person_detail(person)
@@ -1606,7 +1641,9 @@ async def update_person_async(
     return _performed(org, endpoint, fields, answer)
 
 
-async def delete_person_async(org: str, id: int, *, confirm: bool = False) -> Result[PersonOutcome]:
+async def delete_person_async(
+    org: str, id: int, *, lang: Lang | None = None, confirm: bool = False
+) -> Result[PersonOutcome]:
     """Delete one person; without confirm=true it only shows the person.
 
     Without ``confirm`` nothing is deleted: the preview shows the person that would be deleted
@@ -1621,13 +1658,17 @@ async def delete_person_async(org: str, id: int, *, confirm: bool = False) -> Re
     Args:
         org: A declared organisation name, e.g. ``demo``.
         id: The person's ``id`` from ``list_persons``, e.g. ``13``; not its number ``nr``.
+        lang: The language of upstream's answer, its refusal's messages among them: ``de``,
+            ``fr``, ``it`` or ``en``, e.g. ``de``; sent with every request of the call,
+            and upstream's default when left out.
         confirm: ``true`` deletes the person; ``false`` (the default) only shows it.
     """
     _check_id(id)
-    fields = api.delete_fields([id])
+    _check_lang(lang)
+    fields = api.delete_fields([id], lang)
     endpoint = "person/delete.json"
     if confirm is not True:
-        read = await api.person_read(org, id)
+        read = await api.person_read(org, id, lang=lang)
         person = read.payload
         return _preview(
             org,
@@ -1637,7 +1678,7 @@ async def delete_person_async(org: str, id: int, *, confirm: bool = False) -> Re
             retrieved_at=read.retrieved_at,
             before=_person_detail(person),
         )
-    answer = await api.person_delete(org, [id])
+    answer = await api.person_delete(org, [id], lang=lang)
     return _performed(org, endpoint, fields, answer)
 
 
@@ -1677,6 +1718,7 @@ async def create_order_async(
     notify_person_id: int | None = None,
     notify_user_id: int | None = None,
     custom: Mapping[str, str] | None = None,
+    lang: Lang | None = None,
     confirm: bool = False,
 ) -> Result[OrderOutcome]:
     """Create an order (offer, invoice, purchase order, ...); without confirm=true a preview.
@@ -1740,6 +1782,9 @@ async def create_order_async(
         custom: Custom field values by upstream's name, ``customField<id>`` with an
             ``id`` from ``list_custom_fields`` (``type`` ``ORDER``), e.g.
             ``{"customField3": "A-17"}``.
+        lang: The language of upstream's answer, its refusal's messages among them: ``de``,
+            ``fr``, ``it`` or ``en``, e.g. ``de``; sent with every request of the call,
+            and upstream's default when left out.
         confirm: ``true`` creates the order; ``false`` (the default) only previews it.
     """
     associates = [associate_id] if _whole(associate_id) else associate_id
@@ -1752,6 +1797,7 @@ async def create_order_async(
         notify_type=(notify_type, NOTIFY_TYPES),
         recurrence=(recurrence, RECURRENCES),
     )
+    _check_lang(lang)
     fields = api.order_fields(
         associate_id=associate_id,
         category_id=category_id,
@@ -1784,6 +1830,7 @@ async def create_order_async(
         start_date=start_date,
         status_id=status_id,
     )
+    fields = with_lang(fields, lang)
     endpoint = "order/create.json"
     if confirm is not True:
         return _preview(org, endpoint, fields, reads=[])
@@ -1971,6 +2018,7 @@ async def update_order_async(
     notify_user_id: int | None = None,
     custom: Mapping[str, str] | None = None,
     clear: list[str] | None = None,
+    lang: Lang | None = None,
     confirm: bool = False,
 ) -> Result[OrderOutcome]:
     """Change an order, its items included; without confirm=true it only previews the change.
@@ -2046,11 +2094,15 @@ async def update_order_async(
             cleared. An order holding attachments, or an item holding attachments, allocations
             outside the documented keys or marked optional, is refused unless the call replaces or
             clears them, since they cannot be carried over.
+        lang: The language of upstream's answer, its refusal's messages among them: ``de``,
+            ``fr``, ``it`` or ``en``, e.g. ``de``; sent with every request of the call,
+            and upstream's default when left out.
         confirm: ``true`` writes the change; ``false`` (the default) only previews it; ``true``
             reads the order again and recomputes the payload, which can differ from the preview's if
             the order changed in between.
     """
     _check_id(id)
+    _check_lang(lang)
     _check_associate(associate_id)
     given = _given(
         associate_id=associate_id,
@@ -2090,7 +2142,7 @@ async def update_order_async(
     )
     cleared = _clear_names(clear, ORDER_UPDATE, given, custom)
     changes = _changes(api.order_fields, ORDER_UPDATE, given, cleared, custom)
-    read = await api.order_read(org, id)
+    read = await api.order_read(org, id, lang=lang)
     order = read.payload
     values, stored = _order_values(order)
     blocked = _blocked(stored, [*given, *cleared])
@@ -2102,6 +2154,7 @@ async def update_order_async(
         if merged[name] is None:
             raise _missing("order", upstream, "pass associate_id, category_id and date")
     fields = api.order_fields(id=order.id, **merged)
+    fields = with_lang(fields, lang)
     endpoint = "order/update.json"
     if confirm is not True:
         return _preview(
@@ -2117,7 +2170,9 @@ async def update_order_async(
     return _performed(org, endpoint, fields, answer)
 
 
-async def delete_order_async(org: str, id: int, *, confirm: bool = False) -> Result[OrderOutcome]:
+async def delete_order_async(
+    org: str, id: int, *, lang: Lang | None = None, confirm: bool = False
+) -> Result[OrderOutcome]:
     """Delete one order; without confirm=true it only shows the order.
 
     Without ``confirm`` nothing is deleted: the preview shows the order that would be deleted
@@ -2132,13 +2187,17 @@ async def delete_order_async(org: str, id: int, *, confirm: bool = False) -> Res
     Args:
         org: A declared organisation name, e.g. ``demo``.
         id: The order's ``id`` from ``list_orders``, e.g. ``7``; not its number ``nr``.
+        lang: The language of upstream's answer, its refusal's messages among them: ``de``,
+            ``fr``, ``it`` or ``en``, e.g. ``de``; sent with every request of the call,
+            and upstream's default when left out.
         confirm: ``true`` deletes the order; ``false`` (the default) only shows it.
     """
     _check_id(id)
-    fields = api.delete_fields([id])
+    _check_lang(lang)
+    fields = api.delete_fields([id], lang)
     endpoint = "order/delete.json"
     if confirm is not True:
-        read = await api.order_read(org, id)
+        read = await api.order_read(org, id, lang=lang)
         order = _order_detail(read.payload)
         return _preview(
             org,
@@ -2148,12 +2207,12 @@ async def delete_order_async(org: str, id: int, *, confirm: bool = False) -> Res
             retrieved_at=read.retrieved_at,
             before=order,
         )
-    answer = await api.order_delete(org, [id])
+    answer = await api.order_delete(org, [id], lang=lang)
     return _performed(org, endpoint, fields, answer)
 
 
 async def update_order_status_async(
-    org: str, ids: list[int], status_id: int, *, confirm: bool = False
+    org: str, ids: list[int], status_id: int, *, lang: Lang | None = None, confirm: bool = False
 ) -> Result[OrderOutcome]:
     """Set the status of one or more orders; without confirm=true it only previews the change.
 
@@ -2179,11 +2238,16 @@ async def update_order_status_async(
             ``CREATE_PAYMENT_ORDER`` on the purchase invoices' "Payment ordered") triggers an
             action; upstream documents only that its app asks the user first, not what this call
             does.
+        lang: The language of upstream's answer, its refusal's messages among them: ``de``,
+            ``fr``, ``it`` or ``en``, e.g. ``de``; sent with every request of the call,
+            and upstream's default when left out.
         confirm: ``true`` sets the status; ``false`` (the default) only previews it.
     """
     orders = _ids("ids", ids)
     _check_status(status_id, required=True)
+    _check_lang(lang)
     fields = api.order_update_status_fields(ids=orders, status_id=status_id)
+    fields = with_lang(fields, lang)
     endpoint = "order/update_status.json"
     if confirm is not True:
         return _preview(org, endpoint, fields, reads=[])
@@ -2200,6 +2264,7 @@ async def create_order_payment_async(
     is_combine: bool | None = None,
     status_id: int | None = None,
     type: PaymentType | None = None,
+    lang: Lang | None = None,
     confirm: bool = False,
 ) -> Result[OrderOutcome]:
     """Create the payment order (pain.001 or PDF) of orders; without confirm=true a preview.
@@ -2233,11 +2298,15 @@ async def create_order_payment_async(
             payment lets upstream match the payments of a camt.052/053/054 file later. ``PAIN`` was
             refused for a sender or recipient without a bank account or BIC, where ``CASH_PDF`` for
             the same order and date was created.
+        lang: The language of upstream's answer, its refusal's messages among them: ``de``,
+            ``fr``, ``it`` or ``en``, e.g. ``de``; sent with every request of the call,
+            and upstream's default when left out.
         confirm: ``true`` creates the payment; ``false`` (the default) only previews it.
     """
     orders = _ids("order_ids", order_ids)
     _check_status(status_id, required=False)
     _choices(type=(type, PAYMENT_TYPES))
+    _check_lang(lang)
     fields = api.order_payment_create_fields(
         date=date,
         order_ids=orders,
@@ -2246,6 +2315,7 @@ async def create_order_payment_async(
         status_id=status_id,
         type=type,
     )
+    fields = with_lang(fields, lang)
     endpoint = "order/payment/create.json"
     if confirm is not True:
         return _preview(org, endpoint, fields, reads=[])
@@ -2269,6 +2339,7 @@ async def create_order_book_entry_async(
     reference: str | None = None,
     tax_id: int | None = None,
     template_id: int | None = None,
+    lang: Lang | None = None,
     confirm: bool = False,
 ) -> Result[BookEntryOutcome]:
     """Book an entry against orders, such as a payment received; without confirm=true a preview.
@@ -2301,9 +2372,13 @@ async def create_order_book_entry_async(
         tax_id: A tax code, an ``id`` from ``list_tax_codes``, e.g. ``9``.
         template_id: A book template of the orders' category, an ``id`` from its
             ``book_templates`` in ``list_order_categories``, e.g. ``8`` (Payment).
+        lang: The language of upstream's answer, its refusal's messages among them: ``de``,
+            ``fr``, ``it`` or ``en``, e.g. ``de``; sent with every request of the call,
+            and upstream's default when left out.
         confirm: ``true`` books the entry; ``false`` (the default) only previews it.
     """
     orders = _ids("order_ids", order_ids)
+    _check_lang(lang)
     fields = api.order_bookentry_fields(
         account_id=account_id,
         order_ids=orders,
@@ -2316,6 +2391,7 @@ async def create_order_book_entry_async(
         tax_id=tax_id,
         template_id=template_id,
     )
+    fields = with_lang(fields, lang)
     endpoint = "order/bookentry/create.json"
     if confirm is not True:
         return _preview(org, endpoint, fields, reads=[])
@@ -2404,6 +2480,7 @@ async def update_order_book_entry_async(
     tax_id: int | None = None,
     template_id: int | None = None,
     clear: list[str] | None = None,
+    lang: Lang | None = None,
     confirm: bool = False,
 ) -> Result[BookEntryOutcome]:
     """Change a book entry booked by hand on an order; without confirm=true a preview.
@@ -2438,11 +2515,15 @@ async def update_order_book_entry_async(
         clear: Parameters to send empty, by these names, e.g. ``["reference"]``;
             ``["amount"]`` books the order's open amount. A parameter cannot be both
             given and cleared.
+        lang: The language of upstream's answer, its refusal's messages among them: ``de``,
+            ``fr``, ``it`` or ``en``, e.g. ``de``; sent with every request of the call,
+            and upstream's default when left out.
         confirm: ``true`` writes the change; ``false`` (the default) only previews it; ``true``
             reads the entry again and recomputes the payload, which can differ from the preview's if
             the entry changed in between.
     """
     _check_id(id)
+    _check_lang(lang)
     given = _given(
         account_id=account_id,
         amount=amount,
@@ -2456,7 +2537,7 @@ async def update_order_book_entry_async(
     )
     cleared = _clear_names(clear, BOOK_ENTRY_UPDATE, given, None)
     changes = _changes(api.order_bookentry_fields, BOOK_ENTRY_UPDATE, given, cleared, None)
-    read = await api.order_bookentry_read(org, id)
+    read = await api.order_bookentry_read(org, id, lang=lang)
     entry = read.payload
     not_manual = _not_manual(entry, "update")
     if not_manual is not None:
@@ -2478,6 +2559,7 @@ async def update_order_book_entry_async(
             "pass account_id, an id from list_accounts (over MCP, the tool cashctrl_list_accounts)",
         )
     fields = api.order_bookentry_fields(id=entry.id, **merged)
+    fields = with_lang(fields, lang)
     endpoint = "order/bookentry/update.json"
     if confirm is not True:
         return _preview(
@@ -2494,7 +2576,7 @@ async def update_order_book_entry_async(
 
 
 async def delete_order_book_entry_async(
-    org: str, id: int, *, confirm: bool = False
+    org: str, id: int, *, lang: Lang | None = None, confirm: bool = False
 ) -> Result[BookEntryOutcome]:
     """Delete one book entry booked by hand on an order; without confirm=true it only shows it.
 
@@ -2513,12 +2595,16 @@ async def delete_order_book_entry_async(
     Args:
         org: A declared organisation name, e.g. ``demo``.
         id: The entry's ``id`` from ``list_order_book_entries``, e.g. ``31``.
+        lang: The language of upstream's answer, its refusal's messages among them: ``de``,
+            ``fr``, ``it`` or ``en``, e.g. ``de``; sent with every request of the call,
+            and upstream's default when left out.
         confirm: ``true`` deletes the entry; ``false`` (the default) only shows it.
     """
     _check_id(id)
-    fields = api.delete_fields([id])
+    _check_lang(lang)
+    fields = api.delete_fields([id], lang)
     endpoint = "order/bookentry/delete.json"
-    read = await api.order_bookentry_read(org, id)
+    read = await api.order_bookentry_read(org, id, lang=lang)
     entry = read.payload
     not_manual = _not_manual(entry, "delete")
     if not_manual is not None:
@@ -2532,7 +2618,7 @@ async def delete_order_book_entry_async(
             retrieved_at=read.retrieved_at,
             before=entry,
         )
-    answer = await api.order_bookentry_delete(org, [id])
+    answer = await api.order_bookentry_delete(org, [id], lang=lang)
     return _performed(org, endpoint, fields, answer)
 
 

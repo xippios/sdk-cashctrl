@@ -14,24 +14,28 @@ it first (``tasks_write``); no read tool serves it, and no read task is planned,
 from xippios.core import Answer
 
 from xippios.cashctrl._client import client_for
+from xippios.cashctrl.api._params import present
 from xippios.cashctrl.models import OrderBookEntry, ReadResponse
 
 __all__ = ["order_bookentry_read"]
 
 
-async def order_bookentry_read(org: str, id: int) -> Answer[OrderBookEntry]:
+async def order_bookentry_read(
+    org: str, id: int, *, lang: str | None = None
+) -> Answer[OrderBookEntry]:
     """Call ``order/bookentry/read.json`` for organisation ``org`` and return the entry.
 
     Args:
         org: A declared organisation, e.g. ``"demo"``.
         id: ``id``, the book entry's id, e.g. ``5``.
+        lang: ``lang``, the language of a refusal, e.g. ``"de"``; not sent when ``None``.
 
     Raises:
         NotFoundError: No book entry has this id.
     """
     answer = await client_for(org).get_answer(
         "/order/bookentry/read.json",
-        params={"id": id},
+        params=present({"id": id, "lang": lang}),
         parse=ReadResponse[OrderBookEntry],
         endpoint="order/bookentry/read.json",
     )

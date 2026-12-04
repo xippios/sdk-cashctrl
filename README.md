@@ -263,6 +263,12 @@ write server only: never by the read server, never as an HTTP route.
   and never repeated, after a 429, a server error or a timeout alike (sdk-core ADR-0011): its
   error says that its outcome is unknown, and the read its tool's description names shows
   whether it was applied before it is sent again.
+- **The language of the answer.** Every write tool takes `lang`, one of `de`, `fr`, `it`
+  and `en`, before `confirm`, and sends it with each request of the call, the read an
+  update or a delete starts from included, so that upstream's messages, a refusal's
+  among them, come in that language; the preview's `payload` shows it last. Left out,
+  nothing is sent and upstream answers in its default, as before. Another value is
+  refused before anything is sent.
 
 ```python
 from datetime import date
@@ -290,13 +296,21 @@ print(done.data.insert_id)  # the new entry's id
 ## Files
 
 Eight tasks write a file instead of returning records: `download_order_document`, the
-documents of orders as one PDF; the list files `download_journal_entries`,
-`download_accounts`, `download_persons` and `download_orders`, upstream's exports of
-the lists, each with `format` (`csv`, `xlsx` or `pdf`), the filters of the `list_` task
-it stands beside and `columns`; and the report files
-`download_report`, one report of `get_report_tree`, `download_report_collection`, a
-collection of them as one document, each with `format` (`pdf` or `xlsx`) and the period
-`get_report_data` takes, and `download_annual_report`, a PDF. They are Python
+documents of orders as one PDF, or with `format` `zip` one PDF per order in a ZIP; the
+list files `download_journal_entries`, `download_accounts`, `download_persons` and
+`download_orders`, upstream's exports of the lists, each with `format` (`csv`, `xlsx` or
+`pdf`, and for the persons `vcf`, their vCards), the filters of the `list_` task it stands
+beside and `columns`; and the report files `download_report`, one report of
+`get_report_tree`, with `format` `pdf`, `xlsx`, `csv` or `xml`,
+`download_report_collection`, a collection of them as one document, with `format` `pdf`,
+`xlsx` or `csv`, a ZIP of one CSV file per report, each with the period
+`get_report_data` takes, and `download_annual_report`, a PDF. Upstream serves XML only
+for a report that has an XML form, such as the VAT settlement, and validates it first: a
+report that fails the validation is refused with `RequestRejected` and its errors. The
+order documents, the list files and the annual report take `lang`, `de`, `fr`, `it` or
+`en`, the language of the labels and texts upstream writes into the file; left out,
+nothing is sent and upstream writes its default. The report files take upstream's own
+`language` instead. They are Python
 only: no MCP tool and no HTTP route serves them, since no tool hands an agent a file
 path (`BULK_TASKS`, sdk-core ADR-0040, decision 4). Each streams the file to `dest`, the path the caller
 gives by keyword; nothing is read into the result, kept in memory or cached, and `data` describes
@@ -315,7 +329,9 @@ order or report id, which CashCtrl answers with HTTP 404.
   file holds upstream's default columns, ten labels such as `Name` and `E-Mail Work`,
   none of them `ssn` or an `iban` (`docs/upstream/OBSERVED.md`); `tasks.PERSON_COLUMNS`
   names the fields `list_persons` returns. A caller that names `ssn` or `iban` in
-  `columns` gets them, deliberately (sdk-core ADR-0017). An order
+  `columns` gets them, deliberately (sdk-core ADR-0017). The vCards are served whatever
+  they hold: a vCard may carry a person's bank account numbers and social security
+  number, which no `columns` keeps out. An order
   document is what its recipient gets: an invoice's QR-bill may carry the
   organisation's IBAN or QR-IBAN and the recipient's name and address. Where a file
   goes is the caller's choice.
@@ -364,11 +380,11 @@ the organisation's subdomain.
 
 CashCtrl documents 376 operations in ten groups, of which `docs/upstream/` keeps a page
 each: account, common, file, inventory, journal, meta, order, person, report and salary.
-The package wraps 57 of them, from seven of the groups: the journal, the accounts with
+The package wraps 62 of them, from seven of the groups: the journal, the accounts with
 their categories and cost centers, the fiscal periods, currencies, tax codes, locations,
 custom fields and history, the persons with their categories and titles, the orders with
 their categories, documents, book entries, statuses and payments, and the reports, as data
-and as files. The table under Status below lists 56, and the 57th,
+and as files. The table under Status below lists 61, and the 62nd,
 `order/bookentry/read.json`, has no task of its own: `update_order_book_entry` and
 `delete_order_book_entry` read the entry through it
 (https://github.com/xippios/sdk-cashctrl/issues/150). It leaves out salary, 90 operations,
@@ -381,16 +397,16 @@ file; the fiscal period writes and tasks, 15 operations, since fiscal periods st
 read-only: a switch or a completed period would change what every later call reads; an
 organisation's configuration, 46 operations of its settings, sequence numbers, roundings,
 text templates, order layouts, bank accounts, cost center categories, custom field groups
-and logo, which every record shares; and 87 further operations of the controllers it wraps:
+and logo, which every record shares; and 82 further operations of the controllers it wraps:
 reads by id, whose list returns the whole record already, the writes of accounts, lookups,
 categories, titles and reports, a balance, a period's result or an exchange rate at a date,
-an order's continuation, dossiers, mail and recurrence, attachments, and further exports
-and formats. Each part left out is an open issue of this repository, except
+an order's continuation, dossiers, mail and recurrence, attachments, and further exports.
+Each part left out is an open issue of this repository, except
 `account/category/tree.json`, which nests the categories of `list_account_categories` with
 display fields only. `lang` (`de`, `fr`, `it`, `en`), which upstream documents on every
 request and which sets the language of its error messages and of its PDF, Excel and CSV
-files, is not exposed yet: no task takes it
-(https://github.com/xippios/sdk-cashctrl/issues/74).
+files, is taken by the write tools and by the files but the report files, which take
+`language`; the read tools do not take it yet.
 
 ## Status
 
@@ -421,13 +437,13 @@ files, is not exposed yet: no task takes it
 | `GET report/tree.json` (Get tree of reports) | `get_report_tree` | `cashctrl_get_report_tree` | available |
 | `GET report/element/data.json` (Read JSON data) | `get_report_data` | `cashctrl_get_report_data` | available; rows as upstream sends them; payroll and people reports refused |
 | `GET history/list.json` (List history) | `list_history` | `cashctrl_list_history` | available; paged; HTTP route is `POST` |
-| `GET order/document/read.pdf` (Download PDF) | `download_order_document` | none, Python only | available; one PDF to `dest`; an invoice's QR-bill may carry the organisation's IBAN or QR-IBAN and the recipient's address |
+| `GET order/document/read.pdf`, `read.zip` (Download PDF, ZIP) | `download_order_document` | none, Python only | available; one PDF, or a ZIP of one PDF per order, to `dest`; an invoice's QR-bill may carry the organisation's IBAN or QR-IBAN and the recipient's address |
 | `GET journal/list.csv`, `list.xlsx`, `list.pdf` (Export to CSV, Excel, PDF) | `download_journal_entries` | none, Python only | available; a file to `dest`; `limit` sent as given, which the CSV file did not keep to |
 | `GET account/list.csv`, `list.xlsx`, `list.pdf` (Export to CSV, Excel, PDF) | `download_accounts` | none, Python only | available; a file to `dest`; every matching account |
-| `GET person/list.csv`, `list.xlsx`, `list.pdf` (Export to CSV, Excel, PDF) | `download_persons` | none, Python only | available; a file to `dest`; at most `limit`, upstream's default 100; upstream's default columns, without `ssn` and `iban`, unless `columns` names them |
+| `GET person/list.csv`, `list.xlsx`, `list.pdf`, `list.vcf` (Export to CSV, Excel, PDF, vCard) | `download_persons` | none, Python only | available; a file to `dest`; at most `limit`, upstream's default 100; upstream's default columns, without `ssn` and `iban`, unless `columns` names them; a vCard served whatever it holds |
 | `GET order/list.csv`, `list.xlsx`, `list.pdf` (Export to CSV, Excel, PDF) | `download_orders` | none, Python only | available; a file to `dest`; at most `limit`, upstream's default 100 |
-| `GET report/element/download.pdf`, `download.xlsx` (Download PDF, Excel) | `download_report` | none, Python only | available; a file to `dest`; payroll and people reports refused |
-| `GET report/collection/download.pdf`, `download.xlsx` (Download PDF, Excel) | `download_report_collection` | none, Python only | available; a file to `dest`; refused whole when it holds a payroll or people report |
+| `GET report/element/download.pdf`, `download.xlsx`, `download.csv`, `download.xml` (Download PDF, Excel, CSV, XML) | `download_report` | none, Python only | available; a file to `dest`; payroll and people reports refused; XML only where upstream's validation passes |
+| `GET report/collection/download.pdf`, `download.xlsx`, `download.csv` (Download PDF, Excel, CSV) | `download_report_collection` | none, Python only | available; a file to `dest`, the CSV files in a ZIP; refused whole when it holds a payroll or people report |
 | `GET report/collection/download_annualreport.pdf` (Download annual report) | `download_annual_report` | none, Python only | available; a PDF to `dest`; refused as its collection would be |
 | `POST journal/create.json`, `update.json`, `delete.json` | `create_journal_entry`, `update_journal_entry`, `delete_journal_entry` | `cashctrl_create_journal_entry`, ... | available on the write server only |
 | `POST person/create.json`, `update.json`, `delete.json` | `create_person`, `update_person`, `delete_person` | `cashctrl_create_person`, ... | available on the write server only |
