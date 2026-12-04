@@ -181,3 +181,29 @@ def test_every_wrapper_that_points_to_the_notes_has_its_note() -> None:
         if not points and re.search(r"\bIts answer\b|\{\"total\": \d", source):
             unpointed.append(module.name)
     assert (missing, unpointed) == ([], [])
+
+
+UNRECORDED = re.compile(r"\bassumed\b|\btaken to be\b", re.IGNORECASE)
+"""How a wrapper's docstring calls an answer that nothing recorded."""
+
+
+def test_no_wrapper_calls_its_recorded_unknown_id_answer_assumed() -> None:
+    """A wrapper whose operation has a recording of an unknown id states that answer as seen.
+
+    Its docstring calls no answer assumed or taken to be, and a recording it names exists
+    (https://github.com/xippios/sdk-cashctrl/issues/193).
+    """
+    recorded = sorted(
+        folder.name
+        for folder in (ROOT / "tests" / "fixtures").iterdir()
+        if any(folder.glob("unknown*.json"))
+    )
+    modules = ROOT / "src" / "xippios" / "cashctrl" / "api"
+    assumed, absent = [], []
+    for name in recorded:
+        source = " ".join((modules / f"{name}.py").read_text(encoding="utf-8").split())
+        if UNRECORDED.search(source):
+            assumed.append(name)
+        absent += [cited for cited in CITED.findall(source) if not (ROOT / cited).is_file()]
+    assert "order_document_read" in recorded
+    assert (assumed, absent) == ([], [])

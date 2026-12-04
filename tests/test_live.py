@@ -353,7 +353,7 @@ async def test_download_order_document(
     assert result.meta.request == {"org": demo_org, "ids": str(listed.id)}
     zipped = tmp_path / "order.zip"
     result = await tasks.download_order_document_async(
-        demo_org, [listed.id], "zip", dest=zipped, lang="de"
+        demo_org, [listed.id], format="zip", dest=zipped, lang="de"
     )
     assert result.data.bytes == zipped.stat().st_size > 0
     assert media_type(result.data.content_type) == "application/zip"
