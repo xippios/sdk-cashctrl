@@ -279,8 +279,12 @@ _REJECTED = re.compile(rb'"success"\s*:\s*false')
 _BODY_HEADERS = frozenset(
     {"content-encoding", "content-length", "content-type", "transfer-encoding"}
 )
-_READS_BY_ID = {"/read.json": "id", "/read.pdf": "ids"}
-"""The reads by id: a path's end and the parameter that names the record or records."""
+_READS_BY_ID = {"/read.json": "id", "/read.pdf": "ids", "/order/bookentry/list.json": "id"}
+"""The reads by id: a path's end and the parameter that names the record or records.
+
+``order/bookentry/list.json`` reads the book entries of one order by the order's ``id``, its
+one parameter, so its refusal is an unknown order, as ``order/read.json``'s is.
+"""
 _REPORT_DOWNLOADS = {
     "/report/element/download.pdf": "elementId",
     "/report/element/download.xlsx": "elementId",
@@ -323,7 +327,8 @@ def _downloads_report_by_id(url: httpx.URL) -> bool:
 def _reads_by_id(url: httpx.URL) -> bool:
     """A read by id: ``<...>/read.json`` by ``id``, or ``<...>/read.pdf`` by ``ids``.
 
-    The parameter non-empty, and at most ``lang`` besides.
+    ``order/bookentry/list.json`` by ``id`` too, the order's (``_READS_BY_ID``). The
+    parameter non-empty, and at most ``lang`` besides.
     """
     params = url.params
     for end, name in _READS_BY_ID.items():
@@ -466,8 +471,15 @@ def classify(response: httpx.Response) -> XippiosError | None:
       ``order/category/read_status.json``, ``account/balance`` and
       ``account/costcenter/balance`` also read by ``id`` under other paths, so an unknown
       id there stays a ``RequestRejected``. ``account``, ``currency``, ``journal``
-      (``"This book entry does not exist."``) and ``fiscalperiod`` answer so
+      (``"This book entry does not exist."``), ``fiscalperiod``, ``person`` and ``order``
+      answer so, and ``order/document/read.json`` with its text under ``message``
       (``docs/upstream/OBSERVED.md``); the other operations are assumed to refuse alike.
+    - ``order/bookentry/list.json`` reads one order's book entries by the order's ``id``,
+      its one parameter, and refuses an order that does not exist with ``"message": "This
+      document does not exist."``: ``NotFoundError``, as for the order's own read. A list
+      that takes more parameters is no read by id, so ``journal/list.json``'s refusal of
+      an unknown ``accountId``, ``"This account does not exist."``, stays a
+      ``RequestRejected``.
     - A ``<...>/read.pdf`` asked for records by non-empty ``ids`` (``order/document/read.pdf``,
       the one this package downloads) reads by id too: a refusal with a message and no
       field list there would raise ``NotFoundError`` (not observed: an unknown id answers

@@ -1910,10 +1910,10 @@ class ReportData(UpstreamModel):
 
     ``docs/upstream/report.md``, "Read JSON data": "Returns the JSON data of a single
     element by ID for the given time period." The documentation gives no schema, and
-    the rows differ by report type (``report/element/create.json`` lists 41), so ``data``
-    and ``properties`` are kept as upstream sends them (``JsonValue``, sdk-core ADR-0028,
-    decision 1): rows under upstream's camelCase names (``endAmount``), amounts as JSON numbers, not
-    ``Decimal``.
+    the rows differ by report type (``report/element/create.json`` lists 41), so ``data``,
+    ``summary`` and ``properties`` are kept as upstream sends them (``JsonValue``, sdk-core
+    ADR-0028, decision 1): rows under upstream's camelCase names (``endAmount``), amounts as
+    JSON numbers, not ``Decimal``.
 
     For the balance sheet (``BALANCE``) of fiscal period 2025, as
     ``docs/upstream/OBSERVED.md`` notes:
@@ -1928,15 +1928,28 @@ class ReportData(UpstreamModel):
     report shows, each with its ``title`` (``01/01/2025``) and ``dataIndex``, the row
     field it shows (``dcOpeningAmount``).
 
-    The envelope, ``total`` a number and ``data`` a list, was observed for ``BALANCE``
-    alone and is assumed for every report type: an answer of another shape (a chart
-    without a ``total``, ``data`` as an object) fails to parse with ``ValidationError``
-    instead of being returned misread. Neither the answer nor the request names the
-    report's type.
+    Every report of the demo organisation's tree that ``get_report_data``'s guard passes
+    answers ``total``, a number counting the rows of ``data``, and ``data``, a list, in one
+    of four envelopes (``docs/upstream/OBSERVED.md``):
+
+    - with ``properties.columns``: ``BALANCE``, ``PLS``, ``KEY_FIGURES``, ``OPEN_DEBTORS``,
+      ``OPEN_CREDITORS``, ``TARGET``, ``STATEMENTS``, ``CHART_OF_ACCOUNTS``,
+      ``VAT_SETTLEMENT``, ``VAT_EVALUATION`` and ``VAT_JOURNAL``;
+    - with ``properties.columns`` and ``summary``, the totals row beside ``data``:
+      ``BALANCE_LIST`` and ``RESULT_BY_ARTICLE``;
+    - with ``properties.chartConfig``: ``BALANCE_PROG_CHART``;
+    - without ``properties``: ``BALANCE_SHARE_CHART``, ``CASH_FLOW_CHART`` and
+      ``RESULT_BY_ARTICLE_CHART``.
+
+    ``summary`` and ``properties`` are kept as sent, ``None`` where a report sends none. An
+    answer of another shape (``data`` as an object, no ``total``) fails to parse with
+    ``ValidationError`` instead of being returned misread. Neither the answer nor the request
+    names the report's type.
     """
 
     total: int
     data: list[JsonValue]
+    summary: JsonValue = None
     properties: JsonValue = None
 
 

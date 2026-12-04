@@ -2,7 +2,9 @@
 
 Reference: ``docs/upstream/order.md``, Book entry, "List book entries" ("Returns a list
 of book entries for an order."), one parameter, ``id`` (mandatory, NUMBER), the order's
-id. It documents no ``start`` or ``limit``: one answer carries the order's entries.
+id. It documents no ``start`` or ``limit``: one answer carries the order's entries. An
+order that does not exist is refused with HTTP 200 and ``"success": false``, which
+``_client.classify`` raises as ``NotFoundError``.
 Its answer for a seeded purchase order in a status that books, as
 ``docs/upstream/OBSERVED.md`` notes: ``{"total":
 1, "data": [...]}``, the one entry its items booked (``type`` ``GENERATED``).

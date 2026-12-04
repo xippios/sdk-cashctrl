@@ -938,8 +938,7 @@ async def get_person_async(org: str, id: int) -> Result[PersonDetailProjection]:
     and ``contacts`` (each with ``type`` such as ``EMAIL_WORK`` and ``address``, the
     e-mail address, phone number or URL itself). Fields without a value are left out by
     upstream and come back empty. The personal identifiers ``ssn`` and each bank
-    account's ``iban`` are left out. An id no person has raises ``NotFoundError``; that
-    answer is assumed for persons, observed for accounts, currencies and the journal.
+    account's ``iban`` are left out. An id no person has raises ``NotFoundError``.
 
     Args:
         org: A declared organisation name, e.g. ``demo``.
@@ -1078,8 +1077,7 @@ async def get_order_async(org: str, id: int) -> Result[OrderDetailProjection]:
     ``account_id``, ``tax_code``, and the computed ``net_total``, ``tax_total`` and
     ``gross_total``. The read's undocumented ``hash``, which may be the token of a public
     link to the order's document, is left out. An id no order has raises
-    ``NotFoundError``; that answer is assumed for orders, observed for accounts,
-    currencies and the journal.
+    ``NotFoundError``.
 
     Args:
         org: A declared organisation name, e.g. ``demo``.
@@ -1108,7 +1106,7 @@ async def get_order_document_async(org: str, id: int) -> Result[OrderDocumentPro
     the payment references a QR-bill carries and what mailing it would use (``mail_to``,
     ``mail_subject``, ``mail_text``). The bank account numbers of the organisation and the
     recipient are left out. The PDF comes from ``download_order_document``, from Python only. An
-    id no order has raises ``NotFoundError`` (assumed, as for ``get_order``).
+    id no order has raises ``NotFoundError``, as for ``get_order``.
 
     Args:
         org: A declared organisation name, e.g. ``demo``.
@@ -1135,7 +1133,8 @@ async def list_order_book_entries_async(org: str, id: int) -> Result[list[OrderB
     and ``rows``, the bookings per account with the tax rows apart (``is_tax``), as
     ``get_journal_entry`` returns them. An order in a status that books nothing (a
     draft) has none; ``is_book`` in ``get_order`` says whether its status books.
-    ``meta.total`` is upstream's count. What an id no order has answers was not observed.
+    ``meta.total`` is upstream's count. An id no order has raises ``NotFoundError``, as
+    for ``get_order``.
 
     Args:
         org: A declared organisation name, e.g. ``demo``.
@@ -1565,14 +1564,15 @@ def _without_identifiers(value: JsonValue) -> JsonValue:
 
 
 def _report(report: ReportData) -> ReportData:
-    """``report`` without the identifier keys in its rows and ``properties`` (sdk-core ADR-0017).
+    """``report`` without the identifier keys in its rows, ``summary`` and ``properties``.
 
     The rows stay upstream's JSON (``JsonValue``); dropping a nested identifier is the
-    projection rule's parsing only (sdk-core ADR-0028, decision 1).
+    projection rule's parsing only (sdk-core ADR-0017; ADR-0028, decision 1).
     """
     return ReportData.project(
         report,
         data=[_without_identifiers(row) for row in report.data],
+        summary=_without_identifiers(report.summary),
         properties=_without_identifiers(report.properties),
     )
 
@@ -1606,10 +1606,13 @@ def _check_report_period(
     refused together. The rest is for Python callers, whose arguments nothing else
     validates (the MCP and HTTP adapters refuse a wrong type before the task runs): the
     ids are whole numbers, the dates ``date`` objects (not a ``datetime``, whose text
-    would carry a time), ``language`` and ``sort`` strings. Whether one date may be
-    given without the other, and what a start after the end answers, is not documented,
-    so neither is checked. The same parameters, and so the same checks, are those of a
-    report's PDF and Excel file.
+    would carry a time), ``language`` and ``sort`` strings. One date without the other is
+    refused too: upstream answers it for that one day, the opening and the closing balance
+    both on it, where the call names a period open at one end; the same date twice asks
+    for that day. A start after the end is sent as given, since upstream answers it for
+    the dates as sent, the opening balance on the start and the closing balance on the end
+    (``docs/upstream/OBSERVED.md``). The same parameters, and so the same checks, are
+    those of a report's PDF and Excel file.
     """
     if fiscal_period is not None and not _whole(fiscal_period):
         raise refused(f"fiscal_period must be a whole number, not {fiscal_period!r}")
@@ -1623,6 +1626,11 @@ def _check_report_period(
         raise refused(
             "give fiscal_period or start_date and end_date, not both: upstream derives "
             "the dates from the fiscal period and would ignore the ones given"
+        )
+    if (start_date is None) != (end_date is None):
+        raise refused(
+            "give start_date and end_date together, the same date twice for one day: "
+            "upstream answers one date alone for that day only"
         )
 
 
@@ -1653,14 +1661,15 @@ async def get_report_data_async(
     """Read one report's data for a period, such as a balance sheet or a profit and loss.
 
     The report is ``element_id`` of ``get_report_tree``, for ``fiscal_period`` or for
-    ``start_date`` to ``end_date``, never both; pass one for a reproducible answer. The data
-    comes back as upstream sends it, since the rows differ by report type: ``data``, the rows
-    with their child rows in ``data``, under upstream's camelCase names; ``properties``, the
-    ``columns`` the report shows among them; and ``total``, the count of the top-level rows,
-    which ``meta.total`` repeats. Payroll and people reports are refused, and from every other
-    report each key named ``ssn`` or ending in ``iban`` is dropped at any depth. One call sends
-    two requests, the organisation's report tree and the data, eight with the client's
-    retries; a refused report the tree alone.
+    ``start_date`` to ``end_date``, never both; without either upstream answers for the API
+    user's current fiscal period. The data comes back as upstream sends it, since the rows
+    differ by report type: ``data``, the rows with their child rows in ``data``, under
+    upstream's camelCase names; ``summary``, a totals row some reports send beside them;
+    ``properties``, the ``columns`` the report shows among them; and ``total``, the count of
+    the top-level rows, which ``meta.total`` repeats. Payroll and people reports are refused,
+    and from every other report each key named ``ssn`` or ending in ``iban`` is dropped at any
+    depth. One call sends two requests, the organisation's report tree and the data, eight
+    with the client's retries; a refused report the tree alone.
 
     Args:
         org: A declared organisation name, e.g. ``demo``.
@@ -1674,9 +1683,11 @@ async def get_report_data_async(
             ``2``; together with ``start_date`` or ``end_date`` it is refused before
             anything is sent, since upstream derives the dates from the period.
         start_date: The first day of the report period, ``YYYY-MM-DD``, e.g.
-            ``2025-01-01``.
+            ``2025-01-01``; given without ``end_date`` it is refused before anything is
+            sent, since upstream answers one date alone for that day only.
         end_date: The last day of the report period, ``YYYY-MM-DD``, e.g.
-            ``2025-12-31``.
+            ``2025-12-31``; the same as ``start_date`` for one day. A start after the end
+            is answered for the dates as sent.
         language: The language of the report, e.g. ``en``; upstream lists no values,
             and the language codes ``de``, ``fr``, ``it`` and ``en`` are assumed.
         sort: The column to sort the rows by, a ``dataIndex`` of
@@ -2292,8 +2303,10 @@ async def download_report_async(
             a file there is replaced once the download is complete.
         fiscal_period: The fiscal period, an ``id`` from ``list_fiscal_periods``, e.g.
             ``2``; not together with ``start_date`` or ``end_date``.
-        start_date: The first day of the report period, e.g. ``2025-01-01``.
-        end_date: The last day of the report period, e.g. ``2025-12-31``.
+        start_date: The first day of the report period, e.g. ``2025-01-01``; without
+            ``end_date`` it is refused before anything is sent, as by ``get_report_data``.
+        end_date: The last day of the report period, e.g. ``2025-12-31``; the same as
+            ``start_date`` for one day.
         language: The language of the report, e.g. ``en``; upstream lists no values.
         sort: The column to sort the rows by, e.g. ``text``.
     """
@@ -2359,8 +2372,10 @@ async def download_report_collection_async(
             a file there is replaced once the download is complete.
         fiscal_period: The fiscal period, an ``id`` from ``list_fiscal_periods``, e.g.
             ``2``; not together with ``start_date`` or ``end_date``.
-        start_date: The first day of the report period, e.g. ``2025-01-01``.
-        end_date: The last day of the report period, e.g. ``2025-12-31``.
+        start_date: The first day of the report period, e.g. ``2025-01-01``; without
+            ``end_date`` it is refused before anything is sent, as by ``get_report_data``.
+        end_date: The last day of the report period, e.g. ``2025-12-31``; the same as
+            ``start_date`` for one day.
         language: The language of the reports, e.g. ``en``; upstream lists no values.
         sort: The column to sort the rows by, e.g. ``text``.
     """

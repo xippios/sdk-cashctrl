@@ -4,8 +4,9 @@ Reference: ``docs/upstream/order.md``, "Read document" ("Returns a single docume
 order ID."), one parameter, ``id`` (mandatory, NUMBER, "The ID of the order."). The
 document is the order's sender and recipient, layout and language, not the order itself
 ("Here you only manage the sender / recipient of the document, which layout to use, and
-the document language"). An unknown id is assumed to be refused as ``order/read.json``
-refuses one, which ``_client.classify`` raises as ``NotFoundError``.
+the document language"). An unknown id is refused as ``order/read.json`` refuses one, its
+text under ``message``, which ``_client.classify`` raises as ``NotFoundError``
+(``docs/upstream/OBSERVED.md``).
 """
 
 from xippios.core import Answer
