@@ -3325,6 +3325,45 @@ def test_a_create_sends_lang_after_its_fields(
     assert list(sent_bodies(route)[-1].items()) == [*recorded, ("lang", "de")]
 
 
+@pytest.mark.parametrize(
+    ("case", "lang", "message"),
+    [
+        ("rejected_lang_en", "en", "This field cannot be empty."),
+        ("rejected_lang_de", "de", "Dieses Feld darf nicht leer sein."),
+        ("rejected_no_lang", None, "This field cannot be empty."),
+    ],
+)
+def test_a_refusal_comes_in_lang_and_in_english_without_it(
+    replay_fixture: ReplayFixture,
+    fixtures_dir: Path,
+    case: str,
+    lang: Lang | None,
+    message: str,
+) -> None:
+    """The recorded refusal of a create without ``debitId``, asked in English, in German
+    and without ``lang``: the field error in the language asked, English left out
+    (``docs/upstream/OBSERVED.md``). Each answer was recorded for the form sent here."""
+    route = replay_fixture("journal_create", case)
+    with pytest.raises(RequestRejected) as raised:
+        tasks_write.create_journal_entry(
+            DEMO,
+            date_added=DAY,
+            amount=Decimal("100.00"),
+            credit_id=42,
+            title="xippios-live fixture rejected",
+            tax_id=9,
+            lang=lang,
+            confirm=True,
+        )
+    assert list(sent_bodies(route)[-1].items()) == recorded_body(
+        fixtures_dir, "journal_create", case
+    )
+    assert raised.value.errors == [FieldError(field="debitId", message=message)]
+    assert str(raised.value) == (
+        f"CashCtrl rejected the request: debitId: {message} (POST /api/v1/journal/create.json)"
+    )
+
+
 def test_an_update_reads_and_writes_in_lang(
     replay_fixture: ReplayFixture, fixtures_dir: Path
 ) -> None:
