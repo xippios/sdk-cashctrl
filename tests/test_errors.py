@@ -8,6 +8,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -612,6 +613,7 @@ LOGGERS = sorted(_loggers_created_by("httpx", "httpcore"))
 FRESH_PROCESS = """
 import logging
 import sys
+import time
 
 import httpx
 
@@ -685,6 +687,44 @@ def test_every_record_of_httpx_and_httpcore_names_no_host(
         "[(b'Set-Cookie', b's=1; Domain=.cashctrl.com')])",
         "CN=*.cashctrl.com, then cashctrl.com-x",
     ]
+
+
+LONG_RUNS = {
+    "hyphens": "a-",
+    "hyphens first": "-a",
+    "dots": "a.",
+    "two letters": "ab.",
+    "hyphen and dot": "a-b.",
+}
+"""The units that a run of 16,000 characters repeats: a host's characters, no ``cashctrl.com``."""
+
+
+@pytest.mark.parametrize("unit", LONG_RUNS.values(), ids=LONG_RUNS)
+def test_the_filter_reads_a_long_run_of_hyphens_or_dots_in_linear_time(
+    caplog: pytest.LogCaptureFixture, unit: str
+) -> None:
+    """Two records of a run of 16,000 such characters take well under a second together.
+
+    The run before a host, and the run that a host ends, every label of it rewritten but a
+    leading hyphen. A pattern that read the run again from each of its labels took two
+    seconds and more for the first record, four times as long for twice the run
+    (https://github.com/xippios/sdk-cashctrl/issues/182); the bound leaves a slow runner a
+    wide margin over the milliseconds that one pass over the run takes.
+    """
+    client_for(DEMO)
+    caplog.set_level(logging.INFO, logger="httpx")
+    logger = logging.getLogger("httpx")
+    run = unit * (16_000 // len(unit))
+    host = f"{TENANT}.cashctrl.com"
+    started = time.perf_counter()
+    logger.info("%s then %s", run, host)
+    logger.info("%s%s", run, host)
+    elapsed = time.perf_counter() - started
+    assert [record.getMessage() for record in caplog.records if record.name == "httpx"] == [
+        f"{run} then cashctrl.com",
+        "-cashctrl.com" if unit.startswith("-") else "cashctrl.com",
+    ]
+    assert elapsed < 0.25, f"{elapsed:.2f} s for two records of {len(run)} characters"
 
 
 def test_the_filter_goes_on_every_logger_that_httpx_and_httpcore_create() -> None:
