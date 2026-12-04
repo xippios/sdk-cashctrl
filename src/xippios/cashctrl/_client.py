@@ -209,11 +209,16 @@ NEUTRAL_HOST = "cashctrl.com"
 See ``_without_tenant_host`` and ``_NeutralHost``.
 """
 
+_LABEL = r"[^\W_](?:(?:[^\W_]|-)*[^\W_])?"
 _HOST_UNDER_CASHCTRL = re.compile(
-    r"(?<![a-z0-9.-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+cashctrl\.com(?![a-z0-9-])",
-    re.IGNORECASE,
+    rf"(?<![^\W_])(?:{_LABEL}\.)+cashctrl\.com(?![^\W_])", re.IGNORECASE
 )
-"""Any host under ``cashctrl.com``, in any letter case: an organisation's, by pattern."""
+"""Any host under ``cashctrl.com``, in any letter case: an organisation's, by pattern.
+
+A host of one label or more, never inside a longer label: it may follow a dot or a hyphen,
+as in a cookie's ``Domain=.<host>`` or a certificate's ``*.<host>``, and precede a hyphen.
+``tests/test_hosts.py`` finds a host in a tracked file by the same pattern.
+"""
 _LOGGERS = (
     "httpx",
     "httpcore.connection",

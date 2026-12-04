@@ -5,7 +5,8 @@ of every file like a key (``CLAUDE.md``, Never). The test reads every file git t
 fails on a host under ``cashctrl.com`` that ``ALLOWED`` does not hold, printing each match
 with its file and line. It finds a host written plainly, JSON-escaped (any character as
 ``\\u00XX``, behind a doubled backslash too), percent-encoded (a dot as ``%2E``) and in any
-letter case: each line is decoded (``_decoded``) before the pattern (``_HOST``) reads it.
+letter case: each line is decoded (``_decoded``) before the pattern reads it, the one by which
+the log filter finds a host (``_HOST_UNDER_CASHCTRL`` in ``_client.py``).
 It matches a pattern, reads no variable of an organisation and compares against no
 organisation's value (sdk-core conventions §7, ADR-0030, decision 6). The maintainer's
 decision of 2026-12-04 made it a test of the suite
@@ -21,6 +22,8 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 
 import pytest
+
+from xippios.cashctrl._client import _HOST_UNDER_CASHCTRL
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -39,13 +42,6 @@ ALLOWED = {
 
 _JSON_ESCAPE = re.compile(r"\\+u([0-9a-fA-F]{4})")
 _PERCENT = re.compile(r"%([0-9a-fA-F]{2})")
-_LABEL = r"[^\W_](?:(?:[^\W_]|-)*[^\W_])?"
-_HOST = re.compile(rf"(?<![^\W_])(?:{_LABEL}\.)+cashctrl\.com(?![^\W_])")
-"""A host of one label or more under ``cashctrl.com``, never inside a longer label.
-
-A host may follow a dot or a hyphen, as in a cookie's ``Domain=.<host>`` or a certificate's
-``*.<host>``, and precede a hyphen.
-"""
 
 
 def _decoded(line: str) -> str:
@@ -77,7 +73,7 @@ def unknown_hosts(root: Path, names: Iterable[str]) -> list[str]:
             decoded = _decoded(line)
             if "cashctrl.com" not in decoded:
                 continue
-            for match in _HOST.finditer(decoded):
+            for match in _HOST_UNDER_CASHCTRL.finditer(decoded):
                 if match.group() not in ALLOWED:
                     found.append(f"{name}:{number}: {match.group()}")
     return found
