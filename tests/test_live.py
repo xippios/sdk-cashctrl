@@ -70,7 +70,7 @@ order alone.
 The file tasks tested live write into pytest's temporary directory and assert the file's
 size and content type only: one seeded sales order's document, its id from the list, as
 PDF and as a ZIP in German, the journal of 2025 as CSV in English and in German with
-``limit=5`` sent, though upstream's file held every entry of 2025 with it
+``limit=5`` sent, though upstream's file holds every entry of 2025 with it
 (https://github.com/xippios/sdk-cashctrl/issues/183), and the persons as CSV with
 upstream's default columns, since ``download_persons`` sends no ``columns`` unless its
 caller names them. Each of the four list files runs in its three formats besides
@@ -355,6 +355,8 @@ async def test_download_order_document(
         demo_org, [listed.id], "zip", dest=zipped, lang="de"
     )
     assert result.data.bytes == zipped.stat().st_size > 0
+    assert media_type(result.data.content_type) == "application/zip"
+    assert zipfile.is_zipfile(zipped)
     assert result.meta.endpoint == "order/document/read.zip"
     assert result.meta.request == {"org": demo_org, "ids": str(listed.id), "lang": "de"}
     record_property(
@@ -408,6 +410,14 @@ LIST_FILES: list[tuple[str, ExportFormat]] = [
 tested above (https://github.com/xippios/sdk-cashctrl/issues/78)."""
 
 
+LIST_MEDIA: dict[str, str] = {
+    "csv": "text/csv",
+    "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "pdf": "application/pdf",
+}
+"""A list file's media types, charset aside (``docs/upstream/OBSERVED.md``)."""
+
+
 @pytest.mark.parametrize(("export", "format"), LIST_FILES, ids=[f"{e}-{f}" for e, f in LIST_FILES])
 async def test_download_a_list_file(
     demo_org: str,
@@ -440,7 +450,7 @@ async def test_download_a_list_file(
         f"{media_type(result.data.content_type)}; "
         + ("rows not counted" if rows is None else f"{rows} rows"),
     )
-    assert media_type(result.data.content_type) not in ("", "application/json")
+    assert media_type(result.data.content_type) == LIST_MEDIA[format]
 
 
 def csv_rows(path: Path) -> list[list[str]]:
@@ -471,9 +481,10 @@ async def test_the_document_of_an_unknown_order_is_not_found(demo_org: str, tmp_
 
 
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-REPORT_MEDIA: dict[str, str] = {"pdf": "application/pdf", "xlsx": XLSX}
-"""A report's PDF and Excel media types, charset aside (``docs/upstream/OBSERVED.md``); a
-CSV's is recorded as the property ``report_<format>`` until a run has seen it."""
+REPORT_MEDIA: dict[str, str] = {"pdf": "application/pdf", "xlsx": XLSX, "csv": "text/csv"}
+"""A report's media types, charset aside (``docs/upstream/OBSERVED.md``)."""
+COLLECTION_MEDIA: dict[str, str] = {**REPORT_MEDIA, "csv": "application/zip"}
+"""A collection's media types, its CSV files in a ZIP (``docs/upstream/OBSERVED.md``)."""
 REPORT_FORMATS: tuple[ReportFormat, ...] = ("pdf", "xlsx", "csv")
 COLLECTION_FORMATS: tuple[ReportCollectionFormat, ...] = ("pdf", "xlsx", "csv")
 
@@ -506,8 +517,7 @@ async def test_download_report(
     )
     assert result.data.bytes == dest.stat().st_size > 0
     record_property(f"report_{format}", media_type(result.data.content_type))
-    if format in REPORT_MEDIA:
-        assert media_type(result.data.content_type) == REPORT_MEDIA[format]
+    assert media_type(result.data.content_type) == REPORT_MEDIA[format]
     assert result.meta.endpoint == f"report/element/download.{format}"
 
 
@@ -532,8 +542,9 @@ async def test_download_report_collection(
         f"collection_{format}",
         f"{media_type(result.data.content_type)}; zip {zipfile.is_zipfile(dest)}",
     )
-    if format in REPORT_MEDIA:
-        assert media_type(result.data.content_type) == REPORT_MEDIA[format]
+    assert media_type(result.data.content_type) == COLLECTION_MEDIA[format]
+    if format == "csv":
+        assert zipfile.is_zipfile(dest)
     assert result.meta.request["collectionId"] == system.collection_id
 
 
@@ -580,7 +591,8 @@ async def test_download_persons_as_vcards(
     demo_org: str, tmp_path: Path, record_property: Callable[[str, object], None]
 ) -> None:
     """The persons' vCards, ``limit`` 2 sent: the cards are counted, never read, and the
-    file is removed, since a card may carry bank and social security numbers."""
+    file is removed, since a card carries the IBAN of a person's bank account
+    (``docs/upstream/OBSERVED.md``)."""
     dest = tmp_path / "persons.vcf"
     try:
         result = await tasks.download_persons_async(demo_org, "vcf", dest=dest, limit=2)
@@ -590,6 +602,7 @@ async def test_download_persons_as_vcards(
             "persons_vcf", f"{media_type(result.data.content_type)}; {cards} cards, limit 2 sent"
         )
         assert cards > 0
+        assert media_type(result.data.content_type) == "text/vcard"
         assert result.meta.endpoint == "person/list.vcf"
     finally:
         dest.unlink(missing_ok=True)

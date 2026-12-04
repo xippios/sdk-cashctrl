@@ -3,11 +3,12 @@
 The order document and the list exports of https://github.com/xippios/sdk-cashctrl/pull/20,
 and the reports' PDF and Excel files of https://github.com/xippios/sdk-cashctrl/issues/45,
 each refused by type on the recorded report tree before its download. The recorder keeps no
-file, only the refusals of five file paths, so each test mounts a small made-up body with
-respx under the content type upstream is assumed to send (``BODIES``), as core's own
-download tests do, and checks the request's path and query (``sent_query``), the bytes at
-``dest``, the ``Downloaded`` fields and ``meta``. A JSON answer, a refusal sent as HTTP 200,
-is raised and leaves no file, as the same pull request decided.
+file, only the refusals of its file paths, so each test mounts a small made-up body with
+respx under the media type upstream was seen sending (``BODIES``,
+``docs/upstream/OBSERVED.md``), as core's own download tests do, and checks the request's
+path and query (``sent_query``), the bytes at ``dest``, the ``Downloaded`` fields and
+``meta``. A JSON answer, a refusal sent as HTTP 200, is raised and leaves no file, as the
+same pull request decided.
 """
 
 import inspect
@@ -59,16 +60,20 @@ BODIES: dict[str, tuple[bytes, str]] = {
     "xlsx": (b"PK\x03\x04 synthetic, no workbook", XLSX),
     "pdf": (b"%PDF-1.4\n% synthetic, no document\n%%EOF\n", "application/pdf"),
 }
-"""A made-up body per format, under the content type upstream is assumed to send."""
+"""A made-up body per format, under the media type upstream was seen sending
+(``docs/upstream/OBSERVED.md``)."""
 MORE_BODIES: dict[str, tuple[bytes, str]] = {
-    "vcf": (b"BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Synthetic\r\nEND:VCARD\r\n", "text/vcard"),
+    "vcf": (
+        b"BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Synthetic\r\nEND:VCARD\r\n",
+        "text/vcard;charset=UTF-8",
+    ),
     "xml": (b'<?xml version="1.0" encoding="UTF-8"?><synthetic/>', "application/xml"),
     "zip": (b"PK\x05\x06" + bytes(18), "application/zip;charset=UTF-8"),
 }
 """A made-up body of each format the first three leave out, the persons' vCard, a report's
-XML and a ZIP, under the content type upstream is assumed to send, the ZIP's the one
-``order/document/read.zip`` was seen answering (``docs/upstream/OBSERVED.md``)
-(https://github.com/xippios/sdk-cashctrl/issues/75)."""
+XML and a ZIP: the vCards' and the order ZIP's content types as upstream was seen sending
+them (``docs/upstream/OBSERVED.md``), the XML's assumed, since the one XML asked answered a
+server error (https://github.com/xippios/sdk-cashctrl/issues/75)."""
 FILE_BODIES = {**BODIES, **MORE_BODIES}
 JSON_UTF8 = "application/json;charset=utf-8"
 """The content type of every ``.json`` answer recorded (``docs/upstream/OBSERVED.md``)."""
@@ -458,16 +463,21 @@ def test_an_export_sends_every_filter_as_its_list_does(
 
 
 @pytest.mark.parametrize(
-    "name", ["download_journal_entries", "download_persons", "download_orders"]
+    ("name", "seen"),
+    [
+        ("download_journal_entries", "held every entry of 2025 with ``limit`` 5 sent"),
+        ("download_persons", "held twelve persons with ``limit`` 2 sent"),
+        ("download_orders", "held six orders with ``limit`` 2 sent"),
+    ],
 )
-def test_limit_is_passed_through_and_upstreams_default_otherwise(
-    respx_mock: respx.MockRouter, tmp_path: Path, name: str
+def test_limit_is_passed_through_and_bounds_no_file_the_docstring_says(
+    respx_mock: respx.MockRouter, tmp_path: Path, name: str, seen: str
 ) -> None:
-    """No export is cut at 100 by the task: ``limit`` goes as given, or not at all.
+    """No export is cut by the task: ``limit`` goes as given, or not at all.
 
-    The journal's file says that upstream's CSV held more entries than ``limit``
-    (https://github.com/xippios/sdk-cashctrl/issues/183); the others that upstream's
-    default cuts at 100.
+    Each file's docstring says what upstream's files held with a ``limit`` sent, more
+    records than it, and promises no bound, 100 or another
+    (``docs/upstream/OBSERVED.md``, https://github.com/xippios/sdk-cashctrl/issues/183).
     """
     export, _, module = EXPORTS[name]
     route = mount(respx_mock, f"{module}/list.csv", *BODIES["csv"])
@@ -478,23 +488,15 @@ def test_limit_is_passed_through_and_upstreams_default_otherwise(
     assert sent_query(route)["limit"] == "1000"
     assert result.meta.request["limit"] == 1000
     doc = " ".join((inspect.getdoc(export) or "").split())
-    if name == "download_journal_entries":
-        assert "100 when ``limit`` is left out" not in doc
-        assert "held every entry of 2025 with ``limit`` 5 sent" in doc
-    else:
-        assert "100 when ``limit`` is left out" in doc
-        assert "``meta.total``" in doc
+    assert seen in doc
+    assert "neither ``limit`` nor its absence is known to bound the file" in doc
+    assert not re.search(r"100 when|default is 100|cut at 100|at most 100", doc), "no bound"
 
 
 def test_the_account_export_takes_no_limit_as_upstream_documents_none() -> None:
     assert {"start", "limit"}.isdisjoint(inspect.signature(tasks.download_accounts).parameters)
 
 
-NO_LIMIT = "No limit was sent, so upstream exported at most 100 records, its default."
-"""The note of a list file sent without ``limit``.
-
-https://github.com/xippios/sdk-cashctrl/issues/76
-"""
 NO_PERIOD = (
     "No fiscal_period_id was sent, so upstream answered for the API user's current fiscal "
     "period, which get_fiscal_period without an id names."
@@ -512,12 +514,11 @@ def test_a_list_file_says_in_its_notes_what_it_sent_no_value_for(
     name: str,
     case: tuple[Callable[..., typing.Any], Callable[..., typing.Any], str],
 ) -> None:
-    """Without ``fiscal_period_id`` and without ``limit`` each says so; with them, nothing.
+    """Without ``fiscal_period_id`` each says so; with it, nothing.
 
-    The account file takes no ``limit``, since upstream documents none and exports every
-    account, and the person file no period; neither gets the note it cannot need. The
-    journal's file gets no note on ``limit`` either, since upstream's CSV held more entries
-    than the ``limit`` sent (https://github.com/xippios/sdk-cashctrl/issues/183).
+    The person file takes no period, and gets no note it cannot need. No file gets a note on
+    ``limit``: upstream's files held more records than the ``limit`` sent, in every format
+    counted (``docs/upstream/OBSERVED.md``, https://github.com/xippios/sdk-cashctrl/issues/183).
     """
     export, _, module = case
     route = mount(respx_mock, f"{module}/list.csv", *BODIES["csv"])
@@ -525,8 +526,7 @@ def test_a_list_file_says_in_its_notes_what_it_sent_no_value_for(
     period = {"fiscal_period_id": 2} if "fiscal_period_id" in parameters else {}
     limit = {"limit": 1000} if "limit" in parameters else {}
     bare = export(DEMO, "csv", dest=tmp_path / "bare.csv")
-    noted = limit and name != "download_journal_entries"
-    assert bare.meta.notes == [*([NO_PERIOD] if period else []), *([NO_LIMIT] if noted else [])]
+    assert bare.meta.notes == ([NO_PERIOD] if period else [])
     given = export(DEMO, "csv", dest=tmp_path / "given.csv", **period, **limit)
     assert given.meta.notes == []
     assert route.call_count == 2, "the notes cost no request"
@@ -831,10 +831,11 @@ REPORT_MEDIA = {
     "csv": "text/csv;charset=UTF-8",
     "xml": "application/xml;charset=UTF-8",
 }
-"""The content types of a report's PDF and Excel file (``docs/upstream/OBSERVED.md``), and
-those its CSV and XML file are assumed to come as."""
+"""The content types of a report's PDF and Excel file and the media type of its CSV file as
+upstream was seen sending them (``docs/upstream/OBSERVED.md``), the CSV's charset as the
+PDF's, and the XML's content type assumed, since the one XML asked answered a server error."""
 ZIP_MEDIA = "application/zip"
-"""The content type a collection's CSV files, a ZIP, are assumed to come as."""
+"""The media type a collection's CSV files, a ZIP, came as (``docs/upstream/OBSERVED.md``)."""
 TREE = f"{BASE}/report/tree.json"
 RULE = (
     "payroll and people reports, every type that starts with SALARY_ or contains PERSON, "
@@ -1390,18 +1391,19 @@ def test_only_the_person_file_takes_the_vcard(
     assert not respx_mock.calls
 
 
-def test_the_vcard_is_served_with_a_warning_of_what_a_card_may_carry() -> None:
+def test_the_vcard_is_served_with_a_warning_of_what_a_card_carries() -> None:
     """Served whatever the card holds, as the maintainer decided on 2026-12-04: the task's
-    docstring and the README say that a card may carry bank and social security numbers."""
+    docstring and the README say that a card carries the IBAN of a person's bank account and
+    not the AHV number (``docs/upstream/OBSERVED.md``)."""
     doc = " ".join((inspect.getdoc(tasks.download_persons) or "").split())
     assert "A vCard is served whatever it holds" in doc
-    assert "bank account numbers (IBAN) and social security number (AHV number)" in doc
+    assert "a card carries the IBAN of a person's bank account, as ``X-CASHCTRL-IBAN``" in doc
+    assert "though not the AHV number" in doc
     readme = " ".join(
         (Path(__file__).parent.parent / "README.md").read_text(encoding="utf-8").split()
     )
-    assert "a vCard may carry a person's bank account numbers and social security number" in (
-        readme
-    )
+    assert "a vCard carries the IBAN of a person's bank account, as `X-CASHCTRL-IBAN`" in readme
+    assert "may carry a person's bank account numbers and social security number" not in readme
 
 
 def test_download_order_document_writes_the_zip_where_the_caller_says(
