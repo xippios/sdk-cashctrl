@@ -413,6 +413,35 @@ Probe: 2026-10-24, `POST person/create.json`, `GET person/read.json` and
 create among them, kept no answer. The read the update tests start from is
 `tests/fixtures/person_read/for_update.json`, recorded 2026-10-24.
 
+### Bank accounts and allocations come back with keys of their own
+
+A bank account a create sent with `iban` and `type` is read back by `person/read.json` with
+`id`, `personId`, `currencyId` (`null`), `type`, `iban`, `bic` and `notes` (`null`, not
+sent) and `pos`. An allocation sent with `share` and `toCostCenterId` is read back with `id`,
+`toCostCenterId`, `share`, `dimension` (`1`), `pos`, `fullName` (the cost center's number and
+name) and the record it belongs to: `fromJournalId` for an entry's, `fromJournalId` and
+`fromJournalItemId` for a collective entry's line's, `fromOrderItemId` for an order item's.
+A collective entry whose create sent the allocation with its line alone lists it under the
+line and under the entry, one id at both places. An update that sends each list back under
+the keys its table documents is answered `Person saved`, `Book entry saved` and
+`Rechnung saved`; the live tests of the same day read the bank account, its IBAN as created,
+and the entry's and the order item's allocation back after their updates. Whether an entry's
+`allocations` sent beside its lines' adds an allocation of the whole entry was not read back:
+the recorded update of the collective entry sent both, which the update tasks no longer do.
+
+Probe: 2026-12-04, `POST person/create.json`, `GET person/read.json`,
+`POST person/update.json`, `POST journal/create.json`, `GET journal/read.json`,
+`POST journal/update.json`, `POST order/create.json`, `GET order/read.json`,
+`POST order/update.json` and their deletes; samples
+`tests/fixtures/person_read/bank_account.json`, `tests/fixtures/journal_read/allocations.json`,
+`tests/fixtures/journal_read/line_allocations.json`,
+`tests/fixtures/order_read/item_allocations.json`,
+`tests/fixtures/person_update/bank_account.json`,
+`tests/fixtures/journal_update/line_allocations.json` and
+`tests/fixtures/order_update/item_allocations.json`. The read-backs of the live tests of
+2026-12-04, `GET person/read.json`, `GET journal/read.json` and `GET order/read.json`, kept
+no answer.
+
 ### An update stores an order's items anew
 
 `order/update.json` stores the items it is sent anew: each comes back with a new id.

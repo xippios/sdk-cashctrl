@@ -193,14 +193,16 @@ write server only: never by the read server, never as an HTTP route.
   replace them whole; upstream stores the items it is sent anew, so their ids change. A
   person's bank accounts and the allocations of an entry, of a collective entry's lines
   and of an order's items go back as stored too, under the keys their tables document,
-  each `iban` shown as `REDACTED`. `clear` names parameters to send empty (`clear=["tax_id", "notes"]`; a
+  each `iban` shown as `REDACTED`; a collective entry's allocations go back with their
+  lines alone, as a create sends them. `clear` names parameters to send empty (`clear=["tax_id", "notes"]`; a
   flag such as `is_vendor` or `is_display_item_gross` is sent `false`),
   and a parameter both given and cleared is refused, as is `sequence_number_id`, which
   an update sends only when given. Refused with `InvalidRequestError` before anything is
   written, unless the call gives or clears what is missing: a record that gives no value
   for a mandatory parameter; one holding a list whose shape was never observed
   (attachments, children, service periods, insurance contracts, certificate values), a
-  bank account or an allocation outside the keys and value sets its table documents, an
+  bank account or an allocation outside the keys and value sets its table documents (a
+  bank account with a currency, an allocation in a dimension other than `1`), an
   address with a `titleId`, a contact with a `purpose` or an order item with attachments
   or marked optional (keys the tables do not document); an insurance whose read shows no
   insurance numbers or an employee whose read shows no `user_id` (the read leaves empty

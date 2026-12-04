@@ -80,8 +80,10 @@ from xippios.cashctrl import api
 from xippios.cashctrl._client import nothing_written, refused
 from xippios.cashctrl.api._form import json_text
 from xippios.cashctrl.models import (
+    Allocation,
     AllocationInput,
     AttachmentInput,
+    BankAccount,
     BankAccountInput,
     ChildInput,
     Color,
@@ -470,29 +472,50 @@ def _never_seen(name: str, stored: object) -> str | None:
     return f"{name}, never observed filled" if stored else None
 
 
-def _carried[M: BaseModel](stored: Sequence[JsonValue], model: type[M]) -> list[M] | None:
+def _carried[M: BaseModel](stored: Sequence[BaseModel], model: type[M]) -> list[M] | None:
     """Each stored item of a list as ``model``, under the keys its table documents; else ``None``.
 
     ``model`` is the list's input model (``BankAccountInput``, ``AllocationInput``), whose
-    fields are the keys the update's table documents, read here under upstream's names
-    (``toCostCenterId``) as the read sends them. A key the read sends beside them is not
-    sent back. An item that is no object, lacks a mandatory key or holds a value outside
-    the documented value sets cannot be carried, and ``None`` says so: the update is
-    refused rather than guessed.
+    fields are the keys the update's table documents, taken from the read model's fields of
+    the same names. What the read adds beside them, its own bookkeeping (the item's ``id``,
+    its owner's id, ``pos``, a cost center's ``full_name``), is not sent back. An item that
+    lacks a mandatory key cannot be carried, and ``None`` says so: the update is refused
+    rather than guessed.
     """
     carried: list[M] = []
     for item in stored:
-        if not isinstance(item, dict):
-            return None
-        documented = {
-            name: item.get(field.serialization_alias or name)
-            for name, field in model.model_fields.items()
-        }
+        documented = {name: getattr(item, name, None) for name in model.model_fields}
         try:
             carried.append(model.model_validate(documented))
         except ValidationError:
             return None
     return carried
+
+
+SEEN_DIMENSION = 1
+"""The one ``dimension`` an allocation was seen in, which the allocations table cannot send."""
+
+
+def _allocations(stored: Sequence[Allocation]) -> list[AllocationInput] | None:
+    """Stored allocations as the update sends them back, or ``None`` if one cannot be.
+
+    One in another ``dimension`` than the one seen cannot be: the table has no dimension,
+    and what upstream would make of it is unknown.
+    """
+    if any(item.dimension not in (None, SEEN_DIMENSION) for item in stored):
+        return None
+    return _carried(stored, AllocationInput)
+
+
+def _bank_accounts(stored: Sequence[BankAccount]) -> list[BankAccountInput] | None:
+    """Stored bank accounts as the update sends them back, or ``None`` if one cannot be.
+
+    One with a currency cannot be: ``currencyId`` was only seen ``null``, and the
+    ``bankAccounts`` table cannot send it.
+    """
+    if any(account.currency_id is not None for account in stored):
+        return None
+    return _carried(stored, BankAccountInput)
 
 
 def _outside(name: str) -> str:
@@ -514,12 +537,12 @@ def _missing(resource: str, name: str, hint: str) -> InvalidRequestError:
 def _journal_items(entry: JournalEntryDetail) -> tuple[list[JournalItemInput] | None, bool]:
     """The record's lines as inputs, and whether one holds allocations it cannot carry.
 
-    A line's allocations go back under the keys the allocations table documents
-    (``_carried``); a line without any sends none, as it was read.
+    A line's allocations go back with it under the keys the allocations table documents
+    (``_allocations``); a line without any sends none, as it was read.
     """
     if not entry.items:
         return None, False
-    allocations = [_carried(item.allocations, AllocationInput) for item in entry.items]
+    allocations = [_allocations(item.allocations) for item in entry.items]
     if any(carried is None for carried in allocations):
         return None, True
     lines = [
@@ -537,6 +560,15 @@ def _journal_items(entry: JournalEntryDetail) -> tuple[list[JournalItemInput] | 
     return lines, False
 
 
+def _entry_allocations(entry: JournalEntryDetail) -> list[AllocationInput] | None:
+    """The entry's own allocations, its lines' copies left to the lines; ``None`` if not carried."""
+    of_lines = {allocation.id for line in entry.items for allocation in line.allocations}
+    copies = [item for item in entry.allocations if item.from_journal_item_id is not None]
+    if any(copy.id is None or copy.id not in of_lines for copy in copies):
+        return None
+    return _allocations([item for item in entry.allocations if item.from_journal_item_id is None])
+
+
 def _journal_values(entry: JournalEntryDetail) -> tuple[dict[str, Any], dict[str, str | None]]:
     """Every ``update.json`` parameter of ``entry`` by task name, and what it cannot carry.
 
@@ -544,10 +576,13 @@ def _journal_values(entry: JournalEntryDetail) -> tuple[dict[str, Any], dict[str
     as it is ("If this is empty, the sequence number will not update when ``reference``
     is set"). ``attachments`` were only ever seen empty, so a record holding them cannot
     be carried over. ``allocations``, the record's and each line's, go back under the keys
-    the allocations table documents (``_carried``); one outside them cannot be carried.
+    the allocations table documents (``_allocations``); one outside them cannot be carried.
+    A collective entry lists each line's allocation under the entry as well, naming its
+    line (``from_journal_item_id``): that copy goes back with its line alone, as a create
+    sends it, and one whose id no line lists cannot be carried.
     """
     items, items_blocked = _journal_items(entry)
-    allocations = _carried(entry.allocations, AllocationInput)
+    allocations = _entry_allocations(entry)
     values: dict[str, Any] = {
         "allocations": allocations or None,
         "amount": entry.amount,
@@ -1016,13 +1051,13 @@ def _person_values(
     is. ``attachments``, ``children``, ``insuranceContracts``, ``servicePeriods`` and
     ``certificateValues`` were only ever seen empty; a record holding one of them cannot
     be carried over. ``bankAccounts`` go back under the keys their table documents,
-    ``iban`` included (``_carried``); one outside them cannot be carried. Addresses and
+    ``iban`` included (``_bank_accounts``); one outside them cannot be carried. Addresses and
     contacts are carried with the keys their tables document; one outside upstream's
     value sets cannot be carried, nor an address with a ``titleId`` (stored and read back,
     observed, but not in the addresses table) nor a contact with a ``purpose`` (not in the
     contacts table; sent, it was not stored).
     """
-    bank_accounts = _carried(person.bank_accounts, BankAccountInput)
+    bank_accounts = _bank_accounts(person.bank_accounts)
     stored: dict[str, str | None] = {
         "attachments": _never_seen("attachments", person.attachments),
         "bank_accounts": _outside("bank_accounts") if bank_accounts is None else None,
@@ -1762,7 +1797,7 @@ def _order_items(
     ``discountPercentage``, ``inventoryId``, ``quantity``, ``taxId``, ``type`` and
     ``unitId``; what upstream computes from them (the totals, ``netUnitPrice``, the tax
     code's text) is not sent. An item's ``allocations`` go back under the keys the
-    allocations table documents (``_carried``). Its ``attachments`` and ``isOptional`` are
+    allocations table documents (``_allocations``). Its ``attachments`` and ``isOptional`` are
     not in the table: an item holding one of them cannot be carried over, nor one with
     allocations outside the documented keys, one outside the documented value sets or
     one without the mandatory ``accountId``, ``name`` or ``unitPrice``. The items are sent
@@ -1770,7 +1805,7 @@ def _order_items(
     """
     if not order.items:
         return None, None
-    allocations = {item.id: _carried(item.allocations, AllocationInput) for item in order.items}
+    allocations = {item.id: _allocations(item.allocations) for item in order.items}
     if any(carried is None for carried in allocations.values()):
         return None, "items, one with allocations outside the documented keys or value sets"
     if any(item.attachments for item in order.items):

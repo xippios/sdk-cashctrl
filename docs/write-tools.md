@@ -48,7 +48,10 @@ not `None`) and sends all of them. An order's items go back under the keys the i
 documents (`_order_items`, in their `pos`), the computed ones left out; upstream stores the
 items an update sends anew, with new ids. A person's bank accounts and the allocations of an
 entry, of a collective entry's lines and of an order's items go back the same way, each item
-under the keys its table documents (`_carried`, from the list's input model);
+under the keys its table documents (`_carried`, from the list's input model), what the read
+adds beside them (an item's `id`, its owner's id, `pos`, a cost center's `full_name`) left
+out. A collective entry lists each line's allocation under the entry as well, naming its
+line: that copy goes back with its line alone, as a create sends it.
 `person/read.json` returns every stored documented field and leaves the empty ones out.
 
 Before any write, the task refuses with `InvalidRequestError`, unless the call gives or clears
@@ -57,7 +60,10 @@ what is missing:
 - a mandatory parameter that neither the record nor the call gives;
 - a stored list whose shape was never observed: attachments, children, service periods,
   insurance contracts, certificate values;
-- a bank account or an allocation outside the keys and value sets its table documents;
+- a bank account or an allocation outside the keys and value sets its table documents: a
+  bank account with a currency (`currencyId`, only seen `null`), an allocation in a
+  `dimension` other than `1`, the one seen, or a collective entry's copy of an allocation
+  that no line lists;
 - a stored key the input table does not document: an address's `titleId`, a contact's
   `purpose`, an order item's `attachments` or `isOptional`;
 - a field whose absence from the read is unknown rather than empty: an insurance's

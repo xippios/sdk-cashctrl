@@ -359,7 +359,8 @@ def _person_detail(person: PersonDetail) -> PersonDetailProjection:
 
     The personal identifiers stay out of what a task returns (sdk-core ADR-0017).
 
-    The projection drops each ``iban`` itself (its validator), so nothing is overridden.
+    The projection drops each ``iban`` itself (its bank accounts' type has no field for
+    it), so nothing is overridden.
     """
     return PersonDetailProjection.project(person)
 
