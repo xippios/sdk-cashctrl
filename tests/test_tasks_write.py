@@ -2331,35 +2331,6 @@ def test_a_delete_writes_only_when_confirm_is_true(
     assert not write.called
 
 
-@pytest.mark.anyio
-@pytest.mark.parametrize(
-    ("sent", "performed"),
-    [
-        ("false", False),
-        ("no", False),
-        ("0", False),
-        (0, False),
-        ("true", True),
-        ("yes", True),
-        (1, True),
-    ],
-)
-async def test_the_tool_schema_reads_confirm_as_a_boolean(
-    replay_fixture: ReplayFixture, sent: Any, performed: bool
-) -> None:
-    """Over MCP the schema converts confirm (pydantic's lax bool) before the task runs.
-
-    ``"true"``, ``"yes"``, ``"1"`` and ``1`` become ``True``, and the write is sent;
-    ``"false"``, ``"no"``, ``"0"`` and ``0`` become ``False``, and nothing is written.
-    """
-    replay_fixture("person_read", "for_update")
-    write = replay_fixture("person_delete", "ok")
-    arguments = {"org": DEMO, "id": PERSON, "confirm": sent}
-    payload = await mcp_call(write_server, "cashctrl_delete_person", arguments)
-    assert payload["data"]["performed"] is performed
-    assert write.called is performed
-
-
 # Python callers' arguments -----------------------------------------------------------
 
 

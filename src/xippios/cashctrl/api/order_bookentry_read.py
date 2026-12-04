@@ -6,7 +6,9 @@ purchase order 5's entry, as
 ``docs/upstream/OBSERVED.md`` notes: ``{"success": true, "data": {...}}``, the entry
 as ``order/bookentry/list.json`` lists it, ``orderId`` naming its order and ``type``
 ``GENERATED`` for an entry booked from the order's items. The book entry writes read
-it first (``tasks_write``); no read tool serves it.
+it first (``tasks_write``); no read tool serves it, and no read task is planned, since
+``list_order_book_entries`` returns the same record and a task would add no data
+(https://github.com/xippios/sdk-cashctrl/issues/150).
 """
 
 from xippios.core import Answer

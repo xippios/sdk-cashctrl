@@ -24,7 +24,8 @@ the rows of a
 report, kept as upstream sends them, lose every key named ``ssn`` or ending in ``iban``
 in any letter case and at any depth (``_report``); the endpoint wrappers' read
 models keep them. ``get_report_data`` refuses payroll and people reports by their type,
-read from ``report/tree.json`` once per organisation and kept (``_report_type``).
+read from ``report/tree.json`` before each report (``_report_type``), as the report files read
+it (``_tree_now``).
 
 The journal, person, order and history lists page by offset (``start``, ``limit``),
 resolved once in ``_offset_pages`` (conventions §4). With ``limit`` the task sends one
@@ -58,12 +59,12 @@ the person file holds the columns its caller names, ``ssn`` or ``iban`` among th
 deliberately, or else upstream's default columns, which name neither, and an invoice's
 QR-bill may carry the organisation's IBAN or QR-IBAN (sdk-core ADR-0017). A report file is
 refused by ``get_report_data``'s type rule on the tree read right before its download
-(``_tree_now``), but no key is dropped from a file.
+(``_tree_now``), but no key is dropped from a file. A list file without ``limit`` and a task
+without ``fiscal_period_id`` say so in ``meta.notes`` (``NO_LIMIT_NOTE``, ``NO_PERIOD_NOTE``,
+``NO_PERIOD_ASSUMED_NOTE``).
 """
 
 import os
-import threading
-import weakref
 from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from datetime import date, datetime
 from typing import Any, TypeGuard, get_args
@@ -72,7 +73,6 @@ from pydantic import JsonValue, ValidationError
 from pydantic_core import ErrorDetails
 from xippios.core import (
     Answer,
-    AsyncClient,
     Downloaded,
     InvalidRequestError,
     Result,
@@ -85,7 +85,7 @@ from xippios.core import (
 )
 
 from xippios.cashctrl import api
-from xippios.cashctrl._client import NOTHING_SENT, SOURCE, TENANTS, client_for, refused
+from xippios.cashctrl._client import SOURCE, TENANTS, refused
 from xippios.cashctrl.models import (
     Account,
     AccountCategory,
@@ -280,6 +280,43 @@ part 4): 2,400 records for at most 24 requests, 96 with the client's four attemp
 """
 
 
+NO_PERIOD_NOTE = (
+    "No fiscal_period_id was sent, so upstream answered for the API user's current fiscal "
+    "period, which get_fiscal_period without an id names."
+)
+"""The note of a task that takes ``fiscal_period_id`` and was called without it.
+
+Upstream then answers for the API user's current period, server-side state that
+``fiscalperiod/switch.json`` changes and ``meta.request`` does not show; the note names it
+without a second request (https://github.com/xippios/sdk-cashctrl/issues/82).
+"""
+NO_PERIOD_ASSUMED_NOTE = (
+    "No fiscal_period_id was sent. Upstream documents no default for this list: the API "
+    "user's current fiscal period, which get_fiscal_period without an id names, is assumed."
+)
+"""``NO_PERIOD_NOTE`` for ``list_cost_centers``, whose default period upstream documents nowhere.
+
+``docs/upstream/OBSERVED.md`` holds the current period for the journal, order and account
+lists, and ``docs/upstream/order.md`` for the order categories.
+"""
+NO_LIMIT_NOTE = "No limit was sent, so upstream exported at most 100 records, its default."
+"""The note of a list file called without ``limit``: a longer list is cut at 100.
+
+The account file takes no ``limit``, since its list documents none and the file holds every
+account (https://github.com/xippios/sdk-cashctrl/issues/76).
+"""
+
+
+def _period_notes(fiscal_period_id: int | None, note: str = NO_PERIOD_NOTE) -> list[str]:
+    """``note`` when no ``fiscal_period_id`` was given, else no note."""
+    return [note] if fiscal_period_id is None else []
+
+
+def _limit_notes(limit: int | None) -> list[str]:
+    """``NO_LIMIT_NOTE`` when a list file was given no ``limit``, else no note."""
+    return [NO_LIMIT_NOTE] if limit is None else []
+
+
 def _meta(
     org: str,
     endpoint: str,
@@ -287,13 +324,15 @@ def _meta(
     *,
     retrieved_at: datetime | None,
     total: int | None = None,
+    notes: Sequence[str] = (),
 ) -> ResultMeta:
     """``meta`` of a task's result: ``org`` as the tenant and first in ``request``.
 
     ``retrieved_at`` is the client's time of the answer (``Answer.retrieved_at``), the
     oldest of a walk's, or a file's when it was complete (conventions §4). ``None`` is now:
     for a write's answer, which core's ``post_json`` gives without a time, and for the
-    preview of a write that read nothing.
+    preview of a write that read nothing. ``notes`` are the sentences the task says about
+    its answer, such as ``NO_PERIOD_NOTE``.
     """
     when = {} if retrieved_at is None else {"retrieved_at": retrieved_at}
     return ResultMeta(
@@ -302,6 +341,7 @@ def _meta(
         request={"org": org, **params},
         total=total,
         tenant=org,
+        notes=list(notes),
         **when,
     )
 
@@ -602,7 +642,8 @@ async def list_accounts_async(
             ``[Filter(comparison="eq", field="number", value="1020")]``.
         category_id: Only the accounts of one account category, e.g. ``1``.
         fiscal_period_id: The fiscal period whose balances are returned, an ``id`` from
-            ``list_fiscal_periods``, e.g. ``2``; the current fiscal period when left out.
+            ``list_fiscal_periods``, e.g. ``2``; the current fiscal period when left out,
+            as ``meta.notes`` then says.
         only_active: ``true`` to leave out inactive accounts.
         only_cost_centers: ``true`` to list only accounts with cost centers.
         only_notes: ``true`` to list only accounts with notes.
@@ -625,7 +666,12 @@ async def list_accounts_async(
     answer = await api.account_list(org, **arguments)
     response = answer.payload
     meta = _meta(
-        org, "account/list.json", sent, total=response.total, retrieved_at=answer.retrieved_at
+        org,
+        "account/list.json",
+        sent,
+        total=response.total,
+        retrieved_at=answer.retrieved_at,
+        notes=_period_notes(fiscal_period_id),
     )
     return Result(data=response.data, meta=meta)
 
@@ -694,7 +740,7 @@ async def list_journal_entries_async(
         fiscal_period_id: The fiscal period, an ``id`` from ``list_fiscal_periods``,
             e.g. ``2``. When left out, upstream uses the API user's current period,
             server-side state that ``fiscalperiod/switch.json`` changes, which
-            ``meta.request`` does not show.
+            ``meta.request`` does not show and ``meta.notes`` says.
         account_id: Only the entries that book to one account, an ``id`` from
             ``list_accounts`` (not the account number), e.g. ``3``.
         associate_id: Only the entries that name one person, an ``id`` from
@@ -752,7 +798,14 @@ async def list_journal_entries_async(
 
     entries, total, retrieved_at = await _offset_pages(page, start=start, limit=limit)
     sent = api.journal_list_params(**arguments, start=start, limit=limit)
-    meta = _meta(org, "journal/list.json", sent, total=total, retrieved_at=retrieved_at)
+    meta = _meta(
+        org,
+        "journal/list.json",
+        sent,
+        total=total,
+        retrieved_at=retrieved_at,
+        notes=_period_notes(fiscal_period_id),
+    )
     return Result(data=entries, meta=meta)
 
 
@@ -943,7 +996,7 @@ async def list_orders_async(
         fiscal_period_id: The fiscal period, an ``id`` from ``list_fiscal_periods``,
             e.g. ``1``. When left out, upstream uses the API user's current period,
             server-side state that ``fiscalperiod/switch.json`` changes, which
-            ``meta.request`` does not show.
+            ``meta.request`` does not show and ``meta.notes`` says.
         query: Full-text search, e.g. ``"Büromöbel"``.
         filter: Filters that must all match, each with ``comparison`` (``eq``, ``like``,
             ``gt`` or ``lt``; ``like`` when left out), ``field`` (a column of the list,
@@ -999,7 +1052,14 @@ async def list_orders_async(
 
     orders, total, retrieved_at = await _offset_pages(page, start=start, limit=limit)
     sent = api.order_list_params(**arguments, start=start, limit=limit)
-    meta = _meta(org, "order/list.json", sent, total=total, retrieved_at=retrieved_at)
+    meta = _meta(
+        org,
+        "order/list.json",
+        sent,
+        total=total,
+        retrieved_at=retrieved_at,
+        notes=_period_notes(fiscal_period_id),
+    )
     return Result(data=orders, meta=meta)
 
 
@@ -1185,7 +1245,8 @@ async def list_order_categories_async(
         org: A declared organisation name, e.g. ``demo``.
         type: ``SALES`` (upstream's default) or ``PURCHASE``.
         fiscal_period_id: The fiscal period upstream counts the orders in, an ``id`` from
-            ``list_fiscal_periods``, e.g. ``1``; the current period when left out.
+            ``list_fiscal_periods``, e.g. ``1``; the current period when left out, as
+            ``meta.notes`` then says.
     """
     _check_list_arguments(choices={"type": (type, ORDER_TYPES)})
     arguments: dict[str, Any] = {"fiscal_period_id": fiscal_period_id, "type": type}
@@ -1198,6 +1259,7 @@ async def list_order_categories_async(
         sent,
         total=response.total,
         retrieved_at=answer.retrieved_at,
+        notes=_period_notes(fiscal_period_id),
     )
     return Result(data=response.data, meta=meta)
 
@@ -1334,7 +1396,8 @@ async def list_cost_centers_async(
             match), e.g. ``[{"comparison": "eq", "field": "number", "value": "100"}]``.
         category_id: Only the cost centers of one cost center category, e.g. ``1``.
         fiscal_period_id: The fiscal period whose balances are returned, an ``id`` from
-            ``list_fiscal_periods``, e.g. ``2``; the current fiscal period when left out.
+            ``list_fiscal_periods``, e.g. ``2``; the current fiscal period, assumed, when
+            left out, as ``meta.notes`` then says.
         only_active: ``true`` to leave out inactive cost centers.
         only_notes: ``true`` to list only cost centers with notes.
         sort: The column to sort by, e.g. ``number`` (upstream's default) or ``name``.
@@ -1360,6 +1423,7 @@ async def list_cost_centers_async(
         sent,
         total=response.total,
         retrieved_at=answer.retrieved_at,
+        notes=_period_notes(fiscal_period_id, NO_PERIOD_ASSUMED_NOTE),
     )
     return Result(data=response.data, meta=meta)
 
@@ -1407,28 +1471,14 @@ async def get_report_tree_async(org: str) -> Result[list[ReportTreeNode]]:
     Args:
         org: A declared organisation name, e.g. ``demo``.
     """
-    client = client_for(org)
     answer = await api.report_tree(org)
     response = answer.payload
-    _keep_report_types(client, response.data)
     meta = _meta(
         org, "report/tree.json", {}, total=response.total, retrieved_at=answer.retrieved_at
     )
     return Result(data=response.data, meta=meta)
 
 
-_REPORT_TYPES: weakref.WeakKeyDictionary[AsyncClient, dict[int, str | None]] = (
-    weakref.WeakKeyDictionary()
-)
-"""Each organisation's report types by element id, as ``report/tree.json`` last listed them.
-
-Keyed on the organisation's client (``client_for(org)``), not on its name: the entry lives
-as long as the client does. ``TENANTS.reset()`` drops every client, so the next
-``get_report_data`` reads the tree again;
-an organisation never sees another's types. Read once per organisation and process;
-``get_report_tree`` refreshes it with every tree it returns.
-"""
-_REPORT_TYPES_LOCK = threading.Lock()
 _SALARY_PREFIX = "SALARY_"
 _REFUSED_TYPES = frozenset({"SETTLEMENT", "WITHHOLDING_TAX_SETTLEMENT", "PEOPLE", "ORG_CHART"})
 _PERSON_PART = "PERSON"
@@ -1462,47 +1512,25 @@ def _element_types(nodes: Sequence[ReportTreeNode]) -> dict[int, str | None]:
     return types
 
 
-def _keep_report_types(
-    client: AsyncClient, nodes: Sequence[ReportTreeNode]
-) -> dict[int, str | None]:
-    """Keep the types of the tree ``nodes`` for the organisation whose client is ``client``."""
-    types = _element_types(nodes)
-    with _REPORT_TYPES_LOCK:
-        _REPORT_TYPES[client] = types
-    return types
+async def _report_type(org: str, element_id: int) -> str | None:
+    """The type of report element ``element_id`` as the report tree lists it now.
 
-
-async def _report_type(org: str, element_id: int) -> tuple[str | None, bool]:
-    """The type of report element ``element_id``, and whether this call read the tree for it.
-
-    The tree is read once per organisation and kept (``_REPORT_TYPES``). An element the
-    kept tree does not list reads the tree again, once, since a report may have been
-    added since; the type is ``None`` when it still does not list it, or lists it without
-    a type. Whether the tree was read tells a refusal what this call sent.
+    ``None`` when the tree does not list the element, or lists it without a type: such a
+    report is asked of upstream as given, the identifier drop its guard.
     """
-    client = client_for(org)
-    with _REPORT_TYPES_LOCK:
-        kept = _REPORT_TYPES.get(client)
-    if kept is not None and element_id in kept:
-        return kept[element_id], False
-    answer = await api.report_tree(org)
-    tree = answer.payload
-    return _keep_report_types(client, tree.data).get(element_id), True
+    return _element_types(await _tree_now(org)).get(element_id)
 
 
 async def _tree_now(org: str) -> list[ReportTreeNode]:
-    """The organisation's report tree as upstream lists it now, kept for ``get_report_data``.
+    """The organisation's report tree as upstream lists it now, one request.
 
-    A report file holds the report as it is when upstream renders it, and a collection's
-    every report in it, which an element's create or update changes; so each report file
-    reads the tree right before its download, one request, where ``get_report_data``
-    reads the tree it keeps (``_report_type``).
+    An element's ``update.json`` takes ``type`` (``docs/upstream/report.md``), so a report
+    can be retyped, and a collection's create or update changes the reports in it; so
+    ``get_report_data`` reads the tree before each report and each report file before its
+    download, and no tree is kept (https://github.com/xippios/sdk-cashctrl/issues/83).
     """
-    client = client_for(org)
     answer = await api.report_tree(org)
-    tree = answer.payload
-    _keep_report_types(client, tree.data)
-    return tree.data
+    return answer.payload.data
 
 
 def _collections(nodes: Sequence[ReportTreeNode]) -> Iterator[ReportTreeNode]:
@@ -1598,16 +1626,18 @@ def _check_report_period(
         )
 
 
-def _report_refusal(subject: str, task: str, *, tree_read: bool = True) -> InvalidRequestError:
+_TREE_READ = "Only the report tree was read."
+"""What a refusal by the report tree says was sent: every report's task reads it first."""
+
+
+def _report_refusal(subject: str, task: str) -> InvalidRequestError:
     """The refusal of a payroll or people report by ``task``: ``subject``, then the rule.
 
-    The report tree is the one request such a refusal may follow: a report file reads it
-    right before, ``get_report_data`` once per organisation, so a refusal by the tree kept
-    from an earlier call (``tree_read`` false) sent nothing.
+    The report tree is the one request such a refusal follows: each report's task reads it
+    right before the report (``_tree_now``).
     """
     rule = f"{task} refuses {_REFUSED_REPORT_RULE} (personal data, sdk-core ADR-0017)"
-    sent = "Only the report tree was read." if tree_read else NOTHING_SENT
-    return refused(f"{subject}: {rule}", sent=sent)
+    return refused(f"{subject}: {rule}", sent=_TREE_READ)
 
 
 async def get_report_data_async(
@@ -1629,8 +1659,8 @@ async def get_report_data_async(
     ``columns`` the report shows among them; and ``total``, the count of the top-level rows,
     which ``meta.total`` repeats. Payroll and people reports are refused, and from every other
     report each key named ``ssn`` or ending in ``iban`` is dropped at any depth. One call sends
-    at most two requests, the organisation's report tree and the data, eight with the client's
-    retries.
+    two requests, the organisation's report tree and the data, eight with the client's
+    retries; a refused report the tree alone.
 
     Args:
         org: A declared organisation name, e.g. ``demo``.
@@ -1638,9 +1668,8 @@ async def get_report_data_async(
             A payroll or people report is refused before its data is requested: its
             ``type`` starts with ``SALARY_`` or contains ``PERSON``, or is ``SETTLEMENT``,
             ``WITHHOLDING_TAX_SETTLEMENT``, ``PEOPLE`` or ``ORG_CHART``, as the report tree
-            shows it, which the first call for an organisation reads and keeps, and an
-            element the kept tree does not list reads once more. The debtor and creditor
-            reports are read.
+            shows it, which each call reads first. The debtor and creditor reports are
+            read.
         fiscal_period: The fiscal period, an ``id`` from ``list_fiscal_periods``, e.g.
             ``2``; together with ``start_date`` or ``end_date`` it is refused before
             anything is sent, since upstream derives the dates from the period.
@@ -1668,10 +1697,10 @@ async def get_report_data_async(
         "sort": sort,
         "start_date": start_date,
     }
-    report_type, tree_read = await _report_type(org, element_id)
+    report_type = await _report_type(org, element_id)
     if report_type is not None and _is_refused_report_type(report_type):
         subject = f"report element {element_id} is of type {report_type}"
-        raise _report_refusal(subject, "get_report_data", tree_read=tree_read)
+        raise _report_refusal(subject, "get_report_data")
     sent = api.report_element_data_params(element_id, **arguments)
     answer = await api.report_element_data(org, element_id, **arguments)
     report = _report(answer.payload)
@@ -1720,10 +1749,11 @@ async def _export(
     *,
     path: str,
     wrappers: Mapping[str, FileWrapper],
+    notes: Sequence[str],
 ) -> Result[Downloaded]:
     """One list export: ``format``'s wrapper writes ``dest``; ``meta`` names ``<path>.<format>``."""
     downloaded = await wrappers[format](org, params, dest)
-    meta = _meta(org, f"{path}.{format}", params, retrieved_at=downloaded.retrieved_at)
+    meta = _meta(org, f"{path}.{format}", params, retrieved_at=downloaded.retrieved_at, notes=notes)
     return Result(data=downloaded, meta=meta)
 
 
@@ -1805,8 +1835,9 @@ async def download_journal_entries_async(
     Upstream exports at most ``limit`` entries, 100 when ``limit`` is left out: read
     ``meta.total`` of ``list_journal_entries`` with the same filters first (``limit=1``
     is one request) and pass a ``limit`` of at least that, or a longer journal is cut
-    at 100 without a word. Pass ``fiscal_period_id`` for a reproducible file; without it
-    upstream uses the API user's current period. A refusal (HTTP 200 with
+    at 100, as ``meta.notes`` then says. Pass ``fiscal_period_id`` for a reproducible
+    file; without it upstream uses the API user's current period, as ``meta.notes`` says.
+    A refusal (HTTP 200 with
     ``success: false``) raises ``RequestRejected`` and writes nothing, and a file
     already at ``dest`` stays as it was. Arguments upstream would ignore are refused
     before anything is sent, as by ``list_journal_entries``.
@@ -1873,7 +1904,13 @@ async def download_journal_entries_async(
     )
     query_sent = api.export_params(params, columns)
     return await _export(
-        org, format, dest, query_sent, path="journal/list", wrappers=_JOURNAL_EXPORTS
+        org,
+        format,
+        dest,
+        query_sent,
+        path="journal/list",
+        wrappers=_JOURNAL_EXPORTS,
+        notes=[*_period_notes(fiscal_period_id), *_limit_notes(limit)],
     )
 
 
@@ -1920,7 +1957,8 @@ async def download_accounts_async(
             left out.
         category_id: Only the accounts of one account category, e.g. ``1``.
         fiscal_period_id: The fiscal period whose balances the file shows, an ``id``
-            from ``list_fiscal_periods``, e.g. ``2``; the current one when left out.
+            from ``list_fiscal_periods``, e.g. ``2``; the current one when left out, as
+            ``meta.notes`` then says.
         only_active: ``True`` to leave out inactive accounts.
         only_cost_centers: ``True`` to export only accounts with cost centers.
         only_notes: ``True`` to export only accounts with notes.
@@ -1947,7 +1985,13 @@ async def download_accounts_async(
     )
     query_sent = api.export_params(params, columns)
     return await _export(
-        org, format, dest, query_sent, path="account/list", wrappers=_ACCOUNT_EXPORTS
+        org,
+        format,
+        dest,
+        query_sent,
+        path="account/list",
+        wrappers=_ACCOUNT_EXPORTS,
+        notes=_period_notes(fiscal_period_id),
     )
 
 
@@ -1993,8 +2037,8 @@ async def download_persons_async(
 
     Upstream exports at most ``limit`` persons, 100 when ``limit`` is left out: read
     ``meta.total`` of ``list_persons`` with the same filters first (``limit=1`` is one
-    request) and pass a ``limit`` of at least that, or a longer list is cut at 100
-    without a word. A refusal (HTTP 200 with ``success: false``) raises
+    request) and pass a ``limit`` of at least that, or a longer list is cut at 100, as
+    ``meta.notes`` then says. A refusal (HTTP 200 with ``success: false``) raises
     ``RequestRejected`` and writes nothing, and a file already at ``dest`` stays as it
     was. Arguments upstream would ignore are refused before anything is sent, as by
     ``list_persons``.
@@ -2056,7 +2100,13 @@ async def download_persons_async(
     )
     query_sent = api.export_params(params, PERSON_DEFAULT_COLUMNS if columns is None else columns)
     return await _export(
-        org, format, dest, query_sent, path="person/list", wrappers=_PERSON_EXPORTS
+        org,
+        format,
+        dest,
+        query_sent,
+        path="person/list",
+        wrappers=_PERSON_EXPORTS,
+        notes=_limit_notes(limit),
     )
 
 
@@ -2095,9 +2145,9 @@ async def download_orders_async(
 
     Upstream exports at most ``limit`` orders, 100 when ``limit`` is left out: read
     ``meta.total`` of ``list_orders`` with the same filters first (``limit=1`` is one
-    request) and pass a ``limit`` of at least that, or a longer list is cut at 100
-    without a word. Pass ``fiscal_period_id`` for a reproducible file; without it
-    upstream uses the API user's current period. A refusal (HTTP 200 with
+    request) and pass a ``limit`` of at least that, or a longer list is cut at 100, as
+    ``meta.notes`` then says. Pass ``fiscal_period_id`` for a reproducible file; without
+    it upstream uses the API user's current period, as ``meta.notes`` says. A refusal (HTTP 200 with
     ``success: false``) raises ``RequestRejected`` and writes nothing, and a file
     already at ``dest`` stays as it was. Arguments upstream would ignore are refused
     before anything is sent, as by ``list_orders``.
@@ -2157,7 +2207,15 @@ async def download_orders_async(
         limit=limit,
     )
     query_sent = api.export_params(params, columns)
-    return await _export(org, format, dest, query_sent, path="order/list", wrappers=_ORDER_EXPORTS)
+    return await _export(
+        org,
+        format,
+        dest,
+        query_sent,
+        path="order/list",
+        wrappers=_ORDER_EXPORTS,
+        notes=[*_period_notes(fiscal_period_id), *_limit_notes(limit)],
+    )
 
 
 ReportFileWrapper = Callable[..., Awaitable[Downloaded]]
@@ -2248,7 +2306,7 @@ async def download_report_async(
     }
     _check_report_file(format, {"element_id": element_id}, period)
     check_dest(dest, source=SOURCE)
-    report_type = _element_types(await _tree_now(org)).get(element_id)
+    report_type = await _report_type(org, element_id)
     if report_type is not None and _is_refused_report_type(report_type):
         subject = f"report element {element_id} is of type {report_type}"
         raise _report_refusal(subject, "download_report")
@@ -2345,12 +2403,15 @@ async def download_annual_report_async(
     collection holds one, by the types the report tree shows, read right before the
     download, or when the tree marks no collection system, so that what the report
     holds cannot be checked. The file is upstream's rendering, and no key is dropped
-    from a file. Without ``fiscal_period_id``, and for an id no fiscal period has,
-    upstream answers with the API user's current period's report. A refusal raises
+    from a file. Upstream answers an id no fiscal period has with the API user's current
+    period's report, so a ``fiscal_period_id`` that ``list_fiscal_periods`` lacks is
+    refused before the download, with ``InvalidRequestError``; without one, upstream
+    answers for the current period, as ``meta.notes`` then says. Upstream's refusal raises
     ``RequestRejected``; nothing is written then, and a
     file already at ``dest`` stays as it was.
 
-    One call sends two requests, the report tree and the file, eight with the client's retries.
+    One call sends two requests, the report tree and the file, eight with the client's
+    retries, and three with ``fiscal_period_id``, the fiscal periods between them, twelve.
 
     Args:
         org: A declared organisation name, e.g. ``demo``.
@@ -2370,13 +2431,40 @@ async def download_annual_report_async(
         names = ", ".join(str(node.collection_id) for node in system)
         subject = f"the annual report, report collection {names}, holds reports of the types"
         raise _report_refusal(f"{subject} {kinds}", "download_annual_report")
+    if fiscal_period_id is not None:
+        await _check_fiscal_period(org, fiscal_period_id)
     downloaded = await api.report_collection_download_annualreport(
         org, dest, fiscal_period_id=fiscal_period_id
     )
     sent = {} if fiscal_period_id is None else {"fiscalPeriodId": fiscal_period_id}
     endpoint = "report/collection/download_annualreport.pdf"
-    meta = _meta(org, endpoint, sent, retrieved_at=downloaded.retrieved_at)
+    meta = _meta(
+        org,
+        endpoint,
+        sent,
+        retrieved_at=downloaded.retrieved_at,
+        notes=_period_notes(fiscal_period_id),
+    )
     return Result(data=downloaded, meta=meta)
+
+
+async def _check_fiscal_period(org: str, fiscal_period_id: int) -> None:
+    """Refuse a ``fiscal_period_id`` that ``fiscalperiod/list.json`` lacks, one request.
+
+    The annual report's download answers an id no fiscal period has with the current
+    period's report under HTTP 200, not with a refusal, so the id is looked up first
+    (https://github.com/xippios/sdk-cashctrl/issues/82); it follows the report tree, which
+    the refusal names.
+    """
+    answer = await api.fiscalperiod_list(org)
+    ids = sorted(period.id for period in answer.payload.data)
+    if fiscal_period_id not in ids:
+        listed = ", ".join(str(known) for known in ids) or "none"
+        raise refused(
+            f"fiscal_period_id {fiscal_period_id} names no fiscal period: "
+            f"list_fiscal_periods lists {listed}",
+            sent="Only the report tree and the fiscal periods were read.",
+        )
 
 
 LIST_ORGANISATIONS_DOC = """List the organisations this server can reach, by name.

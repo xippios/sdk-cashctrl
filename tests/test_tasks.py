@@ -2300,6 +2300,72 @@ async def test_list_locations_as_a_tool_leaves_out_the_bank_account_numbers(
     assert not {"iban", "qr_iban", "qrIban"} & set(main)
 
 
+# A task that takes fiscal_period_id and is called without it says so in meta.notes
+# (https://github.com/xippios/sdk-cashctrl/issues/82): upstream then answers for the API
+# user's current period, which meta.request does not show, and no second request names it.
+
+NO_PERIOD = (
+    "No fiscal_period_id was sent, so upstream answered for the API user's current fiscal "
+    "period, which get_fiscal_period without an id names."
+)
+NO_PERIOD_ASSUMED = (
+    "No fiscal_period_id was sent. Upstream documents no default for this list: the API "
+    "user's current fiscal period, which get_fiscal_period without an id names, is assumed."
+)
+PERIOD_TASKS: dict[str, tuple[str, str, dict[str, typing.Any], str]] = {
+    "list_accounts": ("account_list", "only_active_finanz", {}, NO_PERIOD),
+    "list_journal_entries": ("journal_list", "fp2025_start_0_limit_5", {"limit": 5}, NO_PERIOD),
+    "list_orders": ("order_list", "fp2026_sales", {"limit": 5}, NO_PERIOD),
+    "list_order_categories": ("order_category_list", "default", {}, NO_PERIOD),
+    "list_cost_centers": ("account_costcenter_list", "default", {}, NO_PERIOD_ASSUMED),
+}
+"""Each read task that takes ``fiscal_period_id``: its recording, its paging and its note.
+
+The cost centers' default period is assumed, since upstream documents none, where
+``docs/upstream/OBSERVED.md`` and ``docs/upstream/order.md`` hold the others'.
+"""
+
+
+def test_the_tasks_that_take_a_fiscal_period_are_those_held() -> None:
+    """A new task with ``fiscal_period_id`` joins ``PERIOD_TASKS``, or the file tasks' test."""
+    taking = {
+        name
+        for name in ORG_TASK_NAMES
+        if "fiscal_period_id" in inspect.signature(getattr(tasks, name)).parameters
+    }
+    files = {"download_journal_entries", "download_accounts", "download_orders"}
+    assert taking == {*PERIOD_TASKS, *files, "download_annual_report"}
+
+
+@pytest.mark.parametrize(("name", "case"), PERIOD_TASKS.items(), ids=PERIOD_TASKS)
+def test_a_task_without_fiscal_period_id_says_so_in_its_notes(
+    replay_fixture: ReplayFixture, name: str, case: tuple[str, str, dict[str, typing.Any], str]
+) -> None:
+    """Without ``fiscal_period_id`` the note, with it none, and never a second request.
+
+    The operation's recorded answer answers both calls, the test asserting only what was
+    sent and the notes (conventions §10, kind 3).
+    """
+    endpoint, recording, paging, note = case
+    route = replay_fixture(endpoint, recording)
+    task = getattr(tasks, name)
+    bare = task(DEMO, **paging)
+    assert "fiscalPeriodId" not in sent_query(route)
+    assert bare.meta.notes == [note]
+    given = task(DEMO, fiscal_period_id=FP2025, **paging)
+    assert sent_query(route)["fiscalPeriodId"] == str(FP2025)
+    assert given.meta.notes == []
+    assert route.call_count == 2, "the note costs no request"
+
+
+@pytest.mark.anyio
+async def test_the_note_reaches_the_tool(replay_fixture: ReplayFixture) -> None:
+    """The recorded account list answers the call (conventions §10, kind 3)."""
+    replay_fixture("account_list", "only_active_finanz")
+    bare = await mcp_call(server, "cashctrl_list_accounts", {"org": DEMO})
+    assert bare["meta"]["notes"] == [NO_PERIOD]
+
+
 def report_nodes(nodes: list[models.ReportTreeNode]) -> Iterator[models.ReportTreeNode]:
     """Every node of a report tree, depth first."""
     for node in nodes:
@@ -2516,8 +2582,8 @@ def test_get_report_data_refuses_before_anything_is_sent(
 
 
 # Payroll and people reports, refused by type (https://github.com/xippios/sdk-cashctrl/pull/19):
-# the type comes from the report tree, read once per organisation and kept until
-# TENANTS.reset().
+# the type comes from the report tree, read before each report, as the report files read it
+# (https://github.com/xippios/sdk-cashctrl/issues/83).
 
 DATA_URL = f"{BASE}/report/element/data.json"
 TREE_URL = f"{BASE}/report/tree.json"
@@ -2756,28 +2822,50 @@ def test_a_payroll_or_people_report_is_refused_before_any_data_request(
     assert (tree.call_count, data.call_count) == (1, 0)
 
 
-def test_a_refusal_by_the_kept_tree_says_that_nothing_was_sent(
+def test_each_refusal_reads_the_tree_and_says_so(
     replay_fixture: Callable[[str, str], respx.Route],
 ) -> None:
-    """The tree is read once per organisation and kept: a second call reads no tree.
+    """Each call reads the tree before the report, so each refusal follows that read.
 
-    The first refusal follows this call's read of the tree, the second the kept tree's, so
-    it says that nothing was sent (conventions §5).
+    A refusal after a request says what was sent (conventions §5): the tree, every time.
     """
     tree = replay_fixture("report_tree", "default")
     data = replay_fixture("report_element_data", "balance_fp2025")
     element_id, report_type = next(iter(REFUSED_ELEMENTS.items()))
     subject = f"report element {element_id} is of type {report_type}: get_report_data refuses"
-    with pytest.raises(InvalidRequestError) as first:
-        tasks.get_report_data(DEMO, element_id, fiscal_period=FP2025)
-    assert first.value.message == f"{subject} {RULE}"
-    assert first.value.message.endswith(". Only the report tree was read.")
-    with pytest.raises(InvalidRequestError) as second:
-        tasks.get_report_data(DEMO, element_id, fiscal_period=FP2025)
-    assert second.value.message == f"{subject} {RULE}".replace(
-        "Only the report tree was read.", "Nothing was sent."
+    for call in (1, 2):
+        with pytest.raises(InvalidRequestError) as refused:
+            tasks.get_report_data(DEMO, element_id, fiscal_period=FP2025)
+        assert refused.value.message == f"{subject} {RULE}"
+        assert refused.value.message.endswith(". Only the report tree was read.")
+        assert (tree.call_count, data.call_count) == (call, 0)
+
+
+def test_a_report_retyped_to_a_payroll_type_since_the_last_call_is_refused(
+    replay_fixture: Callable[[str, str], respx.Route],
+    respx_mock: respx.MockRouter,
+    fixtures_dir: Path,
+) -> None:
+    """Element 1 is read, then retyped ``SALARY_LIST`` upstream: the next call refuses it.
+
+    The first tree is the recorded one, the second the recorded one changed in memory
+    (conventions §10, kind 4), as an element's ``update.json``, which takes ``type``, could
+    change it (``docs/upstream/report.md``). A tree kept from the first call would let the
+    payroll report through (https://github.com/xippios/sdk-cashctrl/issues/83).
+    """
+    answers = [
+        recorded_body(fixtures_dir, "report_tree", "default"),
+        changed_tree(fixtures_dir, e1="SALARY_LIST"),
+    ]
+    tree = respx_mock.get(TREE_URL).mock(
+        side_effect=lambda request: httpx.Response(200, json=answers.pop(0))
     )
-    assert (tree.call_count, data.call_count) == (1, 0)
+    data = replay_fixture("report_element_data", "balance_fp2025")
+    tasks.get_report_data(DEMO, 1, fiscal_period=FP2025)
+    assert (tree.call_count, data.call_count) == (1, 1)
+    with pytest.raises(InvalidRequestError, match="report element 1 is of type SALARY_LIST: "):
+        tasks.get_report_data(DEMO, 1, fiscal_period=FP2025)
+    assert (tree.call_count, data.call_count) == (2, 1), "the tree read again, no data request"
 
 
 @pytest.mark.parametrize(
@@ -2833,10 +2921,10 @@ def test_a_payroll_element_retyped_in_the_tree_is_read(
     assert result.meta.request["elementId"] == 24
 
 
-def test_every_other_report_is_read_and_the_tree_once(
+def test_every_other_report_is_read_each_after_its_own_tree(
     replay_fixture: Callable[[str, str], respx.Route],
 ) -> None:
-    """The recorded tree's 20 other elements: one tree read for them all (one data answer).
+    """The recorded tree's 20 other elements: one tree read and one data request each.
 
     The recorded balance sheet answers the request for each other element within the one
     operation, in a test that asserts only what was sent (conventions §10, kind 3).
@@ -2845,18 +2933,18 @@ def test_every_other_report_is_read_and_the_tree_once(
     data = replay_fixture("report_element_data", "balance_fp2025")
     for element_id in PASSED_ELEMENTS:
         tasks.get_report_data(DEMO, element_id, fiscal_period=FP2025)
-    assert (tree.call_count, data.call_count) == (1, len(PASSED_ELEMENTS))
+    assert (tree.call_count, data.call_count) == (len(PASSED_ELEMENTS), len(PASSED_ELEMENTS))
     assert {request.url.params["elementId"] for request, _ in data.calls} == {
         str(element_id) for element_id in PASSED_ELEMENTS
     }
 
 
-def test_the_tree_is_read_once_per_organisation_and_again_after_a_reset(
+def test_each_organisation_reads_its_own_tree_before_each_report(
     replay_fixture: ReplayFixture,
     respx_mock: respx.MockRouter,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Kept per organisation's client: ``TENANTS.reset()`` drops it, another org reads its own.
+    """Demo's three calls read demo's tree three times; xa's call reads xa's tree alone.
 
     NOT RECORDED: xa's tree, composed in the shape ``report_tree/default`` recorded, lists no
     element (conventions §10, kind 2); its report is the recorded balance sheet served at
@@ -2871,12 +2959,7 @@ def test_the_tree_is_read_once_per_organisation_and_again_after_a_reset(
     tasks.get_report_data(DEMO, 2, fiscal_period=FP2025)
     with pytest.raises(InvalidRequestError, match="is of type SALARY_LIST"):
         tasks.get_report_data(DEMO, 24, fiscal_period=FP2025)
-    assert (tree.call_count, data.call_count) == (1, 2)
-
-    TENANTS.reset()
-    with pytest.raises(InvalidRequestError, match="is of type SALARY_LIST"):
-        tasks.get_report_data(DEMO, 24, fiscal_period=FP2025)
-    assert (tree.call_count, data.call_count) == (2, 2), "read again after the reset"
+    assert (tree.call_count, data.call_count) == (3, 2)
 
     monkeypatch.setenv(TENANTS.list_var, "xa")
     monkeypatch.setenv(TENANTS.var("xa", "SUBDOMAIN"), "xa-books")
@@ -2889,59 +2972,51 @@ def test_the_tree_is_read_once_per_organisation_and_again_after_a_reset(
     )
     tasks.get_report_data("xa", 24, fiscal_period=FP2025)
     assert other.call_count == 1, "xa's own tree, which lists no element 24: upstream answers"
-    assert tree.call_count == 2, "demo's tree is not read for xa"
+    assert tree.call_count == 3, "demo's tree is not read for xa"
 
 
-def test_get_report_tree_keeps_the_types_it_returns(
+def test_a_report_read_after_get_report_tree_reads_the_tree_again(
     replay_fixture: Callable[[str, str], respx.Route],
 ) -> None:
-    """An agent reads the tree, then a report: no second tree read."""
+    """``get_report_tree`` keeps nothing: the report's own call reads the tree as it is now."""
     tree = replay_fixture("report_tree", "default")
     data = replay_fixture("report_element_data", "balance_fp2025")
     tasks.get_report_tree(DEMO)
     with pytest.raises(InvalidRequestError, match="is of type SETTLEMENT"):
         tasks.get_report_data(DEMO, 28, fiscal_period=FP2025)
-    assert (tree.call_count, data.call_count) == (1, 0)
+    assert (tree.call_count, data.call_count) == (2, 0)
 
 
-def test_an_element_the_kept_tree_lacks_reads_the_tree_once_more(
+def test_an_element_the_tree_lacks_is_asked_of_upstream(
     replay_fixture: Callable[[str, str], respx.Route],
     respx_mock: respx.MockRouter,
     fixtures_dir: Path,
 ) -> None:
-    """The miss path, on the recorded tree, then with an element 99 added in memory.
+    """Element 98 the recorded tree lacks is asked of upstream; 99, added since, is judged.
 
     The tree with element 99 is the recorded one changed so (conventions §10, kind 4).
+    An element the tree does not list is asked of upstream (fidelity, sdk-core ADR-0028,
+    decision 1), the identifier drop the guard; one the tree lists is judged by its type.
 
-    A cold read that lacks the element asks upstream (fidelity, sdk-core ADR-0028,
-    decision 1); a kept tree that lacks it is read once more, and the element found there
-    is judged by its type; one still missing is asked of upstream, the identifier drop the
-    guard.
-
-    The recorded balance sheet answers the requests for elements 98 and 97 within the one
-    operation, in a test that asserts only what was sent and the refusals (conventions §10, kind
-    3).
+    The recorded balance sheet answers the request for element 98 within the one
+    operation, in a test that asserts only what was sent and the refusal (conventions §10,
+    kind 3).
     """
     recorded_tree = recorded_body(fixtures_dir, "report_tree", "default")
     grown = json.loads(json.dumps(recorded_tree))
     payroll = grown["data"][5]["data"]
     payroll.append({**payroll[0], "id": "element-99", "elementId": 99, "type": "SALARY_LIST"})
-    answers = [recorded_tree, recorded_tree, grown]
+    answers = [recorded_tree, grown]
     tree = respx_mock.get(TREE_URL).mock(
         side_effect=lambda request: httpx.Response(200, json=answers.pop(0))
     )
     data = replay_fixture("report_element_data", "balance_fp2025")
 
     tasks.get_report_data(DEMO, 98, fiscal_period=FP2025)
-    assert (tree.call_count, data.call_count) == (1, 1), "a cold read lacks 98: upstream answers"
-    tasks.get_report_data(DEMO, 97, fiscal_period=FP2025)
-    assert (tree.call_count, data.call_count) == (2, 2), "read once more, still lacking 97"
+    assert (tree.call_count, data.call_count) == (1, 1), "the tree lacks 98: upstream answers"
     with pytest.raises(InvalidRequestError, match="report element 99 is of type SALARY_LIST"):
         tasks.get_report_data(DEMO, 99, fiscal_period=FP2025)
-    assert (tree.call_count, data.call_count) == (3, 2), "read once more, 99 found and refused"
-    with pytest.raises(InvalidRequestError, match="report element 99 is of type SALARY_LIST"):
-        tasks.get_report_data(DEMO, 99, fiscal_period=FP2025)
-    assert tree.call_count == 3, "kept now"
+    assert (tree.call_count, data.call_count) == (2, 1), "99 found in the tree and refused"
 
 
 @pytest.mark.anyio

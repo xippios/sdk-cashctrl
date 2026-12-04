@@ -108,8 +108,9 @@ Two servers serve the tools: `xippios-cashctrl-mcp-read` the read tools, and
 ```
 
 `--org acme` binds the server to one organisation: it stops at startup unless `acme` is
-declared with a well-formed subdomain, its instructions name the organisation, and every
-tool acts on `acme` and takes no `org`, so no call reaches another organisation;
+declared with a well-formed subdomain and its key is set, its instructions name the
+organisation, and every tool acts on `acme` and takes no `org`, so no call reaches another
+organisation;
 `cashctrl_list_organisations` then lists `acme` only. Without
 `--org`, a server serves every declared organisation and the agent picks one per call,
 after `cashctrl_list_organisations` has named them. Its tools are read-only and named
@@ -301,7 +302,8 @@ order or report id, which CashCtrl answers with HTTP 404.
 
 - **Cut at 100.** Upstream exports at most `limit` records, 100 when `limit` is left
   out (the account export, like its list, takes no `limit`): read the list task's
-  `meta.total` first and pass a `limit` of at least that.
+  `meta.total` first and pass a `limit` of at least that. A file without `limit` says so
+  in `meta.notes`.
 - **Personal identifiers.** Without `columns`, `download_persons` sends none, and the
   file holds upstream's default columns, ten labels such as `Name` and `E-Mail Work`,
   none of them `ssn` or an `iban` (`docs/upstream/OBSERVED.md`); `tasks.PERSON_COLUMNS`
@@ -315,7 +317,9 @@ order or report id, which CashCtrl answers with HTTP 404.
   shows right then, one request; a collection holding one is refused whole. Anything
   else in the file is upstream's rendering: no key is dropped from a file. The annual
   report is the PDF of the collection the tree marks `is_system` (`Jahresbericht`, the
-  balance sheet and the profit and loss by default), refused when none is marked.
+  balance sheet and the profit and loss by default), refused when none is marked. Its
+  `fiscal_period_id` is looked up in `list_fiscal_periods` first, one request, and an id
+  the list lacks is refused, since upstream answers it with the current period's report.
 
 ```python
 from pathlib import Path
@@ -345,9 +349,9 @@ tasks that take a `filter`, a list (`list_accounts`, `list_cost_centers`,
 `list_journal_entries`, `list_persons`, `list_orders`, `list_history`), are a `POST`
 with a JSON body
 keyed by parameter name.
-The MCP entry points quiet httpx's request log; the router does not, so a consumer that
-logs at INFO logs httpx's request lines, whose URLs carry the organisation's host (its
-subdomain): set the `httpx` logger to WARNING.
+The records of the `httpx` and `httpcore` loggers name `cashctrl.com` in place of an
+organisation's host, so a consumer that logs at INFO logs httpx's request lines without
+the organisation's subdomain.
 
 ## Scope
 
@@ -449,7 +453,8 @@ The journal and order lists answer for the API user's current fiscal period unle
 `fiscal_period_id` is given; that period is server-side state that
 `fiscalperiod/switch.json` changes, and `meta.request` does not show which period
 answered, so pass `fiscal_period_id` (an id from `list_fiscal_periods`) for a
-reproducible answer. `list_accounts` and `list_cost_centers` take `fiscal_period_id` for
+reproducible answer. Every task that takes `fiscal_period_id`, called without it, says
+so in `meta.notes`. `list_accounts` and `list_cost_centers` take `fiscal_period_id` for
 their balances likewise. `get_fiscal_period` without an `id` reads that current period, and
 its `id` names the period an answer without `fiscal_period_id` came from. The read itself
 sends `is_current` false, the current period's too;
@@ -475,8 +480,8 @@ reports, which carry personal data under undocumented names, are refused before 
 data is requested: every report whose type (as `get_report_tree` shows it) starts with
 `SALARY_` or contains `PERSON`, or is `SETTLEMENT`, `WITHHOLDING_TAX_SETTLEMENT`,
 `PEOPLE` or `ORG_CHART`; `WITHHOLDING_TAX_RATES`, rates without persons, is read. The
-type comes from the organisation's report tree, read once per
-organisation and process and kept; a report the tree does not list is asked of
+type comes from the organisation's report tree, read before each report, one request,
+since a report can be retyped; a report the tree does not list is asked of
 upstream. Every key named `ssn` or ending in `iban` (`qrIban`, `orgIban`) is dropped from
 what comes back, in any letter case and at any depth.
 `list_account_categories` is the flat `account/category/list.json`, each category with

@@ -456,6 +456,55 @@ def test_the_account_export_takes_no_limit_as_upstream_documents_none() -> None:
     assert {"start", "limit"}.isdisjoint(inspect.signature(tasks.download_accounts).parameters)
 
 
+NO_LIMIT = "No limit was sent, so upstream exported at most 100 records, its default."
+"""The note of a list file sent without ``limit``.
+
+https://github.com/xippios/sdk-cashctrl/issues/76
+"""
+NO_PERIOD = (
+    "No fiscal_period_id was sent, so upstream answered for the API user's current fiscal "
+    "period, which get_fiscal_period without an id names."
+)
+"""The note of a file sent without ``fiscal_period_id``.
+
+https://github.com/xippios/sdk-cashctrl/issues/82
+"""
+
+
+@pytest.mark.parametrize(("name", "case"), EXPORTS.items(), ids=EXPORTS.keys())
+def test_a_list_file_says_in_its_notes_what_it_sent_no_value_for(
+    respx_mock: respx.MockRouter,
+    tmp_path: Path,
+    name: str,
+    case: tuple[Callable[..., typing.Any], Callable[..., typing.Any], str],
+) -> None:
+    """Without ``fiscal_period_id`` and without ``limit`` each says so; with them, nothing.
+
+    The account file takes no ``limit``, since upstream documents none and exports every
+    account, and the person file no period; neither gets the note it cannot need.
+    """
+    export, _, module = case
+    route = mount(respx_mock, f"{module}/list.csv", *BODIES["csv"])
+    parameters = inspect.signature(export).parameters
+    period = {"fiscal_period_id": 2} if "fiscal_period_id" in parameters else {}
+    limit = {"limit": 1000} if "limit" in parameters else {}
+    bare = export(DEMO, "csv", dest=tmp_path / "bare.csv")
+    assert bare.meta.notes == [*([NO_PERIOD] if period else []), *([NO_LIMIT] if limit else [])]
+    given = export(DEMO, "csv", dest=tmp_path / "given.csv", **period, **limit)
+    assert given.meta.notes == []
+    assert route.call_count == 2, "the notes cost no request"
+    takes = {"period": bool(period), "limit": bool(limit)}
+    assert (
+        takes
+        == {
+            "download_journal_entries": {"period": True, "limit": True},
+            "download_accounts": {"period": True, "limit": False},
+            "download_persons": {"period": False, "limit": True},
+            "download_orders": {"period": True, "limit": True},
+        }[name]
+    )
+
+
 # THE ONE PLACE IN THE TESTS where the person file's default is decided
 # (https://github.com/xippios/sdk-cashctrl/issues/135, part 2). One request,
 # ``person/list.csv`` with ``limit=1`` and no ``columns``, read upstream's default header:
@@ -882,19 +931,52 @@ def test_download_report_collection_writes_the_file_where_the_caller_says(
 
 @pytest.mark.parametrize("fiscal_period_id", [FP2025, None])
 def test_download_annual_report_writes_the_pdf_where_the_caller_says(
-    respx_mock: respx.MockRouter, fixtures_dir: Path, tmp_path: Path, fiscal_period_id: int | None
+    respx_mock: respx.MockRouter,
+    fixtures_dir: Path,
+    replay_fixture: ReplayFixture,
+    tmp_path: Path,
+    fiscal_period_id: int | None,
 ) -> None:
+    """A period given is looked up in the recorded list first; none given is said in a note."""
     tree = mount_tree(respx_mock, fixtures_dir)
+    periods = replay_fixture("fiscalperiod_list", "default")
     endpoint = "report/collection/download_annualreport.pdf"
     route = mount_report(respx_mock, endpoint, "pdf", "Annual report 2025.pdf")
     dest = tmp_path / "annual.pdf"
     result = tasks.download_annual_report(DEMO, dest=dest, fiscal_period_id=fiscal_period_id)
-    assert (tree.call_count, route.call_count) == (1, 1)
+    looked_up = 0 if fiscal_period_id is None else 1
+    assert (tree.call_count, periods.call_count, route.call_count) == (1, looked_up, 1)
     sent = {} if fiscal_period_id is None else {"fiscalPeriodId": fiscal_period_id}
     assert sent_query(route) == {name: str(value) for name, value in sent.items()}
     assert dest.read_bytes() == BODIES["pdf"][0]
     assert result.meta.endpoint == endpoint
     assert result.meta.request == {"org": DEMO, **sent}
+    assert result.meta.notes == ([NO_PERIOD] if fiscal_period_id is None else [])
+    assert files(tmp_path) == [dest.name]
+
+
+def test_the_annual_report_refuses_a_period_that_list_fiscal_periods_lacks(
+    respx_mock: respx.MockRouter, fixtures_dir: Path, replay_fixture: ReplayFixture, tmp_path: Path
+) -> None:
+    """Upstream answers an unknown id with the current period's report under HTTP 200.
+
+    So the id is looked up in ``fiscalperiod/list.json`` first, the recorded list of 2026
+    and 2025, after the tree, and an id it lacks is refused before the download
+    (https://github.com/xippios/sdk-cashctrl/issues/82). A file already at ``dest`` stays.
+    """
+    tree = mount_tree(respx_mock, fixtures_dir)
+    periods = replay_fixture("fiscalperiod_list", "default")
+    route = mount_report(respx_mock, "report/collection/download_annualreport.pdf", "pdf")
+    dest = tmp_path / "annual.pdf"
+    dest.write_bytes(b"earlier")
+    with pytest.raises(InvalidRequestError) as refused:
+        tasks.download_annual_report(DEMO, dest=dest, fiscal_period_id=999999)
+    assert refused.value.message == (
+        "fiscal_period_id 999999 names no fiscal period: list_fiscal_periods lists 1, 2. "
+        "Only the report tree and the fiscal periods were read."
+    )
+    assert (tree.call_count, periods.call_count, route.call_count) == (1, 1, 0)
+    assert dest.read_bytes() == b"earlier"
     assert files(tmp_path) == [dest.name]
 
 
@@ -978,16 +1060,16 @@ def test_every_download_reads_the_tree_as_upstream_lists_it_then(
 ) -> None:
     """A collection gains a payroll report between two downloads: the second is refused.
 
-    The tree each download reads is the one ``get_report_data`` keeps, so its refusal of
-    the changed element needs no request of its own. The first tree is the recorded one,
-    the second the recorded one changed in memory (conventions §10, kind 4).
+    ``get_report_data`` reads the tree as the downloads do, before its report, and refuses
+    the changed element after that read. The first tree is the recorded one, the second and
+    the third the recorded one changed in memory (conventions §10, kind 4).
     """
+    retyped = tree_body(fixtures_dir, {"element-2": {"type": "SALARY_LIST"}})
     tree = respx_mock.get(TREE).mock(
         side_effect=[
             httpx.Response(200, json=tree_body(fixtures_dir)),
-            httpx.Response(
-                200, json=tree_body(fixtures_dir, {"element-2": {"type": "SALARY_LIST"}})
-            ),
+            httpx.Response(200, json=retyped),
+            httpx.Response(200, json=retyped),
         ]
     )
     route = mount_report(respx_mock, "report/collection/download.pdf", "pdf")
@@ -1005,7 +1087,7 @@ def test_every_download_reads_the_tree_as_upstream_lists_it_then(
         InvalidRequestError, match="report element 2 is of type SALARY_LIST: get_report_data"
     ):
         tasks.get_report_data(DEMO, 2, fiscal_period=FP2025)
-    assert tree.call_count == 2
+    assert tree.call_count == 3
     assert files(tmp_path) == ["first.pdf"]
 
 
@@ -1179,9 +1261,10 @@ def test_a_report_files_docstring_states_the_refusal_and_what_the_file_holds(tas
 
 @pytest.mark.anyio
 async def test_the_report_files_async_twins_are_the_tasks(
-    respx_mock: respx.MockRouter, fixtures_dir: Path, tmp_path: Path
+    respx_mock: respx.MockRouter, fixtures_dir: Path, replay_fixture: ReplayFixture, tmp_path: Path
 ) -> None:
     mount_tree(respx_mock, fixtures_dir)
+    replay_fixture("fiscalperiod_list", "default")
     element = mount_report(respx_mock, "report/element/download.pdf", "pdf")
     collection = mount_report(respx_mock, "report/collection/download.xlsx", "xlsx")
     annual = mount_report(respx_mock, "report/collection/download_annualreport.pdf", "pdf")

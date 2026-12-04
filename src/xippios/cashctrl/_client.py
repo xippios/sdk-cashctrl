@@ -26,6 +26,7 @@ has no ``demo``. Nothing here spans organisations: ``TENANTS.names()`` returns n
 only, never values.
 """
 
+import logging
 import re
 from typing import Any
 
@@ -109,8 +110,9 @@ def refused(problem: str, *, sent: str = NOTHING_SENT) -> InvalidRequestError:
     A refusal names the first problem it finds and stops, and says what was sent
     (conventions §5; sdk-core ADR-0061, decision 7): ``Nothing was sent.`` before any
     request; once a write has read the record it would change, ``nothing_written``; once
-    a report's task has read the report tree, that only the tree was read. Every refusal
-    the package makes itself is built here.
+    a report's task has read the report tree, that only the tree was read, and once
+    ``download_annual_report`` has read the fiscal periods too, that only the tree and the
+    fiscal periods were read. Every refusal the package makes itself is built here.
 
     Args:
         problem: The first problem, naming the argument or the record, without a final
@@ -183,25 +185,95 @@ def _subdomain(org: str) -> str:
 
 
 def check_org(org: str) -> None:
-    """Check a declared organisation's subdomain at a bound server's startup.
+    """Check a declared organisation's subdomain and key at a bound server's startup.
 
     Core's ``main`` calls it after ``TENANTS.require(org)``, before the server bound to
-    ``org`` is built, so a missing or malformed subdomain stops the server at startup, exit
-    status 2, rather than on its first call. It reads the subdomain as ``client_for(org)``
-    would.
+    ``org`` is built, so a missing or malformed subdomain, or a key that is not set, stops
+    the server at startup, exit status 2, rather than refusing each call with the same
+    ``ConfigError`` (https://github.com/xippios/sdk-cashctrl/issues/114). It reads the
+    subdomain as ``client_for(org)`` would, and of the key only whether it is set, as the
+    template's ``check_org`` does: the client reads the key itself on its first request.
 
     Raises:
-        ConfigError: ``CASHCTRL_<NAME>_SUBDOMAIN`` is not set or holds no valid subdomain;
-            the message names the variable, never its value.
+        ConfigError: ``CASHCTRL_<NAME>_SUBDOMAIN`` is not set or holds no valid subdomain,
+            or ``CASHCTRL_<NAME>_API_KEY`` is not set; the message names the variable,
+            never its value.
     """
     _subdomain(org)
+    TENANTS.field(org, "API_KEY")
 
 
 NEUTRAL_HOST = "cashctrl.com"
-"""The host a quoted error body names instead of an organisation's own.
+"""The host a quoted error body and a log record name instead of an organisation's own.
 
-See ``_without_tenant_host``.
+See ``_without_tenant_host`` and ``_NeutralHost``.
 """
+
+_LABEL = r"[^\W_](?:(?:[^\W_]|-)*[^\W_])?"
+_HOST_UNDER_CASHCTRL = re.compile(
+    rf"(?<![^\W_])(?:{_LABEL}\.)+cashctrl\.com(?![^\W_])", re.IGNORECASE
+)
+"""Any host under ``cashctrl.com``, in any letter case: an organisation's, by pattern.
+
+A host of one label or more, never inside a longer label: it may follow a dot or a hyphen,
+as in a cookie's ``Domain=.<host>`` or a certificate's ``*.<host>``, and precede a hyphen.
+``tests/test_hosts.py`` finds a host in a tracked file by the same pattern.
+"""
+_LOGGERS = (
+    "httpx",
+    "httpcore.connection",
+    "httpcore.http11",
+    "httpcore.http2",
+    "httpcore.proxy",
+    "httpcore.socks",
+)
+"""The loggers whose records name a request's host: httpx's request line, httpcore's trace.
+
+Every name that httpx's and httpcore's modules pass to ``logging.getLogger``, which
+``tests/test_errors.py`` reads from their files.
+"""
+
+
+class _NeutralHost(logging.Filter):
+    """Rewrite every host under ``cashctrl.com`` to ``cashctrl.com`` in a log record.
+
+    httpx logs each request at INFO with its URL, and httpcore its connections at DEBUG
+    with the host, so an application that logs at those levels, such as one that mounts
+    the router, would log an organisation's subdomain, which the package keeps like a key
+    (https://github.com/xippios/sdk-cashctrl/issues/86). The filter matches the pattern
+    and compares against no organisation's value (conventions §7), and keeps every record:
+    where the message names such a host, the record carries the rewritten message and no
+    arguments, the rest stays as logged.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        """Keep ``record``, its message rewritten where it names a host under cashctrl.com."""
+        try:
+            message = record.getMessage()
+        except Exception:  # a record that cannot be formatted is left to its handler
+            return True
+        neutral = _HOST_UNDER_CASHCTRL.sub(NEUTRAL_HOST, message)
+        if neutral != message:
+            record.msg, record.args = neutral, None
+        return True
+
+
+_NEUTRAL_HOST_FILTER = _NeutralHost()
+
+
+def _neutral_host_logs() -> None:
+    """Install ``_NeutralHost`` on each logger of ``_LOGGERS``, once each.
+
+    A logger's filter sees the records logged to it, not those of its children, so each
+    module's logger is given the filter by name. httpx imports httpcore only when it makes a
+    transport, after the first client is built, and httpcore's ``http2`` and ``socks``
+    modules import only with ``h2`` and ``socksio``; ``logging.getLogger`` creates a logger
+    that does not exist yet, and the module that asks for it later gets that logger, filter
+    and all. ``addFilter`` adds the filter once.
+    """
+    for name in _LOGGERS:
+        logging.getLogger(name).addFilter(_NEUTRAL_HOST_FILTER)
+
 
 _REJECTED = re.compile(rb'"success"\s*:\s*false')
 _BODY_HEADERS = frozenset(
@@ -437,8 +509,11 @@ def _build(org: str) -> AsyncClient:
     The subdomain is read and checked here (``ConfigError`` when it is missing or
     malformed); the key is read on the first request. It takes no response
     cache (``cache=None``), since every answer is one organisation's private books, which
-    no answer kept for a later call should hold.
+    no answer kept for a later call should hold. Before the first client sends anything,
+    the records of the httpx and httpcore loggers name ``cashctrl.com`` in place of an
+    organisation's host (``_neutral_host_logs``).
     """
+    _neutral_host_logs()
     subdomain = _subdomain(org)
     config = ClientConfig(
         source=SOURCE,

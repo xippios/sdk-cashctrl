@@ -165,7 +165,6 @@ Before committing, check again from the repository root, never echoing a value::
     grep -rhoE '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[a-z]{2,}' tests/fixtures | sort -u
     grep -rhoiE 'API:[A-Za-z0-9]+' tests/fixtures | sort -u
     grep -rhoiE '[a-z0-9.-]+\.cashctrl\.com' tests/fixtures | sort -u
-    git diff --cached -U0 | grep -E '^\+' | grep -ohiE '[a-z0-9.-]+\.cashctrl\.com' | sort -u
     grep -rhoiE '(hash|token|secret|api[_-]?key)\\?": *\\?"[^"\\]*' tests/fixtures | sort -u
     grep -rhoiE --include='*.json' '\\?"(ssn|[a-z0-9_-]*iban)\\?" *: *[^,}]*' tests/fixtures \
         | grep -cvE ': *(null|\\?"REDACTED\\?")$'
@@ -175,12 +174,12 @@ Before committing, check again from the repository root, never echoing a value::
 The first prints nothing but ``REDACTED`` values; a match in upstream's own text (a word
 such as ``SECRETARY`` in a name or a description) is no credential: read every match by
 eye. The second prints ``user@example.com`` and nothing else, the third ``API:REDACTED``
-at most, and the fourth the placeholder's host, ``demo.cashctrl.com``, alone. The fifth
-lists the hosts that the staged change adds: the placeholder's, the documentation's
-``app.cashctrl.com`` and the invented hosts of the tests pass, and one that names a real
-organisation goes from the change. Neither reads a variable of an organisation or
+at most, and the fourth the placeholder's host, ``demo.cashctrl.com``, alone. Every tracked
+file is held as well by ``tests/test_hosts.py``, which fails on a host under
+``cashctrl.com`` outside its allowed set, plainly written, JSON-escaped, percent-encoded or
+in any letter case, with its file and line. Neither reads a variable of an organisation or
 compares against its value: the recorder's own check refuses a fixture that holds the
-subdomain before it writes one. The sixth prints ``REDACTED`` values only. The last two
+subdomain before it writes one. The fifth prints ``REDACTED`` values only. The last two
 count, without printing them, the values of ``ssn`` and of every field whose name ends
 in ``iban`` that are neither ``null`` nor ``REDACTED``, in the JSON bodies and in a
 write's form body (``ssn=``, a field ending in ``iban=``, and ``iban`` inside the
