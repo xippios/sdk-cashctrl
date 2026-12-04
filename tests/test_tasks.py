@@ -1324,11 +1324,17 @@ def test_the_projections_leave_out_ssn_and_iban_and_nothing_else() -> None:
     """sdk-core ADR-0017: the read models stay faithful; the projections differ by exactly these."""
     assert set(Person.model_fields) - set(PersonProjection.model_fields) == {"ssn", "iban"}
     assert set(PersonProjection.model_fields) <= set(Person.model_fields)
-    assert set(PersonDetail.model_fields) - set(PersonDetailProjection.model_fields) == {"ssn"}
-    assert set(PersonDetailProjection.model_fields) == set(PersonDetail.model_fields) - {"ssn"}
+    assert set(PersonDetail.model_fields) - set(PersonDetailProjection.model_fields) == {
+        "ssn",
+        "iban",
+    }
+    assert set(PersonDetailProjection.model_fields) == set(PersonDetail.model_fields) - {
+        "ssn",
+        "iban",
+    }
     assert set(JournalEntryDetailProjection.model_fields) == set(JournalEntryDetail.model_fields)
     for model in (Person, PersonDetail):
-        assert {"ssn"} <= set(model.model_fields), model.__name__
+        assert {"ssn", "iban"} <= set(model.model_fields), model.__name__
 
 
 @pytest.mark.anyio
@@ -1404,9 +1410,12 @@ def test_the_recorded_reads_type_their_bank_accounts_and_allocations(fixtures_di
         "REDACTED",
     )
     assert (account.currency_id, account.bic, account.notes, account.pos) == (None, None, None, 0)
-    assert as_shown(PersonDetailProjection.project(read).bank_accounts) == [
+    assert read.iban == "REDACTED", "the person's own iban, sent beside its bank accounts"
+    shown = PersonDetailProjection.project(read)
+    assert as_shown(shown.bank_accounts) == [
         {"id": 1, "person_id": 80, "type": "DEFAULT", "pos": 0}
     ]
+    assert "iban" not in shown.model_dump()
     entry = JournalEntryDetail.model_validate(
         recorded_body(fixtures_dir, "journal_read", "allocations")["data"]
     )

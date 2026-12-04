@@ -509,29 +509,26 @@ def test_an_allocation_the_read_model_refuses_writes_nothing(
     assert not write.called
 
 
-def test_update_journal_entry_sends_a_collective_entrys_allocations_with_their_lines(
+def test_update_journal_entry_sends_a_collective_entrys_allocations_as_recorded(
     replay_fixture: ReplayFixture, fixtures_dir: Path
 ) -> None:
     """The recorded collective entry lists its line's allocation under the entry as well.
 
     That copy names its line (``fromJournalItemId``) and the allocation's id, which the line
-    lists too. The update sends the allocation with its line alone, as the create did, never
-    as an allocation of the whole entry. The recorded update sent it at both levels and was
-    answered; its answer serves the confirmed call here, for a form without the entry's
-    ``allocations`` (conventions §10, kind 3).
+    lists too. The update sends the allocation at both levels, with its line and under the
+    entry, which is the form the recorded update sent and CashCtrl answered.
     """
     replay_fixture("journal_read", "line_allocations")
     recorded = recorded_body(fixtures_dir, "journal_update", "line_allocations")
     title = "xippios-live fixture line allocations updated"
     preview = preview_of(tasks_write.update_journal_entry(DEMO, LINE_ENTRY, title=title))
-    assert list(preview.payload.items()) == [
-        (name, value) for name, value in recorded if name != "allocations"
-    ]
+    assert list(preview.payload.items()) == recorded
+    assert json.loads(preview.payload["allocations"]) == ALLOCATED
     lines = json.loads(preview.payload["items"])
     assert [line.get("allocations") for line in lines] == [None, ALLOCATED]
     update = replay_fixture("journal_update", "line_allocations")
     result = tasks_write.update_journal_entry(DEMO, LINE_ENTRY, title=title, confirm=True)
-    assert sent_bodies(update)[-1] == dict(preview.payload)
+    assert sent_bodies(update)[-1] == dict(recorded)
     assert isinstance(result.data, WriteResult)
     assert (result.data.insert_id, result.data.message) == (LINE_ENTRY, "Book entry saved")
 
@@ -1913,6 +1910,12 @@ RECORDED_UPDATES: dict[str, tuple[str, Callable[[bool], Any]]] = {
             DEMO, ENTRY, title="xippios-live fixture allocations updated", confirm=confirm
         ),
     ),
+    "line_allocations": (
+        "journal",
+        lambda confirm: tasks_write.update_journal_entry(
+            DEMO, LINE_ENTRY, title="xippios-live fixture line allocations updated", confirm=confirm
+        ),
+    ),
     "item_allocations": (
         "order",
         lambda confirm: tasks_write.update_order(
@@ -1923,10 +1926,7 @@ RECORDED_UPDATES: dict[str, tuple[str, Callable[[bool], Any]]] = {
         ),
     ),
 }
-"""The updates of 2026-12-04 by case: each read the recorded read and sent the recorded form.
-
-The collective entry's has a test of its own, since the update no longer sends the entry's
-copy of its line's allocation."""
+"""The updates of 2026-12-04 by case: each read the recorded read and sent the recorded form."""
 
 
 @pytest.mark.parametrize("case", RECORDED_UPDATES, ids=RECORDED_UPDATES)
