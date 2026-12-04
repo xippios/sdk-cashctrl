@@ -59,9 +59,9 @@ the person file holds the columns its caller names, ``ssn`` or ``iban`` among th
 deliberately, or else upstream's default columns, which name neither, and an invoice's
 QR-bill may carry the organisation's IBAN or QR-IBAN (sdk-core ADR-0017). A report file is
 refused by ``get_report_data``'s type rule on the tree read right before its download
-(``_tree_now``), but no key is dropped from a file. A list file without ``limit`` and a task
-without ``fiscal_period_id`` say so in ``meta.notes`` (``NO_LIMIT_NOTE``, ``NO_PERIOD_NOTE``,
-``NO_PERIOD_ASSUMED_NOTE``).
+(``_tree_now``), but no key is dropped from a file. The person and the order file without
+``limit``, and a task without ``fiscal_period_id``, say so in ``meta.notes``
+(``NO_LIMIT_NOTE``, ``NO_PERIOD_NOTE``, ``NO_PERIOD_ASSUMED_NOTE``).
 """
 
 import os
@@ -300,10 +300,13 @@ NO_PERIOD_ASSUMED_NOTE = (
 lists, and ``docs/upstream/order.md`` for the order categories.
 """
 NO_LIMIT_NOTE = "No limit was sent, so upstream exported at most 100 records, its default."
-"""The note of a list file called without ``limit``: a longer list is cut at 100.
+"""The note of the person and the order file called without ``limit``: a longer list is cut
+at 100.
 
 The account file takes no ``limit``, since its list documents none and the file holds every
-account (https://github.com/xippios/sdk-cashctrl/issues/76).
+account (https://github.com/xippios/sdk-cashctrl/issues/76). The journal's file gets no note:
+upstream's CSV held more entries than the ``limit`` sent (``docs/upstream/OBSERVED.md``,
+https://github.com/xippios/sdk-cashctrl/issues/183).
 """
 
 
@@ -313,7 +316,7 @@ def _period_notes(fiscal_period_id: int | None, note: str = NO_PERIOD_NOTE) -> l
 
 
 def _limit_notes(limit: int | None) -> list[str]:
-    """``NO_LIMIT_NOTE`` when a list file was given no ``limit``, else no note."""
+    """``NO_LIMIT_NOTE`` when the person or the order file was given no ``limit``, else none."""
     return [NO_LIMIT_NOTE] if limit is None else []
 
 
@@ -1866,11 +1869,12 @@ async def download_journal_entries_async(
     no MCP tool or HTTP route serves it (``BULK_TASKS``). ``data`` describes the file:
     ``path``, ``bytes``, ``content_type``, ``filename`` and ``retrieved_at``.
 
-    Upstream exports at most ``limit`` entries, 100 when ``limit`` is left out: read
-    ``meta.total`` of ``list_journal_entries`` with the same filters first (``limit=1``
-    is one request) and pass a ``limit`` of at least that, or a longer journal is cut
-    at 100, as ``meta.notes`` then says. Pass ``fiscal_period_id`` for a reproducible
-    file; without it upstream uses the API user's current period, as ``meta.notes`` says.
+    ``limit`` is sent as given, but upstream's CSV file held every entry of 2025 with
+    ``limit`` 5 sent (``docs/upstream/OBSERVED.md``), so neither ``limit`` nor its absence
+    is known to bound the file, and ``meta.notes`` says nothing of it
+    (https://github.com/xippios/sdk-cashctrl/issues/183). Pass ``fiscal_period_id`` for a
+    reproducible file; without it upstream uses the API user's current period, as
+    ``meta.notes`` says.
     A refusal (HTTP 200 with
     ``success: false``) raises ``RequestRejected`` and writes nothing, and a file
     already at ``dest`` stays as it was. Arguments upstream would ignore are refused
@@ -1906,7 +1910,8 @@ async def download_journal_entries_async(
             ``dateAdded`` (upstream's default); upstream ignores one it does not know.
         dir: ``DESC`` (upstream's default) or ``ASC``.
         start: The offset of the first entry, e.g. ``100``; upstream's default is 0.
-        limit: The most entries the file holds, e.g. ``500``; upstream's default is 100.
+        limit: Sent as ``limit``, e.g. ``500``, "the number of entries to retrieve" by
+            upstream's documentation, default 100, which the CSV file did not keep to.
     """
     filters = _check_list_arguments(
         dir=dir,
@@ -1945,7 +1950,7 @@ async def download_journal_entries_async(
         query_sent,
         path="journal/list",
         wrappers=_JOURNAL_EXPORTS,
-        notes=[*_period_notes(fiscal_period_id), *_limit_notes(limit)],
+        notes=_period_notes(fiscal_period_id),
     )
 
 

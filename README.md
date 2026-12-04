@@ -300,10 +300,12 @@ raises and writes nothing, and a file already at `dest` stays as it was:
 `RequestRejected` for one CashCtrl sends as HTTP 200, `NotFoundError` for an unknown
 order or report id, which CashCtrl answers with HTTP 404.
 
-- **Cut at 100.** Upstream exports at most `limit` records, 100 when `limit` is left
-  out (the account export, like its list, takes no `limit`): read the list task's
-  `meta.total` first and pass a `limit` of at least that. A file without `limit` says so
-  in `meta.notes`.
+- **Cut at 100.** Upstream documents `limit` as the records a file holds, 100 when it is
+  left out (the account export, like its list, takes no `limit`): read the list task's
+  `meta.total` first and pass a `limit` of at least that. The person and the order file
+  without `limit` say so in `meta.notes`; the journal's CSV file held every entry of 2025
+  with `limit` 5 sent, so `download_journal_entries` states no bound
+  (`docs/upstream/OBSERVED.md`, https://github.com/xippios/sdk-cashctrl/issues/183).
 - **Personal identifiers.** Without `columns`, `download_persons` sends none, and the
   file holds upstream's default columns, ten labels such as `Name` and `E-Mail Work`,
   none of them `ssn` or an `iban` (`docs/upstream/OBSERVED.md`); `tasks.PERSON_COLUMNS`
@@ -415,7 +417,7 @@ files, is not exposed yet: no task takes it
 | `GET report/element/data.json` (Read JSON data) | `get_report_data` | `cashctrl_get_report_data` | available; rows as upstream sends them; payroll and people reports refused |
 | `GET history/list.json` (List history) | `list_history` | `cashctrl_list_history` | available; paged; HTTP route is `POST` |
 | `GET order/document/read.pdf` (Download PDF) | `download_order_document` | none, Python only | available; one PDF to `dest`; an invoice's QR-bill may carry the organisation's IBAN or QR-IBAN and the recipient's address |
-| `GET journal/list.csv`, `list.xlsx`, `list.pdf` (Export to CSV, Excel, PDF) | `download_journal_entries` | none, Python only | available; a file to `dest`; at most `limit`, upstream's default 100 |
+| `GET journal/list.csv`, `list.xlsx`, `list.pdf` (Export to CSV, Excel, PDF) | `download_journal_entries` | none, Python only | available; a file to `dest`; `limit` sent as given, which the CSV file did not keep to |
 | `GET account/list.csv`, `list.xlsx`, `list.pdf` (Export to CSV, Excel, PDF) | `download_accounts` | none, Python only | available; a file to `dest`; every matching account |
 | `GET person/list.csv`, `list.xlsx`, `list.pdf` (Export to CSV, Excel, PDF) | `download_persons` | none, Python only | available; a file to `dest`; at most `limit`, upstream's default 100; upstream's default columns, without `ssn` and `iban`, unless `columns` names them |
 | `GET order/list.csv`, `list.xlsx`, `list.pdf` (Export to CSV, Excel, PDF) | `download_orders` | none, Python only | available; a file to `dest`; at most `limit`, upstream's default 100 |
