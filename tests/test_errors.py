@@ -256,13 +256,15 @@ def test_a_top_level_message_is_read_when_error_message_is_absent(
         "/fiscalperiod/read.json?id=3",
         "/order/document/read.pdf?ids=3",
         "/order/document/read.pdf?ids=3%2C5&lang=de",
+        "/order/document/read.zip?ids=3",
+        "/order/document/read.zip?ids=3%2C5&lang=fr",
         "/order/bookentry/list.json?id=5",
         "/order/bookentry/list.json?id=5&lang=de",
     ],
 )
 def test_reading_one_record_by_id_is_not_found(path: str) -> None:
     """A ``read.json`` by ``id``, ``order/bookentry/list.json`` by the order's ``id``, and a
-    ``read.pdf`` by ``ids``, whose unknown id was recorded as a 404
+    ``read.pdf`` or ``read.zip`` by ``ids``, whose unknown id was recorded as a 404
     (``order_document_read_pdf/unknown_id``): a refusal at HTTP 200 there as well.
 
     NOT RECORDED: the refusal is composed in the shape ``account_read/unknown_id`` recorded,
@@ -285,7 +287,7 @@ def test_reading_one_record_by_id_is_not_found(path: str) -> None:
         "/account/balance?id=7",
         "/order/document/read.pdf?ids=",
         "/order/document/read.pdf?id=3",
-        "/order/document/read.zip?ids=3",
+        "/order/document/read.zip?id=3",
         "/order/bookentry/list.json",
         "/order/list.json?id=5",
         "/journal/list.csv?limit=5",
@@ -409,13 +411,15 @@ def test_a_404_by_the_id_with_other_parameters_is_not_found(fixtures_dir: Path, 
         "/order/document/read.pdf",
         "/order/document/read.pdf?ids=",
         "/order/document/read.pdf?id=3",
-        "/order/document/read.zip?ids=3",
+        "/order/document/read.zip?ids=",
         "/order/read.json?id=3",
         "/journal/list.pdf?limit=5",
         "/report/element/download.pdf?fiscalPeriod=2",
         "/report/element/download.pdf?elementId=",
         "/report/element/download.pdf?collectionId=1",
-        "/report/element/download.xml?elementId=1",
+        "/report/element/download.xml?fiscalPeriod=2",
+        "/report/collection/download.csv?elementId=1",
+        "/report/collection/download.xml?collectionId=1",
         "/report/collection/download.pdf?elementId=1",
         "/report/collection/download_annualreport.pdf?fiscalPeriodId=2",
     ],
@@ -802,3 +806,29 @@ async def test_missing_id_replays_as_request_rejected(
         await client_for(DEMO).get_answer("/account/read.json")
     assert info.value.upstream_message == "ID missing."
     assert info.value.errors == []
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/order/document/read.zip?ids=999999999",
+        "/order/document/read.zip?ids=3%2C5&lang=de",
+        "/report/element/download.csv?elementId=999999999",
+        "/report/element/download.xml?elementId=999999999&fiscalPeriod=2",
+        "/report/collection/download.csv?collectionId=999999999",
+    ],
+)
+def test_a_404_by_the_id_on_a_new_file_path_is_not_found(path: str) -> None:
+    """``read.zip`` by ``ids``, an element's CSV and XML and a collection's CSV by their id.
+
+    NOT RECORDED: the 404 that ``error-handling.md`` documents, composed in the shape
+    ``report_element_download_pdf/unknown_id`` was recorded answering, plain text
+    (conventions §10, kind 2), at paths whose own 404 is not yet recorded.
+    """
+    error = classify(
+        response(path, 404, b"CashCtrl - 404 Not Found", {"content-type": "text/plain"})
+    )
+    assert isinstance(error, NotFoundError)
+    assert str(error) == (
+        f"CashCtrl: no record has an id asked, HTTP 404 (GET /api/v1{path.split('?', 1)[0]})"
+    )
