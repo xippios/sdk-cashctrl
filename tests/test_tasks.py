@@ -3885,9 +3885,10 @@ PERIOD_CHECKED = {"list_journal_entries", "download_annual_report"}
 
 
 def test_a_task_that_sends_a_period_unchecked_says_so() -> None:
-    """https://github.com/xippios/sdk-cashctrl/issues/148: an unknown id's answer was observed
-    for the journal's list alone, so every other task that takes ``fiscal_period_id`` and
-    does not refuse an unknown one says that it is sent unchecked."""
+    """https://github.com/xippios/sdk-cashctrl/issues/148: an unknown period's answer was
+    observed for the journal's list and the annual report's download alone, whose tasks refuse
+    one, so every task that takes ``fiscal_period_id`` and refuses no unknown one says that it
+    is sent unchecked."""
     takers = {
         name
         for name in tasks.__all__
