@@ -80,6 +80,7 @@ from xippios.cashctrl.http import router
 from xippios.cashctrl.mcp import server as read_server
 from xippios.cashctrl.mcp_write import server as write_server
 from xippios.cashctrl.models import (
+    AllocationInput,
     BankAccountInput,
     JournalEntryDetail,
     JournalEntryDetailProjection,
@@ -1809,6 +1810,174 @@ def test_delete_order_previews_the_order_then_deletes(
     assert sent_bodies(route)[-1] == dict(recorded_body(fixtures_dir, "order_delete", "ok"))
     assert isinstance(result.data, WriteResult)
     assert result.data.message == "1 document deleted"
+
+
+# Stored lists, recorded --------------------------------------------------------------
+
+EXAMPLE_IBAN = "CH9300762011623852957"
+"""The IBAN the person 80 was created with: the example for Switzerland that SWIFT's IBAN
+Registry publishes, no account's, and an input of the test, not an answer from CashCtrl. Its
+fixtures hold ``REDACTED``."""
+TO_CENTER_1 = [AllocationInput(share=Decimal(1), to_cost_center_id=1)]
+
+RECORDED_CREATES: dict[str, Callable[[bool], Any]] = {
+    "person_create/bank_account": lambda confirm: tasks_write.create_person(
+        DEMO,
+        company="xippios-live Bank Fixture GmbH",
+        is_customer=True,
+        language="DE",
+        nr="xippios-live",
+        bank_accounts=[BankAccountInput(iban=EXAMPLE_IBAN, type="DEFAULT")],
+        confirm=confirm,
+    ),
+    "journal_create/allocations": lambda confirm: tasks_write.create_journal_entry(
+        DEMO,
+        date_added=DAY,
+        amount=Decimal("100.00"),
+        debit_id=3,
+        credit_id=42,
+        tax_id=9,
+        title="xippios-live fixture allocations",
+        allocations=TO_CENTER_1,
+        confirm=confirm,
+    ),
+    "journal_create/line_allocations": lambda confirm: tasks_write.create_journal_entry(
+        DEMO,
+        date_added=DAY,
+        title="xippios-live fixture line allocations",
+        items=[
+            JournalItemInput(account_id=3, debit=Decimal(100)),
+            JournalItemInput(account_id=42, credit=Decimal(100), allocations=TO_CENTER_1),
+        ],
+        confirm=confirm,
+    ),
+    "order_create/item_allocations": lambda confirm: tasks_write.create_order(
+        DEMO,
+        associate_id=7,
+        category_id=4,
+        date=DAY,
+        nr="xippios-live",
+        description="xippios-live fixture item allocations",
+        language="DE",
+        items=[
+            OrderItemInput(
+                account_id=42,
+                name="xippios-live item",
+                unit_price=Decimal(100),
+                quantity=Decimal(1),
+                tax_id=9,
+                allocations=TO_CENTER_1,
+            )
+        ],
+        confirm=confirm,
+    ),
+}
+"""The creates of 2026-12-04 by fixture, called as the turn that recorded them called them."""
+
+
+@pytest.mark.parametrize("fixture", RECORDED_CREATES, ids=RECORDED_CREATES)
+def test_a_create_with_a_stored_list_previews_and_replays_its_recording(
+    respx_mock: respx.MockRouter,
+    replay_fixture: ReplayFixture,
+    fixtures_dir: Path,
+    fixture: str,
+) -> None:
+    """The preview is the recorded form, the IBAN ``REDACTED`` in both; the write replays it."""
+    endpoint, case = fixture.split("/")
+    preview = preview_of(RECORDED_CREATES[fixture](False))
+    assert not respx_mock.calls, "a create's preview sends nothing"
+    recorded = recorded_body(fixtures_dir, endpoint, case)
+    assert list(preview.payload.items()) == recorded
+    route = replay_fixture(endpoint, case)
+    result = RECORDED_CREATES[fixture](True)
+    sent = sent_bodies(route)[-1]
+    assert tasks_write._shown(sent) == dict(recorded)
+    if "bankAccounts" in sent:
+        assert json.loads(sent["bankAccounts"]) == [{"iban": EXAMPLE_IBAN, "type": "DEFAULT"}]
+    answer = json.loads(load_fixture(fixtures_dir / endpoint / f"{case}.json").response.body)
+    assert isinstance(result.data, WriteResult)
+    assert result.data.insert_id == answer["insertId"]
+    assert EXAMPLE_IBAN not in result.model_dump_json() + preview.model_dump_json()
+
+
+RECORDED_UPDATES: dict[str, tuple[str, Callable[[bool], Any]]] = {
+    "bank_account": (
+        "person",
+        lambda confirm: tasks_write.update_person(
+            DEMO, BANK_PERSON, company="xippios-live Bank Fixture AG", confirm=confirm
+        ),
+    ),
+    "allocations": (
+        "journal",
+        lambda confirm: tasks_write.update_journal_entry(
+            DEMO, ENTRY, title="xippios-live fixture allocations updated", confirm=confirm
+        ),
+    ),
+    "item_allocations": (
+        "order",
+        lambda confirm: tasks_write.update_order(
+            DEMO,
+            ALLOCATED_ORDER,
+            description="xippios-live fixture item allocations updated",
+            confirm=confirm,
+        ),
+    ),
+}
+"""The updates of 2026-12-04 by case: each read the recorded read and sent the recorded form.
+
+The collective entry's has a test of its own, since the update no longer sends the entry's
+copy of its line's allocation."""
+
+
+@pytest.mark.parametrize("case", RECORDED_UPDATES, ids=RECORDED_UPDATES)
+def test_an_update_sends_its_stored_list_back_as_recorded(
+    replay_fixture: ReplayFixture, fixtures_dir: Path, case: str
+) -> None:
+    """The recorded read, the update's preview the recorded form, the confirmed call replayed."""
+    resource, update = RECORDED_UPDATES[case]
+    read = replay_fixture(f"{resource}_read", case)
+    recorded = recorded_body(fixtures_dir, f"{resource}_update", case)
+    preview = preview_of(update(False))
+    assert read.call_count == 1
+    assert list(preview.payload.items()) == recorded
+    route = replay_fixture(f"{resource}_update", case)
+    result = update(True)
+    assert sent_bodies(route)[-1] == dict(recorded)
+    assert isinstance(result.data, WriteResult)
+    assert result.data.insert_id == int(dict(recorded)["id"])
+
+
+RECORDED_DELETES: dict[str, tuple[str, int, Callable[..., Any], str]] = {
+    "bank_account": ("person", BANK_PERSON, tasks_write.delete_person, "1 person deleted"),
+    "allocations": ("journal", ENTRY, tasks_write.delete_journal_entry, "1 book entry deleted"),
+    "line_allocations": (
+        "journal",
+        LINE_ENTRY,
+        tasks_write.delete_journal_entry,
+        "1 book entry deleted",
+    ),
+    "item_allocations": (
+        "order",
+        ALLOCATED_ORDER,
+        tasks_write.delete_order,
+        "1 document deleted",
+    ),
+}
+"""The deletes of 2026-12-04 by case; a journal entry's reads the entry first."""
+
+
+@pytest.mark.parametrize("case", RECORDED_DELETES, ids=RECORDED_DELETES)
+def test_a_record_with_a_stored_list_is_deleted_as_recorded(
+    replay_fixture: ReplayFixture, fixtures_dir: Path, case: str
+) -> None:
+    resource, record, delete, message = RECORDED_DELETES[case]
+    if resource == "journal":
+        replay_fixture("journal_read", case)
+    route = replay_fixture(f"{resource}_delete", case)
+    result = delete(DEMO, record, confirm=True)
+    assert sent_bodies(route)[-1] == dict(recorded_body(fixtures_dir, f"{resource}_delete", case))
+    assert isinstance(result.data, WriteResult)
+    assert result.data.message == message
 
 
 # Order statuses and payments ----------------------------------------------------------
