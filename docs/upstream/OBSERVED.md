@@ -316,6 +316,20 @@ entry; samples `tests/fixtures/account_read/missing_id.json`,
 `tests/fixtures/journal_create/rejected.json` and
 `tests/fixtures/journal_delete/already_deleted.json`.
 
+### A refusal's messages come in `lang`, in English without it
+
+A write's field errors come in the language `lang` names: a journal entry's create without
+`debitId` answers "This field cannot be empty." with `lang` `en` and "Dieses Feld darf
+nicht leer sein." with `de`, and without `lang` the English text, the same answer as the
+create that sent none on 2026-10-24: HTTP 200, `success` false, `message` `null` and the
+one error under `debitId`, whatever the language. `fr` and `it` were not sent.
+
+Probe: 2026-12-04, `POST journal/create.json` without `debitId`, sent with `lang` `en`,
+with `de` and without `lang`, one request each; samples
+`tests/fixtures/journal_create/rejected_lang_en.json`,
+`tests/fixtures/journal_create/rejected_lang_de.json` and
+`tests/fixtures/journal_create/rejected_no_lang.json`.
+
 ### An unknown id on a read is a refusal at HTTP 200
 
 A `read.json` by an id no record has answers HTTP 200, `success` false and an
