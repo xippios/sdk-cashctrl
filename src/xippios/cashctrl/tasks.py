@@ -737,16 +737,17 @@ async def list_journal_entries_async(
     With ``limit``, one page of at most ``limit`` entries from ``start``, one request; without
     it, every matching entry from ``start`` on, at most 24 pages of 100: 24 requests, 96 with
     the client's retries, and where upstream counts more the call is refused after its first
-    request. ``meta.total`` is upstream's count of all matching entries. MCP agents should pass
-    ``limit`` (about 20).
+    request; ``fiscal_period_id`` adds one, the fiscal periods. ``meta.total`` is upstream's
+    count of all matching entries. MCP agents should pass ``limit`` (about 20).
 
     Args:
         org: A declared organisation name, e.g. ``demo``.
         fiscal_period_id: The fiscal period, an ``id`` from ``list_fiscal_periods``,
             e.g. ``2``. When left out, upstream uses the API user's current period,
             server-side state that ``fiscalperiod/switch.json`` changes, which
-            ``meta.request`` does not show and ``meta.notes`` says; an id no fiscal period
-            has answers that period too.
+            ``meta.request`` does not show and ``meta.notes`` says. Upstream answers an id
+            no fiscal period has for that period too, so the fiscal periods are read first
+            and such an id is refused with ``InvalidRequestError``.
         account_id: Only the entries that book to one account, an ``id`` from
             ``list_accounts`` (not the account number), e.g. ``3``; an id no account has
             is refused, ``RequestRejected``.
@@ -783,6 +784,10 @@ async def list_journal_entries_async(
     filters = _check_list_arguments(
         dir=dir, filter=filter, texts={"query": query, "sort": sort}, start=start, limit=limit
     )
+    if fiscal_period_id is not None:
+        if not _whole(fiscal_period_id):
+            raise refused(f"fiscal_period_id must be a whole number, not {fiscal_period_id!r}")
+        await _check_fiscal_period(org, fiscal_period_id, sent=_PERIODS_READ)
     arguments: dict[str, Any] = {
         "account_id": account_id,
         "associate_id": associate_id,
@@ -2487,13 +2492,20 @@ async def download_annual_report_async(
     return Result(data=downloaded, meta=meta)
 
 
-async def _check_fiscal_period(org: str, fiscal_period_id: int) -> None:
+_TREE_AND_PERIODS_READ = "Only the report tree and the fiscal periods were read."
+_PERIODS_READ = "Only the fiscal periods were read."
+
+
+async def _check_fiscal_period(
+    org: str, fiscal_period_id: int, *, sent: str = _TREE_AND_PERIODS_READ
+) -> None:
     """Refuse a ``fiscal_period_id`` that ``fiscalperiod/list.json`` lacks, one request.
 
-    The annual report's download answers an id no fiscal period has with the current
-    period's report under HTTP 200, not with a refusal, so the id is looked up first
-    (https://github.com/xippios/sdk-cashctrl/issues/82); it follows the report tree, which
-    the refusal names.
+    The annual report's download and the journal's list answer an id no fiscal period has
+    with the current period's under HTTP 200, not with a refusal, so the id is looked up
+    first (https://github.com/xippios/sdk-cashctrl/issues/82,
+    https://github.com/xippios/sdk-cashctrl/issues/148). ``sent`` says what was read before
+    the refusal: the annual report reads the report tree first.
     """
     answer = await api.fiscalperiod_list(org)
     ids = sorted(period.id for period in answer.payload.data)
@@ -2502,7 +2514,7 @@ async def _check_fiscal_period(org: str, fiscal_period_id: int) -> None:
         raise refused(
             f"fiscal_period_id {fiscal_period_id} names no fiscal period: "
             f"list_fiscal_periods lists {listed}",
-            sent="Only the report tree and the fiscal periods were read.",
+            sent=sent,
         )
 
 

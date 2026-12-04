@@ -110,9 +110,10 @@ def refused(problem: str, *, sent: str = NOTHING_SENT) -> InvalidRequestError:
     A refusal names the first problem it finds and stops, and says what was sent
     (conventions §5; sdk-core ADR-0061, decision 7): ``Nothing was sent.`` before any
     request; once a write has read the record it would change, ``nothing_written``; once
-    a report's task has read the report tree, that only the tree was read, and once
+    a report's task has read the report tree, that only the tree was read, once
     ``download_annual_report`` has read the fiscal periods too, that only the tree and the
-    fiscal periods were read. Every refusal the package makes itself is built here.
+    fiscal periods were read, and once ``list_journal_entries`` has read the fiscal periods,
+    that only they were read. Every refusal the package makes itself is built here.
 
     Args:
         problem: The first problem, naming the argument or the record, without a final

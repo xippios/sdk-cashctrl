@@ -271,7 +271,8 @@ kept no answer: the recorder writes no file.
 `groupId` with `total` 0 and no record, and `journal/list.json` one in `associateId` alike.
 `journal/list.json` refuses an `accountId` no account has with HTTP 200, `success` false
 and `message` "This account does not exist.", and answers a `fiscalPeriodId` no period has
-for the current period, `total` 12 and the first page as for 2025.
+for the current period, `total` 12 and the first page as for 2025. `list_journal_entries`
+reads the fiscal periods first and refuses such an id.
 
 Probe: 2026-12-04, `GET order/list.json` with `fiscalPeriodId=1` and each of the four ids
 `999999999`, `GET journal/list.json` with `fiscalPeriodId=2` and `accountId` or

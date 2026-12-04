@@ -457,8 +457,10 @@ The journal and order lists answer for the API user's current fiscal period unle
 `fiscal_period_id` is given; that period is server-side state that
 `fiscalperiod/switch.json` changes, and `meta.request` does not show which period
 answered, so pass `fiscal_period_id` (an id from `list_fiscal_periods`) for a
-reproducible answer. Every task that takes `fiscal_period_id`, called without it, says
-so in `meta.notes`. `list_accounts` and `list_cost_centers` take `fiscal_period_id` for
+reproducible answer. `list_journal_entries` looks a given `fiscal_period_id` up in
+`list_fiscal_periods` first, one request, and refuses an id the list lacks, since upstream
+answers it for the current period (`docs/upstream/OBSERVED.md`). Every task that takes
+`fiscal_period_id`, called without it, says so in `meta.notes`. `list_accounts` and `list_cost_centers` take `fiscal_period_id` for
 their balances likewise. `get_fiscal_period` without an `id` reads that current period, and
 its `id` names the period an answer without `fiscal_period_id` came from. The read itself
 sends `is_current` false, the current period's too;
