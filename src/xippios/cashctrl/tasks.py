@@ -649,8 +649,9 @@ async def list_accounts_async(
             ``[Filter(comparison="eq", field="number", value="1020")]``.
         category_id: Only the accounts of one account category, e.g. ``1``.
         fiscal_period_id: The fiscal period whose balances are returned, an ``id`` from
-            ``list_fiscal_periods``, e.g. ``2``; the current fiscal period when left out,
-            as ``meta.notes`` then says.
+            ``list_fiscal_periods``, e.g. ``2``; the current fiscal period when left out, as
+            ``meta.notes`` then says. An id that no fiscal period has is sent unchecked: what
+            upstream answers it was not observed.
         only_active: ``true`` to leave out inactive accounts.
         only_cost_centers: ``true`` to list only accounts with cost centers.
         only_notes: ``true`` to list only accounts with notes.
@@ -734,14 +735,14 @@ async def list_journal_entries_async(
     the accounts it books (``debit_id``, ``credit_id`` and their names), the partner
     (``associate_id``, ``associate_name``), the tax code and its ``type`` (``MANUAL``,
     ``COLLECTIVE``, or ``ORDER`` with ``order_id`` for one an order booked). A collective entry
-    has ``items_count`` lines, which ``get_journal_entry`` returns. Pass ``fiscal_period_id``
-    for a reproducible answer.
+    has ``items_count`` lines, which ``get_journal_entry`` returns.
 
     With ``limit``, one page of at most ``limit`` entries from ``start``, one request; without
     it, every matching entry from ``start`` on, at most 24 pages of 100: 24 requests, 96 with
     the client's retries, and where upstream counts more the call is refused after its first
-    request; ``fiscal_period_id`` adds one, the fiscal periods. ``meta.total`` is upstream's
-    count of all matching entries. MCP agents should pass ``limit`` (about 20).
+    request. A ``fiscal_period_id``, for a reproducible answer, reads the fiscal periods first:
+    25 requests, 100 with the client's retries. ``meta.total`` is upstream's count of all
+    matching entries. MCP agents should pass ``limit`` (about 20).
 
     Args:
         org: A declared organisation name, e.g. ``demo``.
@@ -1011,10 +1012,12 @@ async def list_orders_async(
         org: A declared organisation name, e.g. ``demo``.
         type: ``SALES`` or ``PURCHASE``; both when left out. Checked first, since
             upstream ignores a value it does not know.
-        fiscal_period_id: The fiscal period, an ``id`` from ``list_fiscal_periods``,
-            e.g. ``1``. When left out, upstream uses the API user's current period,
-            server-side state that ``fiscalperiod/switch.json`` changes, which
-            ``meta.request`` does not show and ``meta.notes`` says.
+        fiscal_period_id: The fiscal period, an ``id`` from ``list_fiscal_periods``, e.g. ``1``.
+            When left out, upstream uses the API user's current period, server-side state that
+            ``fiscalperiod/switch.json`` changes, which ``meta.request`` does not show and
+            ``meta.notes`` says. An id that no fiscal period has is sent unchecked: what the order
+            list answers it was not observed, and the journal's list answers one for the current
+            period.
         query: Full-text search, e.g. ``"Büromöbel"``.
         filter: Filters that must all match, each with ``comparison`` (``eq``, ``like``,
             ``gt`` or ``lt``; ``like`` when left out), ``field`` (a field of
@@ -1267,8 +1270,9 @@ async def list_order_categories_async(
         org: A declared organisation name, e.g. ``demo``.
         type: ``SALES`` (upstream's default) or ``PURCHASE``.
         fiscal_period_id: The fiscal period upstream counts the orders in, an ``id`` from
-            ``list_fiscal_periods``, e.g. ``1``; the current period when left out, as
-            ``meta.notes`` then says.
+            ``list_fiscal_periods``, e.g. ``1``; the current period when left out, as ``meta.notes``
+            then says. An id that no fiscal period has is sent unchecked: what upstream answers it
+            was not observed.
     """
     _check_list_arguments(choices={"type": (type, ORDER_TYPES)})
     arguments: dict[str, Any] = {"fiscal_period_id": fiscal_period_id, "type": type}
@@ -1420,8 +1424,9 @@ async def list_cost_centers_async(
             ``[{"comparison": "eq", "field": "number", "value": "100"}]``.
         category_id: Only the cost centers of one cost center category, e.g. ``1``.
         fiscal_period_id: The fiscal period whose balances are returned, an ``id`` from
-            ``list_fiscal_periods``, e.g. ``2``; the current fiscal period, assumed, when
-            left out, as ``meta.notes`` then says.
+            ``list_fiscal_periods``, e.g. ``2``; the current fiscal period, assumed, when left out,
+            as ``meta.notes`` then says. An id that no fiscal period has is sent unchecked: what
+            upstream answers it was not observed.
         only_active: ``true`` to leave out inactive cost centers.
         only_notes: ``true`` to list only cost centers with notes.
         sort: The field to sort by, as the list's ``list.json`` spells it, e.g.
@@ -1878,15 +1883,18 @@ async def download_journal_entries_async(
     A refusal (HTTP 200 with
     ``success: false``) raises ``RequestRejected`` and writes nothing, and a file
     already at ``dest`` stays as it was. Arguments upstream would ignore are refused
-    before anything is sent, as by ``list_journal_entries``.
+    before anything is sent, as by ``list_journal_entries``, but for a ``fiscal_period_id``
+    that no fiscal period has, which is sent unchecked.
 
     Args:
         org: A declared organisation name, e.g. ``demo``.
         format: The file: ``csv``, ``xlsx`` (Excel) or ``pdf``.
         dest: The file to write, e.g. ``"journal-2025.csv"``, in a directory that exists;
             a file there is replaced once the export is complete.
-        fiscal_period_id: The fiscal period, an ``id`` from ``list_fiscal_periods``,
-            e.g. ``2``; the API user's current period when left out.
+        fiscal_period_id: The fiscal period, an ``id`` from ``list_fiscal_periods``, e.g. ``2``; the
+            API user's current period when left out. An id that no fiscal period has is sent
+            unchecked: what the file answers it was not observed, and the journal's list answers one
+            for the current period.
         account_id: Only the entries that book to one account, an ``id`` from
             ``list_accounts`` (not the account number), e.g. ``3``.
         associate_id: Only the entries that name one person, an ``id`` from
@@ -1996,9 +2004,10 @@ async def download_accounts_async(
             spells them, e.g. ``["number", "name", "endAmount"]``; upstream's own when
             left out, and a name it does not know left out of the file.
         category_id: Only the accounts of one account category, e.g. ``1``.
-        fiscal_period_id: The fiscal period whose balances the file shows, an ``id``
-            from ``list_fiscal_periods``, e.g. ``2``; the current one when left out, as
-            ``meta.notes`` then says.
+        fiscal_period_id: The fiscal period whose balances the file shows, an ``id`` from
+            ``list_fiscal_periods``, e.g. ``2``; the current one when left out, as ``meta.notes``
+            then says. An id that no fiscal period has is sent unchecked: what upstream answers it
+            was not observed.
         only_active: ``True`` to leave out inactive accounts.
         only_cost_centers: ``True`` to export only accounts with cost centers.
         only_notes: ``True`` to export only accounts with notes.
@@ -2201,8 +2210,9 @@ async def download_orders_async(
         dest: The file to write, e.g. ``"invoices-2026.pdf"``, in a directory that
             exists; a file there is replaced once the export is complete.
         type: ``SALES`` or ``PURCHASE``; both when left out.
-        fiscal_period_id: The fiscal period, an ``id`` from ``list_fiscal_periods``,
-            e.g. ``1``; the API user's current period when left out.
+        fiscal_period_id: The fiscal period, an ``id`` from ``list_fiscal_periods``, e.g. ``1``; the
+            API user's current period when left out. An id that no fiscal period has is sent
+            unchecked: what upstream answers it was not observed.
         query: Full-text search, e.g. ``"Büromöbel"``.
         filter: Filters that must all match, as ``list_orders`` takes them, e.g.
             ``[{"comparison": "eq", "field": "nr", "value": "RE-2026-101"}]``.

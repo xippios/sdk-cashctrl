@@ -613,7 +613,6 @@ LOGGERS = sorted(_loggers_created_by("httpx", "httpcore"))
 FRESH_PROCESS = """
 import logging
 import sys
-import time
 
 import httpx
 
