@@ -565,6 +565,62 @@ Probe: 2026-11-24, `GET person/list.csv?limit=1` with no `columns`, the one requ
 under the demo organisation's key, of which the header row alone was read, kept no
 answer: a file is not recorded, and the one person the file held was not read.
 
+### A list file holds more records than `limit`
+
+`journal/list.xlsx` held the twelve entries of 2025 with `limit` 2 sent, as
+`journal/list.csv` held them with `limit` 5; `person/list.xlsx` and `person/list.vcf` held
+twelve persons with `limit` 2, and `order/list.csv` and `order/list.xlsx` six orders of
+2026 with `limit` 2. The documentation gives `limit` as the records a file holds; the files
+held more. The PDFs' rows were not counted. Whether a file without `limit` stops at 100,
+the documented default, was not seen, since no list of the demo organisation that takes
+`limit` holds 100 records; `account/list.csv` and `account/list.xlsx`, whose list takes no
+`limit`, held 139 accounts.
+
+Probe: 2026-12-04, `GET journal/list.xlsx`, `GET person/list.xlsx`, `GET person/list.vcf`,
+`GET order/list.csv` and `GET order/list.xlsx` with `limit=2`, `GET journal/list.csv` with
+`limit=5`, and `GET account/list.csv` and `GET account/list.xlsx`, in the live run that
+day, kept no answer: a file is not recorded, and its rows were counted, never read.
+
+### A list file's labels follow `lang`
+
+`journal/list.csv` wrote its header in English with `lang` `en`,
+`Date;Description;Business partner;Reference / Receipt;Debit;Credit;Tax code;Currency;Amount;Attachments;Notes`,
+and in German with `de`,
+`Datum;Beschreibung;Geschäftspartner;Referenz / Beleg;Soll;Haben;Steuercode;Währung;Betrag;Anhänge;Notizen`,
+the twelve entries of 2025 in each.
+
+Probe: 2026-12-04, `GET journal/list.csv?lang=en` and `GET journal/list.csv?lang=de`,
+each with `fiscalPeriodId` and `limit=5`, in the live run that day, kept no answer: the
+header row alone was read.
+
+### The media types of the CSV, vCard and ZIP files
+
+A list file came as `text/csv`, as the spreadsheet media type or as `application/pdf`, a
+report element's CSV as `text/csv`, a report collection's CSV as `application/zip`, a ZIP
+archive, and an order's documents with `format` `zip` as `application/zip`, one file in it
+for one order. The persons' vCards came as `text/vcard;charset=UTF-8`, named `People` and
+the day's date, `.vcf`. The live run kept each media type without its parameters, so their
+charset was not seen but the vCards'.
+
+Probe: 2026-12-04, `GET report/element/download.csv`, `GET report/collection/download.csv`,
+`GET order/document/read.zip`, `GET journal/list.xlsx`, `GET person/list.xlsx`,
+`GET order/list.csv` and `GET account/list.csv`, in the live run that day, and
+`GET person/list.vcf?query=vcardprobe` beside it, kept no answer: a file is not recorded.
+
+### A person's vCard carries the IBAN, not the AHV number
+
+`person/create.json` took a marked employee holding an example AHV number of the published
+form as `ssn` and the example IBAN for Switzerland that SWIFT's IBAN Registry publishes in
+one bank account, and `person/read.json` answered both as given. `person/list.vcf` with
+`query` the person's last name held one card, with the properties `N`, `FN`, `VERSION`,
+`PRODID`, `X-CASHCTRL-NR`, `X-CASHCTRL-ROLES` and `X-CASHCTRL-IBAN`: the IBAN once, under
+`X-CASHCTRL-IBAN`, and the AHV number nowhere in the file. The person was deleted in the
+same run.
+
+Probe: 2026-12-04, `POST person/create.json`, `GET person/read.json`,
+`GET person/list.vcf?query=vcardprobe` and `POST person/delete.json`, one request each,
+kept no answer: the card was counted, never kept.
+
 ### A report file's type and name
 
 A report element's PDF comes as `application/pdf;charset=UTF-8` named after the report and
