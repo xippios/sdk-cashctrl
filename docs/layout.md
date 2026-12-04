@@ -50,6 +50,8 @@ tests/
   test_refresh_upstream.py  the capture script's declaration and hooks on core's frame, offline
   test_observed.py  OBSERVED.md's notes and probes
   test_claude_md.py  CLAUDE.md stays under 37,000 characters
+  test_hosts.py    no tracked file names a host under cashctrl.com outside the allowed set it
+                   holds, plain, JSON-escaped, percent-encoded or in any letter case
 docs/
   upstream/OBSERVED.md  what CashCtrl was seen doing beside its documentation, each note
                    with its probe
