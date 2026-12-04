@@ -441,7 +441,12 @@ def test_an_export_sends_every_filter_as_its_list_does(
 def test_limit_is_passed_through_and_upstreams_default_otherwise(
     respx_mock: respx.MockRouter, tmp_path: Path, name: str
 ) -> None:
-    """No export is cut at 100 by the task: ``limit`` goes as given, or not at all."""
+    """No export is cut at 100 by the task: ``limit`` goes as given, or not at all.
+
+    The journal's file says that upstream's CSV held more entries than ``limit``
+    (https://github.com/xippios/sdk-cashctrl/issues/183); the others that upstream's
+    default cuts at 100.
+    """
     export, _, module = EXPORTS[name]
     route = mount(respx_mock, f"{module}/list.csv", *BODIES["csv"])
     export(DEMO, "csv", dest=tmp_path / "default.csv")
@@ -450,9 +455,13 @@ def test_limit_is_passed_through_and_upstreams_default_otherwise(
     result = export(DEMO, "csv", dest=tmp_path / "all.csv", limit=1000)
     assert sent_query(route)["limit"] == "1000"
     assert result.meta.request["limit"] == 1000
-    doc = inspect.getdoc(export) or ""
-    assert "100 when ``limit`` is left out" in doc
-    assert "``meta.total``" in doc
+    doc = " ".join((inspect.getdoc(export) or "").split())
+    if name == "download_journal_entries":
+        assert "100 when ``limit`` is left out" not in doc
+        assert "held every entry of 2025 with ``limit`` 5 sent" in doc
+    else:
+        assert "100 when ``limit`` is left out" in doc
+        assert "``meta.total``" in doc
 
 
 def test_the_account_export_takes_no_limit_as_upstream_documents_none() -> None:
@@ -484,7 +493,9 @@ def test_a_list_file_says_in_its_notes_what_it_sent_no_value_for(
     """Without ``fiscal_period_id`` and without ``limit`` each says so; with them, nothing.
 
     The account file takes no ``limit``, since upstream documents none and exports every
-    account, and the person file no period; neither gets the note it cannot need.
+    account, and the person file no period; neither gets the note it cannot need. The
+    journal's file gets no note on ``limit`` either, since upstream's CSV held more entries
+    than the ``limit`` sent (https://github.com/xippios/sdk-cashctrl/issues/183).
     """
     export, _, module = case
     route = mount(respx_mock, f"{module}/list.csv", *BODIES["csv"])
@@ -492,7 +503,8 @@ def test_a_list_file_says_in_its_notes_what_it_sent_no_value_for(
     period = {"fiscal_period_id": 2} if "fiscal_period_id" in parameters else {}
     limit = {"limit": 1000} if "limit" in parameters else {}
     bare = export(DEMO, "csv", dest=tmp_path / "bare.csv")
-    assert bare.meta.notes == [*([NO_PERIOD] if period else []), *([NO_LIMIT] if limit else [])]
+    noted = limit and name != "download_journal_entries"
+    assert bare.meta.notes == [*([NO_PERIOD] if period else []), *([NO_LIMIT] if noted else [])]
     given = export(DEMO, "csv", dest=tmp_path / "given.csv", **period, **limit)
     assert given.meta.notes == []
     assert route.call_count == 2, "the notes cost no request"

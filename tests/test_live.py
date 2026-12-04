@@ -63,8 +63,9 @@ order alone.
 
 The file tasks tested live write into pytest's temporary directory and assert the file's
 size and content type only: one seeded sales order's document, its id from the list, the
-journal of 2025 as CSV, at most five entries (``limit=5``), and the persons as CSV with
-upstream's default columns, since ``download_persons`` sends no ``columns`` unless its
+journal of 2025 as CSV with ``limit=5`` sent, though upstream's file held every entry of
+2025 with it (https://github.com/xippios/sdk-cashctrl/issues/183), and the persons as CSV
+with upstream's default columns, since ``download_persons`` sends no ``columns`` unless its
 caller names them. The two
 exports stand for the four, which share one download path, as
 https://github.com/xippios/sdk-cashctrl/pull/20 decided: ``download_accounts`` and
