@@ -5,9 +5,10 @@ file for a single element by ID and time period."). Its documented parameters ar
 of ``report/element/data.json``, which ``report_element_data_params`` encodes:
 ``elementId`` (mandatory), and, optional, ``endDate``, ``fiscalPeriod``, ``language``,
 ``sort`` and ``startDate``. The file is written by ``_download.download``, which raises a
-refusal sent as HTTP 200 instead of writing it. An ``elementId`` no report has is taken to
-be answered with HTTP 404, as the PDF's and the Excel file's are
-which ``_client.classify`` raises as ``NotFoundError``.
+refusal sent as HTTP 200 instead of writing it. An ``elementId`` no report has was answered
+with HTTP 404, as the PDF's and the Excel file's were, which ``_client.classify`` raises as
+``NotFoundError`` (``docs/upstream/OBSERVED.md``,
+``tests/fixtures/report_element_download_csv/unknown_id.json``).
 """
 
 import os

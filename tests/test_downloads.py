@@ -499,7 +499,8 @@ def test_the_account_export_takes_no_limit_as_upstream_documents_none() -> None:
 
 NO_PERIOD = (
     "No fiscal_period_id was sent, so upstream answered for the API user's current fiscal "
-    "period, which get_fiscal_period without an id names."
+    "period, which get_fiscal_period (over MCP, the tool cashctrl_get_fiscal_period) names "
+    "when called without an id."
 )
 """The note of a file sent without ``fiscal_period_id``.
 
@@ -1032,8 +1033,9 @@ def test_the_annual_report_refuses_a_period_that_list_fiscal_periods_lacks(
     with pytest.raises(InvalidRequestError) as refused:
         tasks.download_annual_report(DEMO, dest=dest, fiscal_period_id=999999)
     assert refused.value.message == (
-        "fiscal_period_id 999999 names no fiscal period: list_fiscal_periods lists 1, 2. "
-        "Only the report tree and the fiscal periods were read."
+        "fiscal_period_id 999999 names no fiscal period: list_fiscal_periods (over MCP, the "
+        "tool cashctrl_list_fiscal_periods) lists 1, 2. Only the report tree and the fiscal "
+        "periods were read."
     )
     assert (tree.call_count, periods.call_count, route.call_count) == (1, 1, 0)
     assert dest.read_bytes() == b"earlier"
@@ -1417,7 +1419,7 @@ def test_download_order_document_writes_the_zip_where_the_caller_says(
     body, content_type = MORE_BODIES["zip"]
     route = mount(respx_mock, "order/document/read.zip", body, content_type)
     dest = tmp_path / "invoices.zip"
-    result = tasks.download_order_document(DEMO, [3, 5], "zip", dest=dest)
+    result = tasks.download_order_document(DEMO, [3, 5], format="zip", dest=dest)
     assert httpx.URL(sent_urls(route)[-1]).path == "/api/v1/order/document/read.zip"
     assert sent_query(route) == {"ids": "3,5"}
     assert dest.read_bytes() == body
@@ -1429,12 +1431,17 @@ def test_download_order_document_writes_the_zip_where_the_caller_says(
 def test_the_order_documents_format_is_pdf_unless_zip_is_asked(
     respx_mock: respx.MockRouter, tmp_path: Path
 ) -> None:
-    """``pdf`` by default, so a call without ``format`` sends what it sent before."""
+    """``pdf`` by default, so a call without ``format`` sends what it sent before.
+
+    ``format`` is the package's own argument, so it is keyword-only, as conventions §2 has
+    the package's other own arguments (https://github.com/xippios/sdk-cashctrl/issues/192).
+    """
     assert tasks.ORDER_DOCUMENT_FORMATS == ("pdf", "zip")
-    parameter = inspect.signature(tasks.download_order_document).parameters["format"]
-    assert (parameter.kind, parameter.default) == (parameter.POSITIONAL_OR_KEYWORD, "pdf")
+    for task in (tasks.download_order_document, tasks.download_order_document_async):
+        parameter = inspect.signature(task).parameters["format"]
+        assert (parameter.kind, parameter.default) == (parameter.KEYWORD_ONLY, "pdf")
     with pytest.raises(InvalidRequestError) as info:
-        tasks.download_order_document(DEMO, [3], "PDF", dest=tmp_path / "x.pdf")  # type: ignore[arg-type]
+        tasks.download_order_document(DEMO, [3], format="PDF", dest=tmp_path / "x.pdf")  # type: ignore[arg-type]
     assert str(info.value) == "format must be pdf or zip, not 'PDF'. Nothing was sent."
     assert not respx_mock.calls
 
@@ -1485,7 +1492,7 @@ def test_an_unknown_orders_zip_is_written_as_upstream_serves_it(
     body, content_type = MORE_BODIES["zip"]
     route = mount(respx_mock, "order/document/read.zip", body, content_type)
     dest = tmp_path / "invoices.zip"
-    result = tasks.download_order_document(DEMO, [999999999], "zip", dest=dest)
+    result = tasks.download_order_document(DEMO, [999999999], format="zip", dest=dest)
     assert sent_query(route) == {"ids": "999999999"}
     assert dest.read_bytes() == body
     assert result.data.content_type == "application/zip;charset=UTF-8"
@@ -1561,7 +1568,13 @@ def test_the_order_documents_send_lang(
     respx_mock: respx.MockRouter, tmp_path: Path, format: str
 ) -> None:
     route = mount(respx_mock, f"order/document/read.{format}", *FILE_BODIES[format])
-    result = tasks.download_order_document(DEMO, [3], format, dest=tmp_path / "x", lang="fr")  # type: ignore[arg-type]
+    result = tasks.download_order_document(
+        DEMO,
+        [3],
+        format=format,  # type: ignore[arg-type]
+        dest=tmp_path / "x",
+        lang="fr",
+    )
     assert sent_query(route) == {"ids": "3", "lang": "fr"}
     assert result.meta.request == {"org": DEMO, "ids": "3", "lang": "fr"}
 

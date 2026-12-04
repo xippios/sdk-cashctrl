@@ -4,9 +4,10 @@ Reference: ``docs/upstream/report.md``, "Download CSV" in "Collection" ("Downloa
 file containing the CSV files for a report collection by ID and time period."). Its
 documented parameters are those of ``download.pdf``, which ``report_collection_params``
 encodes. The file is written by ``_download.download``, which raises a refusal sent as HTTP
-200 instead of writing it. A ``collectionId`` no collection has is taken to be answered with
-HTTP 404, as the PDF's and the Excel file's are, which ``_client.classify`` raises as
-``NotFoundError``.
+200 instead of writing it. A ``collectionId`` no collection has was answered with HTTP 404,
+as the PDF's and the Excel file's were, which ``_client.classify`` raises as
+``NotFoundError`` (``docs/upstream/OBSERVED.md``,
+``tests/fixtures/report_collection_download_csv/unknown_id.json``).
 """
 
 import os

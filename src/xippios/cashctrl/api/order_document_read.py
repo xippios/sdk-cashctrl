@@ -6,7 +6,7 @@ document is the order's sender and recipient, layout and language, not the order
 ("Here you only manage the sender / recipient of the document, which layout to use, and
 the document language"). An unknown id is refused as ``order/read.json`` refuses one, its
 text under ``message``, which ``_client.classify`` raises as ``NotFoundError``
-(``docs/upstream/OBSERVED.md``).
+(``docs/upstream/OBSERVED.md``, ``tests/fixtures/order_document_read/unknown_id.json``).
 """
 
 from xippios.core import Answer
@@ -25,7 +25,8 @@ async def order_document_read(org: str, id: int) -> Answer[OrderDocument]:
         id: ``id``, the order's id (not its number ``nr``).
 
     Raises:
-        NotFoundError: No order has this id (assumed, as for ``order/read.json``).
+        NotFoundError: No order has this id, refused at HTTP 200 as the recording
+            ``tests/fixtures/order_document_read/unknown_id.json`` holds.
     """
     answer = await client_for(org).get_answer(
         "/order/document/read.json",

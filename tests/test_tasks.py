@@ -2422,12 +2422,17 @@ async def test_list_locations_as_a_tool_leaves_out_the_bank_account_numbers(
 
 NO_PERIOD = (
     "No fiscal_period_id was sent, so upstream answered for the API user's current fiscal "
-    "period, which get_fiscal_period without an id names."
+    "period, which get_fiscal_period (over MCP, the tool cashctrl_get_fiscal_period) names "
+    "when called without an id."
 )
 NO_PERIOD_ASSUMED = (
-    "No fiscal_period_id was sent. Upstream documents no default for this list: the API "
-    "user's current fiscal period, which get_fiscal_period without an id names, is assumed."
+    "Upstream documents no default fiscal period for this list, so the answer is assumed to "
+    "be for the API user's current one, which get_fiscal_period (over MCP, the tool "
+    "cashctrl_get_fiscal_period) names when called without an id."
 )
+"""Each note is one sentence for its one fact and names the MCP tool of the task it points
+to, since it reaches the tools' answers (conventions §4 and §8); the cost centers' leaves out
+that no period was sent, which ``meta.request`` shows."""
 PERIOD_TASKS: dict[str, tuple[str, str, dict[str, typing.Any], str]] = {
     "list_accounts": ("account_list", "only_active_finanz", {}, NO_PERIOD),
     "list_journal_entries": ("journal_list", "fp2025_start_0_limit_5", {"limit": 5}, NO_PERIOD),
@@ -3945,9 +3950,11 @@ async def test_upstream_answers_an_unknown_fiscal_period_id_with_the_current_per
 
 
 UNKNOWN_PERIOD = (
-    "fiscal_period_id 999999999 names no fiscal period: list_fiscal_periods lists 1, 2. "
-    "Only the fiscal periods were read."
+    "fiscal_period_id 999999999 names no fiscal period: list_fiscal_periods (over MCP, the "
+    "tool cashctrl_list_fiscal_periods) lists 1, 2. Only the fiscal periods were read."
 )
+"""The refusal names the list task's MCP tool, which ``cashctrl_list_journal_entries``
+returns it over (conventions §8)."""
 
 
 def test_list_journal_entries_refuses_an_unknown_fiscal_period_id_after_reading_the_periods(
@@ -3971,6 +3978,33 @@ async def test_the_unknown_fiscal_period_s_refusal_reaches_the_tool(periods: res
     text = await mcp_call_text(server, "cashctrl_list_journal_entries", arguments)
     assert UNKNOWN_PERIOD in text
     assert periods.call_count == 1
+
+
+def test_the_unknown_fiscal_period_s_refusal_lists_20_ids_and_the_count_of_the_rest(
+    respx_mock: respx.MockRouter, fixtures_dir: Path
+) -> None:
+    """An organisation's periods are not the package's to fix, so the refusal lists 20 at most.
+
+    The recorded list, 1 and 2, is lengthened in memory to 25 periods, ids 1 to 25, each a
+    copy of the recorded 2025 with its id changed (conventions §10, kind 4; conventions §5).
+    """
+    body = recorded_body(fixtures_dir, "fiscalperiod_list", "default")
+    (first, *_) = body["data"]
+    body["data"] = [{**first, "id": known} for known in range(25, 0, -1)]
+    body["total"] = 25
+    periods = respx_mock.get(f"{BASE}/fiscalperiod/list.json").mock(return_value=answer_with(body))
+    with pytest.raises(InvalidRequestError) as refused:
+        tasks.list_journal_entries(DEMO, fiscal_period_id=999999999, limit=5)
+    listed = ", ".join(str(known) for known in range(1, 21))
+    assert str(refused.value) == (
+        "fiscal_period_id 999999999 names no fiscal period: list_fiscal_periods (over MCP, the "
+        f"tool cashctrl_list_fiscal_periods) lists {listed} and 5 more. "
+        "Only the fiscal periods were read."
+    )
+    assert periods.call_count == 1
+    assert [call.request.url.path for call in respx_mock.calls] == [
+        "/api/v1/fiscalperiod/list.json"
+    ]
 
 
 PERIOD_CHECKED = {"list_journal_entries", "download_annual_report"}
