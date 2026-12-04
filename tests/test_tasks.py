@@ -755,6 +755,13 @@ FP2025_PAGES = {
 }
 
 
+@pytest.fixture
+def periods(replay_fixture: ReplayFixture) -> respx.Route:
+    """The recorded fiscal periods, 2025 and 2026, which ``list_journal_entries`` reads first
+    when it is given a ``fiscal_period_id``, to refuse one that no period has."""
+    return replay_fixture("fiscalperiod_list", "default")
+
+
 def recorded_body(fixtures_dir: Path, endpoint: str, case: str) -> dict[str, typing.Any]:
     """The decoded JSON body of a recorded answer."""
     body: dict[str, typing.Any] = json.loads(
@@ -794,13 +801,14 @@ def starts(route: respx.Route) -> list[int]:
     return [int(call.request.url.params["start"]) for call in route.calls]
 
 
+@pytest.mark.usefixtures("periods")
 def test_list_journal_entries_with_limit_is_one_page_and_upstreams_total(
     replay_fixture: Callable[[str, str], respx.Route], fixtures_dir: Path
 ) -> None:
     route = replay_fixture("journal_list", "fp2026_start_0_limit_5")
     result = tasks.list_journal_entries(DEMO, fiscal_period_id=FP2026, limit=5)
     sent = sent_query(route)
-    assert route.call_count == 1, "limit given: one request"
+    assert route.call_count == 1, "limit given: one request, after the fiscal periods' one"
     assert sent == {"fiscalPeriodId": "1", "start": "0", "limit": "5"}
     assert sent == recorded_query(recorded(fixtures_dir, "journal_list", "fp2026_start_0_limit_5"))
     assert result.meta.endpoint == "journal/list.json"
@@ -831,6 +839,7 @@ def test_list_journal_entries_with_limit_is_one_page_and_upstreams_total(
     assert invoice.created_by == "API:REDACTED"
 
 
+@pytest.mark.usefixtures("periods")
 def test_list_journal_entries_pages_from_start(
     replay_fixture: Callable[[str, str], respx.Route],
 ) -> None:
@@ -846,6 +855,7 @@ def test_list_journal_entries_pages_from_start(
     assert result.data[-1].amount == Decimal(100000), "the share capital, January 2025"
 
 
+@pytest.mark.usefixtures("periods")
 def test_a_page_past_the_end_is_empty_with_upstreams_total(
     replay_fixture: Callable[[str, str], respx.Route],
 ) -> None:
@@ -856,6 +866,7 @@ def test_a_page_past_the_end_is_empty_with_upstreams_total(
     assert (result.data, result.meta.total) == ([], 12)
 
 
+@pytest.mark.usefixtures("periods")
 def test_list_journal_entries_without_limit_collects_every_page(
     respx_mock: respx.MockRouter, fixtures_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -872,6 +883,7 @@ def test_list_journal_entries_without_limit_collects_every_page(
     )
 
 
+@pytest.mark.usefixtures("periods")
 def test_start_without_limit_collects_every_page_from_start(
     respx_mock: respx.MockRouter, fixtures_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -884,6 +896,7 @@ def test_start_without_limit_collects_every_page_from_start(
     assert result.meta.request == {"org": DEMO, "fiscalPeriodId": 2, "start": 5}
 
 
+@pytest.mark.usefixtures("periods")
 def test_the_default_page_size_is_upstreams_100(
     replay_fixture: Callable[[str, str], respx.Route],
 ) -> None:
@@ -898,6 +911,7 @@ def test_the_default_page_size_is_upstreams_100(
     assert sent_query(route)["limit"] == "100", "sent explicitly"
 
 
+@pytest.mark.usefixtures("periods")
 def test_collecting_stops_at_upstreams_total_without_a_further_request(
     respx_mock: respx.MockRouter,
     journal_2025_pages: dict[int, dict[str, typing.Any]],
@@ -921,6 +935,7 @@ def test_collecting_stops_at_upstreams_total_without_a_further_request(
     assert (len(result.data), result.meta.total) == (12, 12)
 
 
+@pytest.mark.usefixtures("periods")
 def test_the_count_kept_is_the_last_pages_and_never_corrected(
     respx_mock: respx.MockRouter,
     journal_2025_pages: dict[int, dict[str, typing.Any]],
@@ -956,6 +971,7 @@ def serve_counted(
     return respx_mock.get(JOURNAL_LIST_URL).mock(side_effect=answer)
 
 
+@pytest.mark.usefixtures("periods")
 def test_a_walk_fetches_at_most_24_pages(
     respx_mock: respx.MockRouter,
     journal_2025_pages: dict[int, dict[str, typing.Any]],
@@ -976,6 +992,7 @@ WALK_REFUSAL = (
 )
 
 
+@pytest.mark.usefixtures("periods")
 def test_a_walk_over_24_pages_is_refused_after_its_first_request(
     respx_mock: respx.MockRouter,
     journal_2025_pages: dict[int, dict[str, typing.Any]],
@@ -991,6 +1008,7 @@ def test_a_walk_over_24_pages_is_refused_after_its_first_request(
 
 
 @pytest.mark.anyio
+@pytest.mark.usefixtures("periods")
 async def test_a_tool_over_24_pages_is_refused_alike(
     respx_mock: respx.MockRouter,
     journal_2025_pages: dict[int, dict[str, typing.Any]],
@@ -1004,6 +1022,7 @@ async def test_a_tool_over_24_pages_is_refused_alike(
     assert WALK_REFUSAL in text
 
 
+@pytest.mark.usefixtures("periods")
 def test_a_task_carries_its_answers_time(
     journal_2025_pages: dict[int, dict[str, typing.Any]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1031,6 +1050,7 @@ def test_a_task_carries_its_answers_time(
 
 
 @pytest.mark.anyio
+@pytest.mark.usefixtures("periods")
 async def test_list_journal_entries_as_a_tool(
     replay_fixture: Callable[[str, str], respx.Route],
 ) -> None:
@@ -1123,6 +1143,7 @@ def test_get_journal_entry_replays_a_collective_entry(
     assert [person.id for person in entry.associates] == [3, 4]
 
 
+@pytest.mark.usefixtures("periods")
 def test_list_journal_entries_parses_the_entries_an_order_booked(
     replay_fixture: Callable[[str, str], respx.Route], fixtures_dir: Path
 ) -> None:
@@ -2342,12 +2363,16 @@ def test_the_tasks_that_take_a_fiscal_period_are_those_held() -> None:
 def test_a_task_without_fiscal_period_id_says_so_in_its_notes(
     replay_fixture: ReplayFixture, name: str, case: tuple[str, str, dict[str, typing.Any], str]
 ) -> None:
-    """Without ``fiscal_period_id`` the note, with it none, and never a second request.
+    """Without ``fiscal_period_id`` the note, with it none, and the note costs no request.
 
     The operation's recorded answer answers both calls, the test asserting only what was
-    sent and the notes (conventions §10, kind 3).
+    sent and the notes (conventions §10, kind 3). Given a period, ``list_journal_entries``
+    reads the recorded fiscal periods first, to refuse one that no period has.
     """
     endpoint, recording, paging, note = case
+    periods = (
+        replay_fixture("fiscalperiod_list", "default") if name == "list_journal_entries" else None
+    )
     route = replay_fixture(endpoint, recording)
     task = getattr(tasks, name)
     bare = task(DEMO, **paging)
@@ -2357,6 +2382,8 @@ def test_a_task_without_fiscal_period_id_says_so_in_its_notes(
     assert sent_query(route)["fiscalPeriodId"] == str(FP2025)
     assert given.meta.notes == []
     assert route.call_count == 2, "the note costs no request"
+    if periods is not None:
+        assert periods.call_count == 1, "read for the period given, not for the note"
 
 
 @pytest.mark.anyio
@@ -3348,6 +3375,8 @@ def test_the_paged_lists_are_post_routes_with_upstreams_total(
     app.include_router(router)
     client = TestClient(app)
     fixture, arguments, total = case
+    if task == "list_journal_entries":
+        replay_fixture("fiscalperiod_list", "default")
     replay_fixture(*fixture.split("/"))
     response = client.post(f"/cashctrl/{task}", json={"org": DEMO, **arguments})
     assert response.status_code == 200, response.text
@@ -3459,9 +3488,13 @@ AS_SENT: dict[str, frozenset[str]] = {
 https://github.com/xippios/sdk-cashctrl/pull/15 decided): their own names are snake_case,
 the keys inside them upstream's."""
 SNAKE_CASES = {tool: case for tool, case in TOOL_CASES.items() if tool not in UNOBSERVED}
-READ_FIRST: dict[str, tuple[str, ...]] = {"report_element_data": ("report_tree/default",)}
+READ_FIRST: dict[str, tuple[str, ...]] = {
+    "report_element_data": ("report_tree/default",),
+    "journal_list": ("fiscalperiod_list/default",),
+}
 """Fixtures a task reads before the one its case names: ``get_report_data`` reads the report
-tree first, for the report's type (https://github.com/xippios/sdk-cashctrl/pull/19)."""
+tree first, for the report's type (https://github.com/xippios/sdk-cashctrl/pull/19), and
+``list_journal_entries`` the fiscal periods, for the ``fiscal_period_id`` its case gives."""
 
 
 def replay_case(replay_fixture: Callable[[str, str], respx.Route], fixture: str) -> respx.Route:
@@ -3651,6 +3684,7 @@ def test_the_audited_cases_cover_every_model_family() -> None:
 @pytest.mark.parametrize(("tool", "case"), AUDITED_CASES.items(), ids=AUDITED_CASES.keys())
 async def test_every_model_family_masks_a_live_api_user_tag(
     respx_mock: respx.MockRouter,
+    replay_fixture: ReplayFixture,
     fixtures_dir: Path,
     tool: str,
     case: tuple[str, dict[str, typing.Any]],
@@ -3661,8 +3695,11 @@ async def test_every_model_family_masks_a_live_api_user_tag(
 
     The task's result and the tool's carry ``API:REDACTED`` wherever the answer carried
     the tag, nested records (a journal entry's ``associates``, an order category's
-    statuses) included, and the tag nowhere.
+    statuses) included, and the tag nowhere. What the task reads first is served as
+    recorded (``READ_FIRST``).
     """
+    for first in READ_FIRST.get(case[0].split("/")[0], ()):
+        replay_fixture(*first.split("/"))
     fixture = recorded(fixtures_dir, *case[0].split("/"))
     body, count = tagged(json.loads(fixture.response.body), LIVE_TAG)
     assert count > 0
@@ -3767,6 +3804,7 @@ FIRST_PAGE_2025 = [12, 11, 10, 9, 8]
         ("unknown_sort", {"sort": "noSuchColumn"}),
     ],
 )
+@pytest.mark.usefixtures("periods")
 def test_an_unknown_filter_field_or_sort_column_is_ignored(
     replay_fixture: ReplayFixture, fixtures_dir: Path, case: str, arguments: dict[str, typing.Any]
 ) -> None:
@@ -3779,20 +3817,81 @@ def test_an_unknown_filter_field_or_sort_column_is_ignored(
     assert result.meta.total == 12, "the whole year, as without the filter or the sort"
 
 
-def test_an_unknown_fiscal_period_id_answers_the_current_period(
+@pytest.mark.anyio
+async def test_upstream_answers_an_unknown_fiscal_period_id_with_the_current_period(
     replay_fixture: ReplayFixture, fixtures_dir: Path
 ) -> None:
-    """The demo organisation's current period is 2025: its entries come back, unannounced."""
+    """The demo organisation's current period is 2025: its entries come back, unannounced,
+    which is why ``list_journal_entries`` refuses such an id before the list is sent."""
     route = replay_fixture("journal_list", "unknown_fiscal_period_id")
-    result = tasks.list_journal_entries(DEMO, fiscal_period_id=999999999, start=0, limit=5)
+    answer = await api.journal_list(DEMO, fiscal_period_id=999999999, start=0, limit=5)
     assert sent_query(route) == recorded_query(
         recorded(fixtures_dir, "journal_list", "unknown_fiscal_period_id")
     )
-    assert [entry.id for entry in result.data] == FIRST_PAGE_2025
-    assert result.meta.total == 12
-    assert result.meta.notes == [], "an id was given, so no note says the period is assumed"
+    assert [entry.id for entry in answer.payload.data] == FIRST_PAGE_2025
+    assert answer.payload.total == 12
 
 
+UNKNOWN_PERIOD = (
+    "fiscal_period_id 999999999 names no fiscal period: list_fiscal_periods lists 1, 2. "
+    "Only the fiscal periods were read."
+)
+
+
+def test_list_journal_entries_refuses_an_unknown_fiscal_period_id_after_reading_the_periods(
+    respx_mock: respx.MockRouter, periods: respx.Route
+) -> None:
+    """Upstream would answer the current period's entries: the recorded fiscal periods
+    refuse the id, and the journal's list is never sent
+    (https://github.com/xippios/sdk-cashctrl/issues/148)."""
+    with pytest.raises(InvalidRequestError) as refused:
+        tasks.list_journal_entries(DEMO, fiscal_period_id=999999999, start=0, limit=5)
+    assert str(refused.value) == UNKNOWN_PERIOD
+    assert periods.call_count == 1
+    assert [call.request.url.path for call in respx_mock.calls] == [
+        "/api/v1/fiscalperiod/list.json"
+    ]
+
+
+@pytest.mark.anyio
+async def test_the_unknown_fiscal_period_s_refusal_reaches_the_tool(periods: respx.Route) -> None:
+    arguments = {"org": DEMO, "fiscal_period_id": 999999999, "limit": 5}
+    text = await mcp_call_text(server, "cashctrl_list_journal_entries", arguments)
+    assert UNKNOWN_PERIOD in text
+    assert periods.call_count == 1
+
+
+def test_list_journal_entries_reads_the_fiscal_periods_first_and_only_for_a_period(
+    respx_mock: respx.MockRouter, replay_fixture: ReplayFixture
+) -> None:
+    """With an id, the fiscal periods and then the list, two requests; without, the list.
+
+    The recorded first page of 2025 answers the call without a period too, which upstream
+    answers for the current period, 2025, alike; the test asserts what was sent
+    (conventions §10, kind 3).
+    """
+    route = replay_fixture("journal_list", "fp2025_start_0_limit_5")
+    tasks.list_journal_entries(DEMO, limit=5)
+    assert [call.request.url.path for call in respx_mock.calls] == ["/api/v1/journal/list.json"]
+    periods = replay_fixture("fiscalperiod_list", "default")
+    tasks.list_journal_entries(DEMO, fiscal_period_id=FP2025, limit=5)
+    assert [call.request.url.path for call in respx_mock.calls][1:] == [
+        "/api/v1/fiscalperiod/list.json",
+        "/api/v1/journal/list.json",
+    ]
+    assert (periods.call_count, route.call_count) == (1, 2)
+
+
+@pytest.mark.parametrize("fiscal_period_id", ["2", 2.0, True])
+def test_list_journal_entries_refuses_a_fiscal_period_id_that_is_no_whole_number(
+    respx_mock: respx.MockRouter, fiscal_period_id: typing.Any
+) -> None:
+    with pytest.raises(InvalidRequestError, match="fiscal_period_id must be a whole number"):
+        tasks.list_journal_entries(DEMO, fiscal_period_id=fiscal_period_id, limit=5)
+    assert not respx_mock.calls
+
+
+@pytest.mark.usefixtures("periods")
 def test_an_unknown_account_id_of_the_journal_is_refused(
     replay_fixture: ReplayFixture, fixtures_dir: Path
 ) -> None:
@@ -3828,6 +3927,8 @@ def test_an_unknown_id_filter_answers_an_empty_list(
     """The journal of 2025 and the orders of 2026, where the seed books them: no record matches."""
     wrapper = "journal_list" if task == "list_journal_entries" else "order_list"
     period = FP2025 if task == "list_journal_entries" else FP2026
+    if task == "list_journal_entries":
+        replay_fixture("fiscalperiod_list", "default")
     route = replay_fixture(wrapper, case)
     result = getattr(tasks, task)(DEMO, fiscal_period_id=period, start=0, limit=5, **arguments)
     assert sent_query(route) == recorded_query(recorded(fixtures_dir, wrapper, case))

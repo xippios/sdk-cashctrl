@@ -412,6 +412,7 @@ def test_an_export_takes_its_lists_parameters_and_columns(
 @pytest.mark.parametrize(("name", "case"), EXPORTS.items(), ids=EXPORTS.keys())
 def test_an_export_sends_every_filter_as_its_list_does(
     respx_mock: respx.MockRouter,
+    replay_fixture: ReplayFixture,
     tmp_path: Path,
     name: str,
     case: tuple[Callable[..., typing.Any], Callable[..., typing.Any], str],
@@ -421,6 +422,8 @@ def test_an_export_sends_every_filter_as_its_list_does(
     holds would page on and change what the test compares, the requests sent."""
     export, listing, module = case
     arguments = EVERY_FILTER[name]
+    if listing is tasks.list_journal_entries:
+        replay_fixture("fiscalperiod_list", "default")  # read first for fiscal_period_id
     listed = respx_mock.get(f"{BASE}/{module}/list.json").respond(
         200, json={"total": 0, "data": []}
     )

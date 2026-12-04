@@ -90,7 +90,13 @@ deletes costs one request more, two for a journal entry. The run of 2026-12-04 s
 report add three: two in ``test_get_report_data``, one in ``test_download_annual_report``.
 ``test_every_report_the_guard_passes_reads_as_report_data`` adds twenty: each of the 20
 reports of 2025 the guard passes, read through the wrapper, the tree being ``report_tree``'s
-one read (https://github.com/xippios/sdk-cashctrl/issues/79).
+one read (https://github.com/xippios/sdk-cashctrl/issues/79). ``list_journal_entries`` reads
+the fiscal periods before the list when it is given a ``fiscal_period_id``, which adds five:
+one in ``test_list_journal_entries``, two in ``test_journal_entry_create_update_delete``, its
+sweep and its search, and one each in
+``test_delete_journal_entry_refuses_an_entry_an_order_booked`` and
+``test_order_status_payment_delete``, which list the booked purchase entries
+(https://github.com/xippios/sdk-cashctrl/issues/148).
 """
 
 import json
