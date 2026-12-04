@@ -7,8 +7,10 @@ Each read test makes one call, but the reads, which first look an id up in a lis
 (account 1020 by number, the first journal entry, person and sales order),
 ``list_order_book_entries``, which first lists the purchase orders for one that books,
 ``get_report_data``, which first reads the report tree for the balance sheet's
-element id (the tree it keeps, so a payroll report of it is refused with no request),
-and ``get_fiscal_period``, which reads the 2026 period by id and the current one without.
+element id, then reads the balance sheet, two requests, since every report reads the tree
+before it, and refuses a payroll report of it after one, the tree again
+(https://github.com/xippios/sdk-cashctrl/issues/83), and ``get_fiscal_period``, which reads
+the 2026 period by id and the current one without.
 ``fiscal_periods`` looks the fiscal periods up once for the module: the API user's
 current period is 2025, and the orders are in 2026.
 
@@ -75,12 +77,17 @@ maps to ``NotFoundError`` on a ``read.pdf`` by ``ids``
 The report files (https://github.com/xippios/sdk-cashctrl/issues/45), their ids from the
 tree ``report_tree`` reads once: the balance sheet of 2025 and the system collection
 (``Jahresbericht`` in the seed) each as PDF and as Excel, and the annual report of 2025,
-each download reading the tree first; the payroll collection is refused after that read
-alone, and an element no report has is ``NotFoundError`` (``docs/upstream/OBSERVED.md``).
+each download reading the tree first, the annual report then the fiscal periods, which its
+``fiscal_period_id`` must be one of, three requests
+(https://github.com/xippios/sdk-cashctrl/issues/82); the payroll collection is refused after
+the tree's read alone, and an element no report has is ``NotFoundError``
+(``docs/upstream/OBSERVED.md``).
 
 Core's testing plugin prints the run's requests as ``requests sent by the live run: <n>``,
 the count in the log of ``live.yml`` that ``/release-prep`` cites. A leftover that a sweep
-deletes costs one request more, two for a journal entry.
+deletes costs one request more, two for a journal entry. The run of 2026-12-04 sent 106;
+0.7.0's reads of the tree before each report and of the fiscal periods before the annual
+report add three: two in ``test_get_report_data``, one in ``test_download_annual_report``.
 """
 
 import json
@@ -395,6 +402,7 @@ async def test_download_annual_report(
     assert result.data.bytes == dest.stat().st_size > 0
     assert media_type(result.data.content_type) == "application/pdf"
     assert result.meta.request == {"org": demo_org, "fiscalPeriodId": period}
+    assert result.meta.notes == [], "2025 is a period list_fiscal_periods lists"
 
 
 async def test_the_payroll_collection_is_refused_before_its_download(
@@ -541,7 +549,7 @@ async def test_get_report_data(demo_org: str, fiscal_periods: dict[str, int]) ->
     }
     assert result.meta.total == result.data.total == len(result.data.data) > 0
     assert all(isinstance(row, dict) and "text" in row for row in result.data.data)
-    # A payroll report of the same tree is refused before any request: the tree is kept.
+    # A payroll report of the same tree is refused after one request, the tree read again.
     (payroll, *_) = [
         node for top in tree.data for node in [top, *top.data] if node.type == "SALARY_LIST"
     ]

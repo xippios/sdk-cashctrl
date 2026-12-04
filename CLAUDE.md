@@ -47,10 +47,10 @@ docstrings of `_client.py` and `tests/test_org_lock.py` say how the package wire
   returns those names, nothing else; on a bound server, the bound organisation only.
 - `--org <name>` binds an MCP server (read or write) to one organisation through core's
   `main`, which binds a server to one tenant given `tenants=TENANTS` and calls `check_org`
-  after `TENANTS.require`: an undeclared name or a missing or malformed subdomain stops it
-  at startup (exit status 2). Core's `bind_tasks` binds `org` into every tool,
-  as the docstring of `tests/test_org_lock.py` says, so no tool of a bound server takes
-  `org`, and its instructions name the organisation. A call that still passes `org` is
+  after `TENANTS.require`: an undeclared name, a missing or malformed subdomain or a key
+  that is not set stops it at startup (exit status 2). Core's `bind_tasks` binds `org`
+  into every tool, as the docstring of `tests/test_org_lock.py` says, so no tool of a
+  bound server takes `org`, and its instructions name the organisation. A call that still passes `org` is
   refused by core's argument check before the tool runs (`tests/test_org_lock.py`). Core
   serves the write server over `--http` on a loopback `--host` only, unless
   `--allow-remote` is passed. The HTTP router has no lock: consumers pass `org`
@@ -60,9 +60,9 @@ docstrings of `_client.py` and `tests/test_org_lock.py` say how the package wire
   body names `cashctrl.com` instead of the organisation's host, so neither the quoted
   snippet nor `UpstreamError.body` carries it. Both servers are built and run by core's
   `build_server` and `main`, which raise the `httpx` and `httpcore` loggers to WARNING so
-  request URLs are never logged. The HTTP router does not: a consumer that logs at INFO
-  logs httpx's request URLs with the tenant host and should set the `httpx` logger to
-  WARNING, as the README says.
+  request URLs are never logged. For the HTTP router, which quiets no logger, the first
+  client `_build` makes installs `_NeutralHost` on those loggers, which writes
+  `cashctrl.com` for any host under it in their records, by pattern.
 - Isolation is by configuration: a deployment reaches exactly what its environment
   declares. Nothing is cross-tenant: no task, tool or helper spans organisations, and
   `TENANTS.names()` and `list_organisations` return names only.
@@ -192,8 +192,8 @@ stays out.
   refuses a value that survives the rewrite (How to record a fixture).
 - `get_report_data` refuses payroll and people reports before their data is requested:
   a type that starts with `SALARY_` or contains `PERSON`, or is `SETTLEMENT`,
-  `WITHHOLDING_TAX_SETTLEMENT`, `PEOPLE` or `ORG_CHART`, as the report tree it keeps per
-  organisation names it (`_report_type`). Other reports come back as sent, every key
+  `WITHHOLDING_TAX_SETTLEMENT`, `PEOPLE` or `ORG_CHART`, as the report tree read before
+  each report names it (`_report_type`). Other reports come back as sent, every key
   `ssn` or ending in `iban` dropped at any depth, in any case (`_report`).
 - A task that fetches them deliberately may return them and says so in its docstring.
   Files may carry them, at the caller's path, never in a result or a tool
