@@ -110,12 +110,14 @@ such tag becomes ``API:REDACTED``,
   ``person/list.json`` sends ``ssn`` and ``iban``, ``location/list.json`` ``iban`` and
   ``qrIban`` and ``order/document/read.json`` ``orgIban``, ``orgQrIban`` and
   ``recipientIban``, only ever seen ``null``; the others were never seen and are
-  scrubbed should they appear. The final check refuses any value under such a name but ``null``
-  or ``REDACTED``, whatever its type or shape: text behind an escaped field name, a
-  number, an array, an object; in a write's form body as a field (``ssn=...``) and
-  inside a JSON value (the ``iban`` of an item of ``bankAccounts``), which the raw-text
-  scrub does not reach, so such a write is not recorded. A compound name
-  (``publicHash``) is not scrubbed; it is written for review.
+  scrubbed should they appear. In a write's form body the same names are rewritten inside
+  each JSON value (``scrub_form_json``): the ``iban`` of an item of ``bankAccounts`` goes
+  to upstream as given and into the file as ``REDACTED``, the field encoded again as it
+  was sent. The final check refuses any value under such a name but ``null`` or
+  ``REDACTED``, whatever its type or shape: text behind an escaped field name, a number,
+  an array, an object; in a write's form body inside a JSON value and as a field
+  (``ssn=...``), which no scrub rewrites, so such a write is not recorded. A compound
+  name (``publicHash``) is not scrubbed; it is written for review.
 
 Nothing unscrubbed touches disk. The request goes through the demo organisation's own
 client with core's ``send_once``, which returns the answer whatever its final status, and
@@ -135,7 +137,8 @@ demo host (``<CASHCTRL_DEMO_SUBDOMAIN>.cashctrl.com``, in any case, IDNA or
 percent-encoded) becomes ``demo.cashctrl.com``, the host offline tests replay against, in
 the URL, the headers and both bodies; and ``scrub_text`` runs over the URL, every response header
 value and both bodies: every e-mail address becomes ``user@example.com``, every API user
-tag ``API:REDACTED`` and every token-like field's value ``REDACTED``. Its verify then
+tag ``API:REDACTED`` and every token-like field's value ``REDACTED``; last,
+``scrub_form_json`` does the same inside each JSON value of a write's form body. Its verify then
 searches the URL, every header name and value and both bodies, raw and, for a JSON body,
 every decoded string, for the demo host and the subdomain on its own, plain or
 percent-encoded, behind a JSON escape included, and refuses the fixture in its own words.
@@ -198,7 +201,7 @@ import sys
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qsl
+from urllib.parse import parse_qsl, quote_plus, unquote_plus
 
 import httpx
 from xippios.core import AsyncClient, KeyAuth, sync
@@ -826,6 +829,31 @@ def scrub_token_fields(text: str, replaced: list[str] | None = None) -> str:
     return _TOKEN_FIELD.sub(lambda match: _token_value(match, replaced), text)
 
 
+def scrub_form_json(body: str, replaced: list[str] | None = None) -> str:
+    """A write's form body with the token-like fields inside each JSON value made ``REDACTED``.
+
+    The raw-text scrub reads JSON, and in a form body a JSON value is percent-encoded
+    (``bankAccounts=%5B%7B%22iban%22%3A...``), so it never reaches the ``iban`` of a bank
+    account. Each field is decoded on its own; where its value is a JSON array or object,
+    ``scrub_token_fields`` rewrites it as it rewrites a JSON body, and the field is encoded
+    again as the write tools' client encoded it (``urlencode``, which takes ``quote_plus``).
+    Every other field keeps its bytes as sent. A plain field (``ssn=...``) and a value that
+    is no text (a number under ``iban``) are left for the final check, which refuses them.
+    Each value replaced is appended to ``replaced`` as ``scrub_token_fields`` notes it.
+    """
+    parts = body.split("&")
+    for index, part in enumerate(parts):
+        name, separator, value = part.partition("=")
+        decoded = unquote_plus(value)
+        is_json, document = _decoded(decoded)
+        if not separator or not is_json or not isinstance(document, list | dict):
+            continue
+        rewritten = scrub_token_fields(decoded, replaced)
+        if rewritten != decoded:
+            parts[index] = f"{name}={quote_plus(rewritten)}"
+    return "&".join(parts)
+
+
 def scrub_text(text: str, replaced: list[str] | None = None) -> str:
     """The recorder's own scrub: e-mail addresses, API user tags, token-like fields, identifiers.
 
@@ -911,7 +939,9 @@ class TenantScrub:
     - the request's host, in any letter case, in its IDNA form too where that differs,
       plain or percent-encoded, becomes ``host``, and the URL's host is set to it;
     - then ``text_rewrite`` (the recorder's ``scrub_text``) runs over the URL, every
-      response header value and both bodies.
+      response header value and both bodies;
+    - then ``form_rewrite`` (the recorder's ``scrub_form_json``) runs over the request body,
+      a write's form, whose JSON values the text hook cannot read.
 
     The key and its token are core's: its ``Scrub`` replaces a secret in its every form, a
     percent-encoding behind a JSON escape among them, and its verify searches every place
@@ -927,6 +957,8 @@ class TenantScrub:
         text_rewrite: The text hook applied after the host: it takes a text and a list,
             appends to the list each value it replaces, and returns the text rewritten, as
             ``scrub_text`` does.
+        form_rewrite: The hook applied to the request body last, in the same form, as
+            ``scrub_form_json`` is.
 
     Raises:
         ValueError: ``host`` is no plain host name or is the request's own host; the
@@ -940,6 +972,7 @@ class TenantScrub:
         subdomain: str,
         host: str = REPLAY_HOST,
         text_rewrite: Callable[[str, list[str]], str] | None = None,
+        form_rewrite: Callable[[str, list[str]], str] | None = None,
     ) -> None:
         if not _HOST_NAME.fullmatch(host):
             raise ValueError(
@@ -963,6 +996,7 @@ class TenantScrub:
             else None
         )
         self._rewrite = text_rewrite
+        self._form_rewrite = form_rewrite
 
     def text(self, text: str) -> str:
         """``text`` with the request's host made the placeholder."""
@@ -973,6 +1007,11 @@ class TenantScrub:
         """``text`` scrubbed, then passed through ``text_rewrite``, which notes in ``replaced``."""
         text = self.text(text)
         return self._rewrite(text, replaced) if self._rewrite is not None else text
+
+    def form(self, body: str, replaced: list[str]) -> str:
+        """The request body ``rewritten``, then passed through ``form_rewrite``, which notes too."""
+        text = self.rewritten(body, replaced)
+        return self._form_rewrite(text, replaced) if self._form_rewrite is not None else text
 
     def url(self, url: str, replaced: list[str]) -> str:
         """The URL scrubbed in one pass, its host set to the placeholder, then rewritten.
@@ -1000,7 +1039,7 @@ class TenantScrub:
         request = sent.model_copy(
             update={
                 "url": self.url(sent.url, noted),
-                "body": body if body is None or sent.body_base64 else self.rewritten(body, noted),
+                "body": body if body is None or sent.body_base64 else self.form(body, noted),
                 "content_type": None if sent.content_type is None else self.text(sent.content_type),
             }
         )
@@ -1088,7 +1127,12 @@ def scrubbed(response: httpx.Response, key: str, subdomain: str) -> Fixture:
             left as given) or the recorder's step did; the message names what and where,
             never a value.
     """
-    step = TenantScrub(response.request.url, subdomain=subdomain, text_rewrite=scrub_text)
+    step = TenantScrub(
+        response.request.url,
+        subdomain=subdomain,
+        text_rewrite=scrub_text,
+        form_rewrite=scrub_form_json,
+    )
     return fixture_from_response(response, scrub=scrub(key), rewrite=step.apply)
 
 
@@ -1101,9 +1145,13 @@ def redacted_a_secret(response: httpx.Response, written: Fixture, key: str, subd
     """
     if not key:
         return False
-    plain = TenantScrub(response.request.url, subdomain=subdomain, text_rewrite=scrub_text).rewrite(
-        fixture_from_response(response, scrub=Scrub())
+    step = TenantScrub(
+        response.request.url,
+        subdomain=subdomain,
+        text_rewrite=scrub_text,
+        form_rewrite=scrub_form_json,
     )
+    plain = step.rewrite(fixture_from_response(response, scrub=Scrub()))
     return plain.response != written.response
 
 
