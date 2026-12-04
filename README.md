@@ -307,6 +307,8 @@ beside and `columns`; and the report files `download_report`, one report of
 `get_report_data` takes, and `download_annual_report`, a PDF. Upstream serves XML only
 for a report that has an XML form, such as the VAT settlement, and validates it first: a
 report that fails the validation is refused with `RequestRejected` and its errors. The
+demo organisation's VAT settlement was answered with a server error instead, which raises
+`UpstreamError` (`docs/upstream/OBSERVED.md`). The
 order documents, the list files and the annual report take `lang`, `de`, `fr`, `it` or
 `en`, the language of the labels and texts upstream writes into the file; left out,
 nothing is sent and upstream writes its default. The report files take upstream's own
@@ -317,7 +319,9 @@ gives by keyword; nothing is read into the result, kept in memory or cached, and
 the file (`path`, `bytes`, `content_type`, `filename`, `retrieved_at`). A refusal
 raises and writes nothing, and a file already at `dest` stays as it was:
 `RequestRejected` for one CashCtrl sends as HTTP 200, `NotFoundError` for an unknown
-order or report id, which CashCtrl answers with HTTP 404.
+report id or an unknown order's PDF, which CashCtrl answers with HTTP 404. An unknown
+order's ZIP is no refusal: CashCtrl answers it with a ZIP at HTTP 200, which is written,
+so the ids come from `list_orders` (`docs/upstream/OBSERVED.md`).
 
 - **Cut at 100.** Upstream documents `limit` as the records a file holds, 100 when it is
   left out (the account export, like its list, takes no `limit`): read the list task's
@@ -437,7 +441,7 @@ files, is taken by the write tools and by the files but the report files, which 
 | `GET report/tree.json` (Get tree of reports) | `get_report_tree` | `cashctrl_get_report_tree` | available |
 | `GET report/element/data.json` (Read JSON data) | `get_report_data` | `cashctrl_get_report_data` | available; rows as upstream sends them; payroll and people reports refused |
 | `GET history/list.json` (List history) | `list_history` | `cashctrl_list_history` | available; paged; HTTP route is `POST` |
-| `GET order/document/read.pdf`, `read.zip` (Download PDF, ZIP) | `download_order_document` | none, Python only | available; one PDF, or a ZIP of one PDF per order, to `dest`; an invoice's QR-bill may carry the organisation's IBAN or QR-IBAN and the recipient's address |
+| `GET order/document/read.pdf`, `read.zip` (Download PDF, ZIP) | `download_order_document` | none, Python only | available; one PDF, or a ZIP of one PDF per order, to `dest`; a ZIP is served for an id no order has; an invoice's QR-bill may carry the organisation's IBAN or QR-IBAN and the recipient's address |
 | `GET journal/list.csv`, `list.xlsx`, `list.pdf` (Export to CSV, Excel, PDF) | `download_journal_entries` | none, Python only | available; a file to `dest`; `limit` sent as given, which the CSV file did not keep to |
 | `GET account/list.csv`, `list.xlsx`, `list.pdf` (Export to CSV, Excel, PDF) | `download_accounts` | none, Python only | available; a file to `dest`; every matching account |
 | `GET person/list.csv`, `list.xlsx`, `list.pdf`, `list.vcf` (Export to CSV, Excel, PDF, vCard) | `download_persons` | none, Python only | available; a file to `dest`; at most `limit`, upstream's default 100; upstream's default columns, without `ssn` and `iban`, unless `columns` names them; a vCard served whatever it holds |

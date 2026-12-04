@@ -8,9 +8,10 @@ Its documented parameters are those of ``report/element/data.json``, which
 ``report_element_data_params`` encodes: ``elementId`` (mandatory), and, optional,
 ``endDate``, ``fiscalPeriod``, ``language``, ``sort`` and ``startDate``. The file is written
 by ``_download.download``, which raises a refusal sent as HTTP 200, a validation error among
-them, instead of writing it. An ``elementId`` no report has is taken to be answered with
-HTTP 404, as the PDF's and the Excel file's are, which ``_client.classify`` raises as
-``NotFoundError``.
+them, instead of writing it. Its answer to the demo organisation's VAT settlement was a
+server error, HTTP 500, which core raises as ``UpstreamError`` after the read's retries,
+and its answer to an ``elementId`` no report has HTTP 404, which ``_client.classify``
+raises as ``NotFoundError`` (``docs/upstream/OBSERVED.md``).
 """
 
 import os
@@ -52,6 +53,8 @@ async def report_element_download_xml(
         NotFoundError: An ``elementId`` no report has (HTTP 404).
         RequestRejected: Upstream refused the download otherwise; ``dest`` is left as it
             was.
+        UpstreamError: Upstream answered a server error, as it did for the VAT
+            settlement; ``dest`` is left as it was.
     """
     params = report_element_data_params(
         element_id,

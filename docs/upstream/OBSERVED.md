@@ -341,11 +341,12 @@ Probe: 2026-10-23, 2026-11-17 and 2026-12-04, `GET account/read.json?id=99999999
 
 ### An unknown id on a file operation is HTTP 404
 
-`order/document/read.pdf` by `ids`, and a report element's or collection's `download.pdf`
-and `download.xlsx` by `elementId` or `collectionId`, answer an id no record has with
-HTTP 404, `text/plain;charset=utf-8`, `CashCtrl - 404 Not Found`, where the existing
-record's file is served. `_client.classify` raises `NotFoundError` there, the one 404 that
-is no unknown endpoint.
+`order/document/read.pdf` by `ids`, a report element's `download.pdf`, `download.xlsx`,
+`download.csv` and `download.xml` by `elementId`, and a report collection's
+`download.pdf`, `download.xlsx` and `download.csv` by `collectionId` answer an id no record
+has with HTTP 404, `text/plain;charset=utf-8`, `CashCtrl - 404 Not Found`, where the
+existing record's file is served. `_client.classify` raises `NotFoundError` there, the one
+404 that is no unknown endpoint. `order/document/read.zip` does not: see the next note.
 
 Probe: 2026-10-29, 2026-11-17 and 2026-11-21, `GET order/document/read.pdf`,
 `GET report/element/download.pdf`, `GET report/element/download.xlsx`,
@@ -357,7 +358,37 @@ the same run, and the element's PDF and the collection's Excel file in the live 
 `tests/fixtures/report_element_download_pdf/unknown_id.json`,
 `tests/fixtures/report_element_download_xlsx/unknown_id.json`,
 `tests/fixtures/report_collection_download_pdf/unknown_id.json` and
-`tests/fixtures/report_collection_download_xlsx/unknown_id.json`.
+`tests/fixtures/report_collection_download_xlsx/unknown_id.json`. The CSV and XML files
+were asked on 2026-12-04 for the same id, `GET report/element/download.csv`,
+`GET report/element/download.xml` and `GET report/collection/download.csv`; samples,
+recorded 2026-12-04: `tests/fixtures/report_element_download_csv/unknown_id.json`,
+`tests/fixtures/report_element_download_xml/unknown_id.json` and
+`tests/fixtures/report_collection_download_csv/unknown_id.json`.
+
+### An unknown order's ZIP is a ZIP at HTTP 200
+
+`order/document/read.zip` answers `ids` that name no order with HTTP 200 and
+`application/zip;charset=UTF-8`, a file like the one an existing order's documents come
+in, where `read.pdf` answers HTTP 404. No status tells the unknown id apart, so
+`download_order_document` writes the ZIP to `dest` and raises no `NotFoundError` for it;
+its entries were not read.
+
+Probe: 2026-12-04, `GET order/document/read.zip?ids=999999999`, one request,
+answered HTTP 200 with `application/zip;charset=UTF-8`, kept no answer: the recorder
+writes no file.
+
+### The VAT settlement's XML answered a server error
+
+`report/element/download.xml` for the VAT settlement of 2025, element 37 of the demo
+organisation's tree, fiscal period 2, answered HTTP 500 with a `text/html` error page,
+`HTTP Status 500 – Internal Server Error`, where the documentation describes a validation
+that refuses an XML file it cannot build. `download_report` raises the server error as
+`UpstreamError` and writes no file; whether the synthetic books or upstream caused it was
+not seen.
+
+Probe: 2026-12-04, `GET report/element/download.xml?elementId=37&fiscalPeriod=2`, one
+request; sample, recorded 2026-12-04:
+`tests/fixtures/report_element_download_xml/vat_settlement_2025.json`.
 
 ## Writes
 

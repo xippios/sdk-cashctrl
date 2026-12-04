@@ -6,9 +6,9 @@ CSV, "The IDs of one or multiple orders, comma-separated."), as ``read.pdf`` tak
 ``order_document_read_pdf_params`` encodes both. Each document is the order as upstream
 renders it for its recipient; an invoice's carries the QR-bill, with the organisation's IBAN
 or QR-IBAN and the recipient's address. The file is written by ``_download.download``, which
-raises a refusal sent as HTTP 200 instead of writing it. An id no order has is taken to be
-answered with HTTP 404, as ``read.pdf`` answers it, which ``_client.classify`` raises as
-``NotFoundError`` for a ``read.zip`` asked by ``ids``.
+raises a refusal sent as HTTP 200 instead of writing it. Its answer to an id no order has
+is a ZIP at HTTP 200, where ``read.pdf`` answers HTTP 404: no status tells it apart, so it is
+written like any other (``docs/upstream/OBSERVED.md``).
 """
 
 import os
@@ -34,9 +34,7 @@ async def order_document_read_zip(
         lang: ``lang``, the language of the documents, e.g. ``"de"``; not sent when ``None``.
 
     Raises:
-        NotFoundError: An id no order has (HTTP 404).
-        RequestRejected: Upstream refused the download otherwise; ``dest`` is left as it
-            was.
+        RequestRejected: Upstream refused the download; ``dest`` is left as it was.
     """
     params = order_document_read_pdf_params(ids, lang)
     return await download(org, params, dest, endpoint="order/document/read.zip")

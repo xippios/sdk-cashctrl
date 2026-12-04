@@ -1857,9 +1857,11 @@ async def download_order_document_async(
     gives, and is never read into a result, kept in memory or cached; no MCP tool or HTTP
     route serves it (``BULK_TASKS``), so where it goes is the caller's choice. ``data``
     describes it: ``path``, ``bytes``, ``content_type``, ``filename`` and
-    ``retrieved_at``. An id no order has raises ``NotFoundError`` (upstream answers it with
-    HTTP 404) and a refusal ``RequestRejected``; either way nothing is written, and a file
-    already at ``dest`` stays as it was.
+    ``retrieved_at``. In the PDF an id no order has raises ``NotFoundError`` (upstream
+    answers it with HTTP 404), but in the ZIP it does not: upstream answers it with a ZIP at
+    HTTP 200 like any other, which is written, so look the ids up in ``list_orders`` first.
+    A refusal raises ``RequestRejected``; then nothing is written, and a file already at
+    ``dest`` stays as it was.
 
     Args:
         org: A declared organisation name, e.g. ``demo``.
@@ -2407,7 +2409,9 @@ async def download_report_async(
     upstream's rendering, and no key is dropped from a file: the identifier drop of
     ``get_report_data`` cannot reach into a PDF, a workbook or a CSV file. Upstream offers
     the XML "only where an XML representation exists (e.g. the VAT settlement report)" and
-    validates it, so ``xml`` may raise ``RequestRejected`` with its validation errors. An
+    validates it, so ``xml`` may raise ``RequestRejected`` with its validation errors;
+    upstream answered the demo organisation's VAT settlement with a server error instead,
+    ``UpstreamError`` after the client's retries (``docs/upstream/OBSERVED.md``). An
     element the tree does not list is asked of upstream as given: an id no report has raises
     ``NotFoundError`` (HTTP 404), a refusal ``RequestRejected``;
     either way nothing is written, and a file already at ``dest`` stays as it was.
