@@ -70,12 +70,16 @@ Probe: 2026-10-23, `GET person/list.json` and `GET journal/list.json`, the recor
 ### Every answer carries `x-cashctrl-requests-left`
 
 Every answer carries the header `x-cashctrl-requests-left`, `299` on each one recorded, a
-401 included; its window and scope are not documented.
+401 included; its window and scope are not documented. It stayed at `299` over forty
+requests sent within 41 seconds, about one a second, the last a 401: it did not count
+down.
 
-Probe: 2026-10-23 and 2026-11-21, `GET account/list.json` with a wrong key and
-`GET report/element/download.pdf`; samples `tests/fixtures/account_list/wrong_key.json`,
-the 401 of 2026-10-23, and `tests/fixtures/report_element_download_pdf/unknown_id.json`,
-recorded 2026-11-21.
+Probe: 2026-10-23, 2026-11-21 and 2026-12-04, `GET account/list.json` with a wrong key,
+`GET report/element/download.pdf` and `GET location/list.json` with a wrong key; samples
+`tests/fixtures/account_list/wrong_key.json`, the 401 of 2026-10-23,
+`tests/fixtures/report_element_download_pdf/unknown_id.json`, recorded 2026-11-21, and
+`tests/fixtures/location_list/wrong_key.json`, the last of the forty requests of 2026-12-04,
+whose other recordings the notes on reports, lists and unknown ids below name.
 
 ### A `.json` answer is `application/json;charset=utf-8`
 
@@ -159,13 +163,30 @@ The answer with `UPDATE`, of `GET history/list.json` on 2026-10-27, kept no answ
 
 `report/tree.json` answers eight top-level nodes, each collection's elements nested under
 `data`, and marks one collection `isSystem`, `Jahresbericht`. `report/element/data.json`
-answers `{"total", "data", "properties"}`: `total` counts the top-level rows, `data` nests
-the rows under upstream's camelCase names with amounts as JSON numbers, and the rows differ
-by report type.
+answers `total`, counting the top-level rows, and `data`, the rows nested under upstream's
+camelCase names with amounts as JSON numbers; the rows differ by report type. Each of the
+twenty reports of the demo organisation's tree that `get_report_data` reads answers in one
+of four envelopes:
 
-Probe: 2026-10-27, `GET report/tree.json` and `GET report/element/data.json?elementId=1&fiscalPeriod=2`;
-samples `tests/fixtures/report_tree/default.json` and
-`tests/fixtures/report_element_data/balance_fp2025.json`.
+- `properties` with `columns`: `BALANCE`, `PLS`, `KEY_FIGURES`, `OPEN_DEBTORS`,
+  `OPEN_CREDITORS`, `TARGET`, `STATEMENTS`, `CHART_OF_ACCOUNTS`, `VAT_SETTLEMENT`,
+  `VAT_EVALUATION` and `VAT_JOURNAL`;
+- `properties` with `columns`, and `summary`, a totals row beside `data` (`cls` `summary`,
+  `text` `Total`), sent where `data` is empty too: `BALANCE_LIST` and `RESULT_BY_ARTICLE`;
+- `properties` with `chartConfig`, a chart's axes and series: `BALANCE_PROG_CHART`, one row
+  a month;
+- no `properties`: `BALANCE_SHARE_CHART`, `CASH_FLOW_CHART` and `RESULT_BY_ARTICLE_CHART`.
+
+Probe: 2026-10-27 and 2026-12-04, `GET report/tree.json`,
+`GET report/element/data.json?elementId=1&fiscalPeriod=2` and each of the other nineteen
+reports with `fiscalPeriod=2`; samples `tests/fixtures/report_tree/default.json` and
+`tests/fixtures/report_element_data/balance_fp2025.json`, recorded 2026-10-27, and one
+for each other envelope, `tests/fixtures/report_element_data/balance_list_11_fp2025.json`,
+`tests/fixtures/report_element_data/balance_prog_chart_16_fp2025.json` and
+`tests/fixtures/report_element_data/cash_flow_chart_21_fp2025.json`. The sixteen other
+answers for 2025, and the statements' and the chart of accounts' for January 2025, sent
+again since their answers for 2025 were over 40 KB, of `GET report/element/data.json` on
+2026-12-04, kept no answer: one fixture stands for each envelope.
 
 ## Reads
 
@@ -194,6 +215,74 @@ its balance at the end of 2025, and `tests/fixtures/account_list/only_active_fin
 The journal's and the order's lists without `fiscalPeriodId`, and the order list without
 `type`, of `GET journal/list.json` and `GET order/list.json` on 2026-10-23, kept no answer:
 their recordings send both.
+
+### A report without a period answers the current fiscal period
+
+`report/element/data.json` without `fiscalPeriod`, `startDate` and `endDate` answers for
+the API user's current fiscal period, as the journal list does: the balance sheet's columns
+are titled `01/01/2025` and `31/12/2025 (II)`, as for `fiscalPeriod=2`, 2025, which the
+seed run left the current period.
+
+Probe: 2026-10-27 and 2026-12-04, `GET report/element/data.json?elementId=1` and
+`GET report/element/data.json?elementId=1&fiscalPeriod=2`; samples
+`tests/fixtures/report_element_data/balance_no_period.json`, recorded 2026-12-04, and
+`tests/fixtures/report_element_data/balance_fp2025.json`, recorded 2026-10-27.
+
+### A report's reversed range is answered as sent
+
+`report/element/data.json` with a `startDate` after its `endDate` answers with the dates as
+sent, without a refusal: the balance sheet's opening column on the start, `30/09/2025`, its
+closing column on the end, `01/04/2025 (II)`.
+
+Probe: 2026-12-04, `GET report/element/data.json?elementId=1&startDate=2025-09-30&endDate=2025-04-01`;
+sample `tests/fixtures/report_element_data/balance_reversed_range.json`.
+
+### A report's one date alone is answered for that one day
+
+`report/element/data.json` with `startDate` alone or `endDate` alone answers for that one
+day, the opening and the closing column both on it, `01/07/2025` and `01/07/2025 (II)` for
+the start alone, `30/06/2025` and `30/06/2025 (II)` for the end alone, where a caller would
+expect a period open at its other end. `get_report_data` and the report files refuse one
+date without the other.
+
+Probe: 2026-12-04, `GET report/element/data.json?elementId=1&startDate=2025-07-01` and
+`GET report/element/data.json?elementId=1&endDate=2025-06-30`; samples
+`tests/fixtures/report_element_data/balance_start_date_only.json` and
+`tests/fixtures/report_element_data/balance_end_date_only.json`.
+
+### An unknown filter field, sort or column is left out
+
+`journal/list.json` answers a `filter` on a field it does not know (`noSuchField`) and a
+`sort` by one (`noSuchColumn`) as if neither were given: `total` 12, the year's entries, and
+the first page in the default order. `journal/list.csv` leaves a column it does not know
+out of the file: `columns` `title,noSuchColumn` wrote one column, `Description`, the label
+of `title`. The file held the twelve entries of 2025, with `limit` 5 sent. The other lists
+and files are assumed to answer alike.
+
+Probe: 2026-12-04, `GET journal/list.json` with `filter` and with `sort`, and
+`GET journal/list.csv`; samples `tests/fixtures/journal_list/unknown_filter_field.json` and
+`tests/fixtures/journal_list/unknown_sort.json`. The file, of
+`GET journal/list.csv?fiscalPeriodId=2&limit=5&columns=title,noSuchColumn` on 2026-12-04,
+kept no answer: the recorder writes no file.
+
+### An unknown id in a list's filter answers no record
+
+`order/list.json` answers an id no record has in `categoryId`, `statusId`, `personId` or
+`groupId` with `total` 0 and no record, and `journal/list.json` one in `associateId` alike.
+`journal/list.json` refuses an `accountId` no account has with HTTP 200, `success` false
+and `message` "This account does not exist.", and answers a `fiscalPeriodId` no period has
+for the current period, `total` 12 and the first page as for 2025.
+
+Probe: 2026-12-04, `GET order/list.json` with `fiscalPeriodId=1` and each of the four ids
+`999999999`, `GET journal/list.json` with `fiscalPeriodId=2` and `accountId` or
+`associateId` `999999999`, and `GET journal/list.json?fiscalPeriodId=999999999`; samples
+`tests/fixtures/order_list/unknown_category_id.json`,
+`tests/fixtures/order_list/unknown_status_id.json`,
+`tests/fixtures/order_list/unknown_person_id.json`,
+`tests/fixtures/order_list/unknown_group_id.json`,
+`tests/fixtures/journal_list/unknown_account_id.json`,
+`tests/fixtures/journal_list/unknown_associate_id.json` and
+`tests/fixtures/journal_list/unknown_fiscal_period_id.json`.
 
 ### The discovery lists
 
@@ -227,15 +316,23 @@ entry; samples `tests/fixtures/account_read/missing_id.json`,
 
 A `read.json` by an id no record has answers HTTP 200, `success` false and an
 `errorMessage` that names the record: "This account does not exist.", "This book entry does
-not exist.", "This fiscal period does not exist."; the text follows `lang`. A book entry's
-read after its order's delete answers the same.
+not exist.", "This fiscal period does not exist.", "This person does not exist.", and for
+an order "This document does not exist."; the text follows `lang`. A book entry's read
+after its order's delete answers the same. `order/document/read.json` sends the text under
+`message`, without `data`, and `order/bookentry/list.json`, which reads one order's book
+entries by the order's `id`, answers an id no order has as the document's read does.
 
-Probe: 2026-10-23 and 2026-11-17, `GET account/read.json?id=999999999`,
-`GET journal/read.json?id=999999999`, `GET fiscalperiod/read.json?id=999999999` and
-`GET order/bookentry/read.json`; samples `tests/fixtures/account_read/unknown_id.json`,
-`tests/fixtures/journal_read/unknown_id.json`,
-`tests/fixtures/fiscalperiod_read/unknown_id.json` and
-`tests/fixtures/order_bookentry_read/order_deleted.json`. The currency's, of
+Probe: 2026-10-23, 2026-11-17 and 2026-12-04, `GET account/read.json?id=999999999`,
+`GET journal/read.json?id=999999999`, `GET fiscalperiod/read.json?id=999999999`,
+`GET order/bookentry/read.json`, `GET person/read.json?id=999999999`,
+`GET order/read.json?id=999999999`, `GET order/document/read.json?id=999999999` and
+`GET order/bookentry/list.json?id=999999999`; samples
+`tests/fixtures/account_read/unknown_id.json`, `tests/fixtures/journal_read/unknown_id.json`,
+`tests/fixtures/fiscalperiod_read/unknown_id.json`,
+`tests/fixtures/order_bookentry_read/order_deleted.json`,
+`tests/fixtures/person_read/unknown_id.json`, `tests/fixtures/order_read/unknown_id.json`,
+`tests/fixtures/order_document_read/unknown_id.json` and
+`tests/fixtures/order_bookentry_list/unknown_order.json`. The currency's, of
 `GET currency/read.json?id=999999999` on 2026-10-23, kept no answer.
 
 ### An unknown id on a file operation is HTTP 404

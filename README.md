@@ -432,7 +432,11 @@ files, is not exposed yet: no task takes it
 `list_accounts` checks `dir` (`ASC`, `DESC`) and each filter's `comparison` (`eq`, `like`,
 `gt`, `lt`) before anything is sent, since upstream silently ignores values it does not
 know; both are typed as these value sets, so the tool schema lists them. A filter is a
-`Filter` or, from Python, a mapping with the same keys.
+`Filter` or, from Python, a mapping with the same keys. A filter's `field`, `sort` and a
+list file's `columns` name fields of the list's own `list.json` as upstream spells them
+(`dateAdded`, not `date_added`), which the documentation does not list, so they are not
+checked: upstream answers a filter or a sort by a name it does not know as if it were not
+given, and leaves the name out of a file (`docs/upstream/OBSERVED.md`).
 
 The paged lists (`list_journal_entries`, `list_persons`, `list_orders`, `list_history`)
 take `start` (default 0) and `limit`. With `limit` they return one page of at most
@@ -471,11 +475,14 @@ has none. `list_history` is the audit log, newest first: who changed what and wh
 `get_report_tree` lists the organisation's reports, collections of report elements;
 `get_report_data` reads one element (`element_id`, a balance sheet, a profit and loss
 statement, a VAT settlement, ...) for `fiscal_period` or for `start_date` to
-`end_date`. Giving the fiscal period and a date is refused before anything is sent:
-upstream derives the dates from the period and would ignore the ones given. The report
-comes back as upstream sends it (`data`, the rows, nested; `properties`, the columns
-shown; `total`), under upstream's camelCase names and with amounts as JSON numbers: the
-documentation gives no schema, and the rows differ by report type. Payroll and people
+`end_date`, or without either for the API user's current fiscal period. Giving the fiscal
+period and a date is refused before anything is sent, since upstream derives the dates
+from the period and would ignore the ones given, and so is one date without the other,
+which upstream answers for that one day: the same date twice asks for it. The report
+comes back as upstream sends it (`data`, the rows, nested; `summary`, the totals row some
+reports send; `properties`, the columns shown; `total`), under upstream's camelCase names
+and with amounts as JSON numbers: the documentation gives no schema, and the rows differ
+by report type, in one of four envelopes (`docs/upstream/OBSERVED.md`). Payroll and people
 reports, which carry personal data under undocumented names, are refused before their
 data is requested: every report whose type (as `get_report_tree` shows it) starts with
 `SALARY_` or contains `PERSON`, or is `SETTLEMENT`, `WITHHOLDING_TAX_SETTLEMENT`,

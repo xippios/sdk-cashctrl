@@ -480,8 +480,11 @@ def _check_list_arguments(
     the orders' ``type`` or a list file's ``format``) holds the value given. Paging is
     the task's own: ``start`` is a whole number of at least 0, ``limit`` one of at least
     1. A list file's ``columns`` is a list of at least one name, none holding the comma
-    that separates them. Column names in ``sort``, ``Filter.field`` and ``columns`` are
-    not documented, so they are not checked. The parameter types say
+    that separates them. The names in ``sort``, ``Filter.field`` and ``columns`` are the
+    fields of the list's own ``list.json``, which the documentation does not list, so they
+    are not checked: upstream answers a filter or a sort by a name it does not know as if
+    it were not given, and leaves the name out of a file (``docs/upstream/OBSERVED.md``).
+    The parameter types say
     the same, so the MCP and HTTP adapters refuse a wrong value before the task runs;
     this check is for Python callers, whose arguments nothing else validates. The checks
     run in that order, and the first problem found is refused.
@@ -635,9 +638,10 @@ async def list_accounts_async(
         org: A declared organisation name, e.g. ``demo``.
         query: Full-text search, e.g. ``"Finanz"``.
         filter: Filters that must all match, each with ``comparison`` (``eq``, ``like``,
-            ``gt`` or ``lt``; ``like`` when left out), ``field`` (a column of the list,
-            e.g. ``number``) and ``value`` (a text, or a list of texts of which any may
-            match), e.g. ``[{"comparison": "eq", "field": "number", "value": "1020"}]``.
+            ``gt`` or ``lt``; ``like`` when left out), ``field`` (a field of
+            ``account/list.json`` as upstream spells it, e.g. ``number``; upstream ignores
+            one it does not know) and ``value`` (a text, or a list of texts of which any
+            may match), e.g. ``[{"comparison": "eq", "field": "number", "value": "1020"}]``.
             From Python, these mappings or ``Filter`` objects, e.g.
             ``[Filter(comparison="eq", field="number", value="1020")]``.
         category_id: Only the accounts of one account category, e.g. ``1``.
@@ -647,7 +651,8 @@ async def list_accounts_async(
         only_active: ``true`` to leave out inactive accounts.
         only_cost_centers: ``true`` to list only accounts with cost centers.
         only_notes: ``true`` to list only accounts with notes.
-        sort: The column to sort by, e.g. ``number`` (upstream's default) or ``name``.
+        sort: The field to sort by, as the list's ``list.json`` spells it, e.g.
+            ``number`` (upstream's default) or ``name``; upstream ignores one it does not know.
         dir: ``ASC`` (upstream's default) or ``DESC``.
     """
     filters = _check_list_arguments(dir=dir, filter=filter, texts={"query": query, "sort": sort})
@@ -740,16 +745,19 @@ async def list_journal_entries_async(
         fiscal_period_id: The fiscal period, an ``id`` from ``list_fiscal_periods``,
             e.g. ``2``. When left out, upstream uses the API user's current period,
             server-side state that ``fiscalperiod/switch.json`` changes, which
-            ``meta.request`` does not show and ``meta.notes`` says.
+            ``meta.request`` does not show and ``meta.notes`` says; an id no fiscal period
+            has answers that period too.
         account_id: Only the entries that book to one account, an ``id`` from
-            ``list_accounts`` (not the account number), e.g. ``3``.
+            ``list_accounts`` (not the account number), e.g. ``3``; an id no account has
+            is refused, ``RequestRejected``.
         associate_id: Only the entries that name one person, an ``id`` from
-            ``list_persons``, e.g. ``8``.
+            ``list_persons``, e.g. ``8``; an id no person has answers no entry.
         query: Full-text search, e.g. ``"Miete"``.
         filter: Filters that must all match, each with ``comparison`` (``eq``, ``like``,
-            ``gt`` or ``lt``; ``like`` when left out), ``field`` (a column of the list,
-            e.g. ``reference``) and ``value`` (a text, or a list of texts of which any
-            may match), e.g.
+            ``gt`` or ``lt``; ``like`` when left out), ``field`` (a field of
+            ``journal/list.json`` as upstream spells it, e.g. ``reference``; upstream
+            ignores one it does not know) and ``value`` (a text, or a list of texts of which
+            any may match), e.g.
             ``[{"comparison": "eq", "field": "reference", "value": "RE-2025-003"}]``.
             Each ``comparison`` is checked first, since upstream ignores one it does not know.
         only_collective: ``true`` for collective entries only.
@@ -761,7 +769,8 @@ async def list_journal_entries_async(
         only_salary: ``true`` for salary entries only.
         only_sales: ``true`` for entries booked by sales orders only.
         only_untaxed: ``true`` for untaxed entries only.
-        sort: The column to sort by, e.g. ``dateAdded`` (upstream's default).
+        sort: The field to sort by, as the list's ``list.json`` spells it, e.g.
+            ``dateAdded`` (upstream's default); upstream ignores one it does not know.
         dir: ``DESC`` (upstream's default) or ``ASC``, checked first, since upstream
             ignores a value it does not know.
         start: The offset of the first entry, ``0`` (the default) for the first page;
@@ -872,8 +881,9 @@ async def list_persons_async(
         org: A declared organisation name, e.g. ``demo``.
         query: Full-text search, e.g. ``"Muster"``.
         filter: Filters that must all match, each with ``comparison`` (``eq``, ``like``,
-            ``gt`` or ``lt``; ``like`` when left out), ``field`` (a column of the list,
-            e.g. ``city``) and ``value`` (a text, or a list of texts of which any may
+            ``gt`` or ``lt``; ``like`` when left out), ``field`` (a field of
+            ``person/list.json`` as upstream spells it, e.g. ``city``; upstream ignores one
+            it does not know) and ``value`` (a text, or a list of texts of which any may
             match), e.g. ``[{"comparison": "eq", "field": "city", "value": "Basel"}]``.
             Each ``comparison`` is checked first, since upstream ignores one it does not know.
         category_id: Only the persons of one person category, e.g. ``1``.
@@ -888,7 +898,8 @@ async def list_persons_async(
         only_with_images: ``true`` for persons with images only.
         only_without_category: ``true`` for persons without a category only.
         only_without_role: ``true`` for persons without a role only.
-        sort: The column to sort by, e.g. ``name`` (upstream's default) or ``nr``.
+        sort: The field to sort by, as the list's ``list.json`` spells it, e.g.
+            ``name`` (upstream's default) or ``nr``; upstream ignores one it does not know.
         dir: ``ASC`` (upstream's default) or ``DESC``, checked first, since upstream
             ignores a value it does not know.
         start: The offset of the first person, ``0`` (the default) for the first page;
@@ -998,20 +1009,23 @@ async def list_orders_async(
             ``meta.request`` does not show and ``meta.notes`` says.
         query: Full-text search, e.g. ``"Büromöbel"``.
         filter: Filters that must all match, each with ``comparison`` (``eq``, ``like``,
-            ``gt`` or ``lt``; ``like`` when left out), ``field`` (a column of the list,
-            e.g. ``nr``) and ``value`` (a text, or a list of texts of which any may
+            ``gt`` or ``lt``; ``like`` when left out), ``field`` (a field of
+            ``order/list.json`` as upstream spells it, e.g. ``nr``; upstream ignores one it
+            does not know) and ``value`` (a text, or a list of texts of which any may
             match), e.g. ``[{"comparison": "eq", "field": "nr", "value": "RE-2026-101"}]``.
             Each ``comparison`` is checked first, since upstream ignores one it does not know.
         category_id: Only the orders of one order category, e.g. ``4``.
         status_id: Only the orders in one status, e.g. ``12``.
         person_id: Only the orders of one person, an ``id`` from ``list_persons``,
             e.g. ``10``.
-        group_id: Only the orders of one order group (dossier), e.g. ``3``.
+        group_id: Only the orders of one order group (dossier), e.g. ``3``. An id that
+            no category, status, person or group has answers no order, ``total`` 0.
         only_open: ``true`` for open orders only (a status like Open, not Paid).
         only_overdue: ``true`` for orders past their due date only.
         only_cost_centers: ``true`` for orders with cost centers only.
         only_notes: ``true`` for orders with notes only.
-        sort: The column to sort by, e.g. ``date`` (upstream's default) or ``nr``.
+        sort: The field to sort by, as the list's ``list.json`` spells it, e.g.
+            ``date`` (upstream's default) or ``nr``; upstream ignores one it does not know.
         dir: ``DESC`` (upstream's default) or ``ASC``, checked first, since upstream
             ignores a value it does not know.
         start: The offset of the first order, ``0`` (the default) for the first page;
@@ -1189,9 +1203,10 @@ async def list_history_async(
         statement_id: Only the history of one salary statement, its id, e.g. ``4``.
         query: Full-text search, e.g. ``"EK-2026-001"``.
         filter: Filters that must all match, each with ``comparison`` (``eq``, ``like``,
-            ``gt`` or ``lt``; ``like`` when left out), ``field`` (a column of the list,
-            e.g. ``changeType``) and ``value`` (a text, or a list of texts of which any
-            may match), e.g.
+            ``gt`` or ``lt``; ``like`` when left out), ``field`` (a field of
+            ``history/list.json`` as upstream spells it, e.g. ``changeType``; upstream
+            ignores one it does not know) and ``value`` (a text, or a list of texts of which
+            any may match), e.g.
             ``[{"comparison": "eq", "field": "changeType", "value": "CREATE"}]``.
             Each ``comparison`` is checked first, since upstream ignores one it does not know.
         dir: ``DESC`` (upstream's default, newest first) or ``ASC``, checked first,
@@ -1390,16 +1405,19 @@ async def list_cost_centers_async(
         org: A declared organisation name, e.g. ``demo``.
         query: Full-text search, e.g. ``"Projekt"``.
         filter: Filters that must all match, each with ``comparison`` (``eq``, ``like``,
-            ``gt`` or ``lt``; ``like`` when left out), ``field`` (a column of the list,
-            e.g. ``number``) and ``value`` (a text, or a list of texts of which any may
-            match), e.g. ``[{"comparison": "eq", "field": "number", "value": "100"}]``.
+            ``gt`` or ``lt``; ``like`` when left out), ``field`` (a field of
+            ``account/costcenter/list.json`` as upstream spells it, e.g. ``number``;
+            upstream ignores one it does not know) and ``value`` (a text, or a list of texts
+            of which any may match), e.g.
+            ``[{"comparison": "eq", "field": "number", "value": "100"}]``.
         category_id: Only the cost centers of one cost center category, e.g. ``1``.
         fiscal_period_id: The fiscal period whose balances are returned, an ``id`` from
             ``list_fiscal_periods``, e.g. ``2``; the current fiscal period, assumed, when
             left out, as ``meta.notes`` then says.
         only_active: ``true`` to leave out inactive cost centers.
         only_notes: ``true`` to list only cost centers with notes.
-        sort: The column to sort by, e.g. ``number`` (upstream's default) or ``name``.
+        sort: The field to sort by, as the list's ``list.json`` spells it, e.g.
+            ``number`` (upstream's default) or ``name``; upstream ignores one it does not know.
         dir: ``ASC`` (upstream's default) or ``DESC``.
     """
     filters = _check_list_arguments(dir=dir, filter=filter, texts={"query": query, "sort": sort})
@@ -1869,7 +1887,7 @@ async def download_journal_entries_async(
             ``[{"comparison": "eq", "field": "reference", "value": "RE-2025-003"}]``.
         columns: The columns of the file, field names of ``journal/list.json`` as upstream
             spells them, e.g. ``["dateAdded", "title", "amount"]``; upstream's own when
-            left out.
+            left out, and a name it does not know left out of the file.
         only_collective: ``True`` for collective entries only.
         only_cost_centers: ``True`` for entries with cost centers only.
         only_imported: ``True`` for imported entries only.
@@ -1879,7 +1897,8 @@ async def download_journal_entries_async(
         only_salary: ``True`` for salary entries only.
         only_sales: ``True`` for entries booked by sales orders only.
         only_untaxed: ``True`` for untaxed entries only.
-        sort: The column to sort by, e.g. ``dateAdded`` (upstream's default).
+        sort: The field to sort by, as the list's ``list.json`` spells it, e.g.
+            ``dateAdded`` (upstream's default); upstream ignores one it does not know.
         dir: ``DESC`` (upstream's default) or ``ASC``.
         start: The offset of the first entry, e.g. ``100``; upstream's default is 0.
         limit: The most entries the file holds, e.g. ``500``; upstream's default is 100.
@@ -1965,7 +1984,7 @@ async def download_accounts_async(
             ``[{"comparison": "eq", "field": "number", "value": "1020"}]``.
         columns: The columns of the file, field names of ``account/list.json`` as upstream
             spells them, e.g. ``["number", "name", "endAmount"]``; upstream's own when
-            left out.
+            left out, and a name it does not know left out of the file.
         category_id: Only the accounts of one account category, e.g. ``1``.
         fiscal_period_id: The fiscal period whose balances the file shows, an ``id``
             from ``list_fiscal_periods``, e.g. ``2``; the current one when left out, as
@@ -1973,7 +1992,8 @@ async def download_accounts_async(
         only_active: ``True`` to leave out inactive accounts.
         only_cost_centers: ``True`` to export only accounts with cost centers.
         only_notes: ``True`` to export only accounts with notes.
-        sort: The column to sort by, e.g. ``number`` (upstream's default) or ``name``.
+        sort: The field to sort by, as the list's ``list.json`` spells it, e.g.
+            ``number`` (upstream's default) or ``name``; upstream ignores one it does not know.
         dir: ``ASC`` (upstream's default) or ``DESC``.
     """
     filters = _check_list_arguments(
@@ -2064,7 +2084,8 @@ async def download_persons_async(
             ``[{"comparison": "eq", "field": "city", "value": "Basel"}]``.
         columns: The columns of the file, field names of ``person/list.json`` as upstream
             spells them, e.g. ``["nr", "name", "city"]``; upstream's default columns
-            when left out, without ``ssn`` and ``iban``.
+            when left out, without ``ssn`` and ``iban``, and a name it does not know left
+            out of the file.
         category_id: Only the persons of one person category, e.g. ``1``.
         only_active: ``True`` to leave out inactive persons.
         only_customers: ``True`` for customers only.
@@ -2076,7 +2097,8 @@ async def download_persons_async(
         only_with_images: ``True`` for persons with images only.
         only_without_category: ``True`` for persons without a category only.
         only_without_role: ``True`` for persons without a role only.
-        sort: The column to sort by, e.g. ``name`` (upstream's default) or ``nr``.
+        sort: The field to sort by, as the list's ``list.json`` spells it, e.g.
+            ``name`` (upstream's default) or ``nr``; upstream ignores one it does not know.
         dir: ``ASC`` (upstream's default) or ``DESC``.
         start: The offset of the first person, e.g. ``100``; upstream's default is 0.
         limit: The most persons the file holds, e.g. ``500``; upstream's default is 100.
@@ -2175,7 +2197,8 @@ async def download_orders_async(
         filter: Filters that must all match, as ``list_orders`` takes them, e.g.
             ``[{"comparison": "eq", "field": "nr", "value": "RE-2026-101"}]``.
         columns: The columns of the file, field names of ``order/list.json`` as upstream
-            spells them, e.g. ``["nr", "date", "total"]``; upstream's own when left out.
+            spells them, e.g. ``["nr", "date", "total"]``; upstream's own when left out,
+            and a name it does not know left out of the file.
         category_id: Only the orders of one order category, e.g. ``4``.
         status_id: Only the orders in one status, e.g. ``12``.
         person_id: Only the orders of one person, an ``id`` from ``list_persons``,
@@ -2185,7 +2208,8 @@ async def download_orders_async(
         only_overdue: ``True`` for orders past their due date only.
         only_cost_centers: ``True`` for orders with cost centers only.
         only_notes: ``True`` for orders with notes only.
-        sort: The column to sort by, e.g. ``date`` (upstream's default) or ``nr``.
+        sort: The field to sort by, as the list's ``list.json`` spells it, e.g.
+            ``date`` (upstream's default) or ``nr``; upstream ignores one it does not know.
         dir: ``DESC`` (upstream's default) or ``ASC``.
         start: The offset of the first order, e.g. ``100``; upstream's default is 0.
         limit: The most orders the file holds, e.g. ``500``; upstream's default is 100.

@@ -399,7 +399,9 @@ class Filter(UpstreamModel):
         comparison: ``eq``, ``like``, ``gt`` or ``lt`` (``Comparison``); upstream's default
             is ``like``. Upstream would ignore an unknown one, so the type refuses it, and
             the tasks check it again before anything is sent.
-        field: The name of the column to filter by, as the list names it (``number``).
+        field: A field of the list's own ``list.json`` as upstream spells it (``number``,
+            ``dateAdded``); upstream answers a filter on a field it does not know as if it
+            were not given.
         value: Text to filter by, or a list of texts of which any may match (OR).
     """
 
