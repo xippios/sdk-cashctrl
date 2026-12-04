@@ -1,0 +1,41 @@
+{
+  "recorded_at": "2026-12-04T14:30:30.026512Z",
+  "request": {
+    "body": null,
+    "body_base64": false,
+    "content_type": null,
+    "method": "GET",
+    "url": "https://demo.cashctrl.com/api/v1/person/read.json?id=999999999"
+  },
+  "response": {
+    "body": "{\"success\":false,\"errorMessage\":\"This person does not exist.\",\"data\":null}",
+    "body_base64": false,
+    "headers": [
+      [
+        "cache-control",
+        "must-revalidate"
+      ],
+      [
+        "content-type",
+        "application/json;charset=utf-8"
+      ],
+      [
+        "date",
+        "Fri, 04 Dec 2026 14:30:31 GMT"
+      ],
+      [
+        "etag",
+        "\"1796069196179\""
+      ],
+      [
+        "via",
+        "1.1 Caddy"
+      ],
+      [
+        "x-cashctrl-requests-left",
+        "299"
+      ]
+    ],
+    "status": 200
+  }
+}

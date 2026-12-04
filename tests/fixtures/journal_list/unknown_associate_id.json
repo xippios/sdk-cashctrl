@@ -1,0 +1,41 @@
+{
+  "recorded_at": "2026-12-04T14:30:40.187119Z",
+  "request": {
+    "body": null,
+    "body_base64": false,
+    "content_type": null,
+    "method": "GET",
+    "url": "https://demo.cashctrl.com/api/v1/journal/list.json?associateId=999999999&fiscalPeriodId=2&start=0&limit=5"
+  },
+  "response": {
+    "body": "{\"total\":0,\"data\":[]}",
+    "body_base64": false,
+    "headers": [
+      [
+        "cache-control",
+        "must-revalidate"
+      ],
+      [
+        "content-type",
+        "application/json;charset=utf-8"
+      ],
+      [
+        "date",
+        "Fri, 04 Dec 2026 14:30:40 GMT"
+      ],
+      [
+        "etag",
+        "\"1796069196179\""
+      ],
+      [
+        "via",
+        "1.1 Caddy"
+      ],
+      [
+        "x-cashctrl-requests-left",
+        "299"
+      ]
+    ],
+    "status": 200
+  }
+}

@@ -1192,6 +1192,16 @@ def test_a_report_files_refusal_sent_as_http_200_is_raised_and_removed(
         ),
         ("download_report", {"sort": 3}, "sort must be a string, not int"),
         (
+            "download_report",
+            {"start_date": date(2025, 7, 1)},
+            "give start_date and end_date together, the same date twice for one day",
+        ),
+        (
+            "download_report_collection",
+            {"end_date": date(2025, 6, 30)},
+            "give start_date and end_date together, the same date twice for one day",
+        ),
+        (
             "download_report_collection",
             {"collection_id": True},
             "collection_id must be a whole number, not True",

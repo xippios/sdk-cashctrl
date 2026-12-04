@@ -88,6 +88,9 @@ the count in the log of ``live.yml`` that ``/release-prep`` cites. A leftover th
 deletes costs one request more, two for a journal entry. The run of 2026-12-04 sent 106;
 0.7.0's reads of the tree before each report and of the fiscal periods before the annual
 report add three: two in ``test_get_report_data``, one in ``test_download_annual_report``.
+``test_every_report_the_guard_passes_reads_as_report_data`` adds twenty: each of the 20
+reports of 2025 the guard passes, read through the wrapper, the tree being ``report_tree``'s
+one read (https://github.com/xippios/sdk-cashctrl/issues/79).
 """
 
 import json
@@ -113,6 +116,7 @@ from xippios.cashctrl.models import (
     PaymentType,
     PersonDetail,
     PersonDetailProjection,
+    ReportData,
     ReportFormat,
     ReportTreeNode,
     WritePreview,
@@ -556,6 +560,29 @@ async def test_get_report_data(demo_org: str, fiscal_periods: dict[str, int]) ->
     assert payroll.element_id is not None
     with pytest.raises(InvalidRequestError, match="is of type SALARY_LIST"):
         await tasks.get_report_data_async(demo_org, payroll.element_id, fiscal_period=period)
+
+
+async def test_every_report_the_guard_passes_reads_as_report_data(
+    demo_org: str, fiscal_periods: dict[str, int], report_tree: list[ReportTreeNode]
+) -> None:
+    # Each report of 2025 the guard passes, through the wrapper, one request each, the tree
+    # the module's one read (https://github.com/xippios/sdk-cashctrl/issues/79).
+    passed = [
+        node
+        for node in report_tree
+        if node.element_id is not None
+        and node.type is not None
+        and not tasks._is_refused_report_type(node.type)
+    ]
+    assert len(passed) == 20
+    for node in passed:
+        assert node.element_id is not None
+        answer = await api.report_element_data(
+            demo_org, node.element_id, fiscal_period=fiscal_periods["2025"]
+        )
+        report = answer.payload
+        assert isinstance(report, ReportData), node.type
+        assert report.total == len(report.data), node.type
 
 
 def marked(text: str | None, nr: str | None = None) -> bool:
