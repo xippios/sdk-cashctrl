@@ -1,8 +1,13 @@
 """CashCtrl's error shapes: the classify hook, RequestRejected, and the recorded refusals."""
 
 import gzip
+import importlib.util
 import json
 import logging
+import os
+import re
+import subprocess
+import sys
 from collections.abc import Callable
 from pathlib import Path
 
@@ -22,7 +27,7 @@ from xippios.core import (
 )
 from xippios.core.testing import fixture_path, load_fixture, response_from_fixture, sent_query
 
-from xippios.cashctrl._client import DEMO, TENANTS, classify, client_for
+from xippios.cashctrl._client import _LOGGERS, DEMO, TENANTS, classify, client_for
 from xippios.cashctrl.errors import FieldError, RequestRejected
 
 pytestmark = pytest.mark.anyio
@@ -535,10 +540,45 @@ async def test_a_transport_error_does_not_name_the_subdomain(
 # rewrites any host under cashctrl.com in their records, as classify does in an error body, so
 # an application that logs at INFO, or httpcore's DEBUG, names no organisation's subdomain.
 
-HTTPCORE_LOGGERS = sorted(
-    name for name in logging.root.manager.loggerDict if name.startswith("httpcore.")
-)
-"""httpcore's loggers, which httpx imports: ``httpcore.connection``, ``httpcore.http11``, ..."""
+
+def _loggers_created_by(*packages: str) -> set[str]:
+    """The names that ``packages`` pass to ``logging.getLogger``, read from their files.
+
+    Read as text, so a logger counts whether or not its module was imported: httpx imports
+    httpcore only to make a transport, and httpcore's ``http2`` and ``socks`` modules import
+    only with ``h2`` and ``socksio`` installed.
+    """
+    names: set[str] = set()
+    for package in packages:
+        spec = importlib.util.find_spec(package)
+        assert spec is not None, package
+        assert spec.submodule_search_locations, package
+        for location in spec.submodule_search_locations:
+            for path in Path(location).rglob("*.py"):
+                text = path.read_text(encoding="utf-8")
+                names.update(re.findall(r'getLogger\(\s*"([^"]+)"\s*\)', text))
+    return names
+
+
+LOGGERS = sorted(_loggers_created_by("httpx", "httpcore"))
+"""httpx's logger and httpcore's: ``httpx``, ``httpcore.connection``, ``httpcore.http11``, ..."""
+
+FRESH_PROCESS = """
+import logging
+import sys
+
+import httpx
+
+from xippios.cashctrl._client import client_for
+
+client_for("xa")
+assert "httpcore" not in sys.modules, "httpcore was imported before httpx made a transport"
+logging.basicConfig(level=logging.DEBUG, format="%(message)s", stream=sys.stdout)
+httpx.HTTPTransport()
+for name in ("httpcore.connection", "httpcore.http11", "httpcore.proxy"):
+    logging.getLogger(name).debug("connect_tcp.started host=%r port=443", sys.argv[1])
+"""
+"""A new interpreter's first client, then the transport httpx makes, which imports httpcore."""
 
 
 def test_a_router_that_logs_at_info_names_no_host(
@@ -567,7 +607,7 @@ def test_a_router_that_logs_at_info_names_no_host(
     assert TENANT not in caplog.text.lower()
 
 
-@pytest.mark.parametrize("name", ["httpx", *HTTPCORE_LOGGERS])
+@pytest.mark.parametrize("name", LOGGERS)
 def test_every_record_of_httpx_and_httpcore_names_no_host(
     tenant: str, caplog: pytest.LogCaptureFixture, name: str
 ) -> None:
@@ -591,8 +631,33 @@ def test_every_record_of_httpx_and_httpcore_names_no_host(
     ]
 
 
-def test_httpx_imports_the_httpcore_loggers_it_logs_through() -> None:
-    assert {"httpcore.connection", "httpcore.http11"} <= set(HTTPCORE_LOGGERS)
+def test_the_filter_goes_on_every_logger_that_httpx_and_httpcore_create() -> None:
+    assert {"httpx", "httpcore.connection", "httpcore.http11"} <= set(LOGGERS)
+    assert sorted(_LOGGERS) == LOGGERS
+
+
+def test_the_first_client_of_a_new_process_names_no_host_in_httpcore_s_records() -> None:
+    """httpcore's loggers, created after the first client, carry the filter from their start.
+
+    In a new interpreter httpx imports httpcore only when it makes a transport, after the
+    first client is built, where this suite's ``respx`` imported it long before. The child
+    process declares one organisation by name and subdomain, sends nothing and logs at DEBUG
+    as httpcore does when it connects.
+    """
+    environment = {
+        name: value for name, value in os.environ.items() if not name.startswith("CASHCTRL_")
+    }
+    environment |= {TENANTS.list_var: "xa", TENANTS.var("xa", "SUBDOMAIN"): TENANT}
+    child = subprocess.run(
+        [sys.executable, "-c", FRESH_PROCESS, f"{TENANT}.cashctrl.com"],
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert child.returncode == 0, child.stderr
+    assert child.stdout.splitlines() == ["connect_tcp.started host='cashctrl.com' port=443"] * 3
 
 
 async def test_a_429_is_a_rate_limit_error_with_retry_after(

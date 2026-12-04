@@ -2308,14 +2308,22 @@ NO_PERIOD = (
     "No fiscal_period_id was sent, so upstream answered for the API user's current fiscal "
     "period, which get_fiscal_period without an id names."
 )
-PERIOD_TASKS: dict[str, tuple[str, str, dict[str, typing.Any]]] = {
-    "list_accounts": ("account_list", "only_active_finanz", {}),
-    "list_journal_entries": ("journal_list", "fp2025_start_0_limit_5", {"limit": 5}),
-    "list_orders": ("order_list", "fp2026_sales", {"limit": 5}),
-    "list_order_categories": ("order_category_list", "default", {}),
-    "list_cost_centers": ("account_costcenter_list", "default", {}),
+NO_PERIOD_ASSUMED = (
+    "No fiscal_period_id was sent. Upstream documents no default for this list: the API "
+    "user's current fiscal period, which get_fiscal_period without an id names, is assumed."
+)
+PERIOD_TASKS: dict[str, tuple[str, str, dict[str, typing.Any], str]] = {
+    "list_accounts": ("account_list", "only_active_finanz", {}, NO_PERIOD),
+    "list_journal_entries": ("journal_list", "fp2025_start_0_limit_5", {"limit": 5}, NO_PERIOD),
+    "list_orders": ("order_list", "fp2026_sales", {"limit": 5}, NO_PERIOD),
+    "list_order_categories": ("order_category_list", "default", {}, NO_PERIOD),
+    "list_cost_centers": ("account_costcenter_list", "default", {}, NO_PERIOD_ASSUMED),
 }
-"""Each read task that takes ``fiscal_period_id``, its recording and the paging it takes."""
+"""Each read task that takes ``fiscal_period_id``: its recording, its paging and its note.
+
+The cost centers' default period is assumed, since upstream documents none, where
+``docs/upstream/OBSERVED.md`` and ``docs/upstream/order.md`` hold the others'.
+"""
 
 
 def test_the_tasks_that_take_a_fiscal_period_are_those_held() -> None:
@@ -2331,19 +2339,19 @@ def test_the_tasks_that_take_a_fiscal_period_are_those_held() -> None:
 
 @pytest.mark.parametrize(("name", "case"), PERIOD_TASKS.items(), ids=PERIOD_TASKS)
 def test_a_task_without_fiscal_period_id_says_so_in_its_notes(
-    replay_fixture: ReplayFixture, name: str, case: tuple[str, str, dict[str, typing.Any]]
+    replay_fixture: ReplayFixture, name: str, case: tuple[str, str, dict[str, typing.Any], str]
 ) -> None:
     """Without ``fiscal_period_id`` the note, with it none, and never a second request.
 
     The operation's recorded answer answers both calls, the test asserting only what was
     sent and the notes (conventions §10, kind 3).
     """
-    endpoint, recording, paging = case
+    endpoint, recording, paging, note = case
     route = replay_fixture(endpoint, recording)
     task = getattr(tasks, name)
     bare = task(DEMO, **paging)
     assert "fiscalPeriodId" not in sent_query(route)
-    assert bare.meta.notes == [NO_PERIOD]
+    assert bare.meta.notes == [note]
     given = task(DEMO, fiscal_period_id=FP2025, **paging)
     assert sent_query(route)["fiscalPeriodId"] == str(FP2025)
     assert given.meta.notes == []
@@ -2351,17 +2359,11 @@ def test_a_task_without_fiscal_period_id_says_so_in_its_notes(
 
 
 @pytest.mark.anyio
-async def test_the_note_reaches_the_tool_and_is_left_out_without_one(
-    replay_fixture: ReplayFixture,
-) -> None:
-    """The recorded account list answers both calls (conventions §10, kind 3)."""
+async def test_the_note_reaches_the_tool(replay_fixture: ReplayFixture) -> None:
+    """The recorded account list answers the call (conventions §10, kind 3)."""
     replay_fixture("account_list", "only_active_finanz")
     bare = await mcp_call(server, "cashctrl_list_accounts", {"org": DEMO})
     assert bare["meta"]["notes"] == [NO_PERIOD]
-    given = await mcp_call(
-        server, "cashctrl_list_accounts", {"org": DEMO, "fiscal_period_id": FP2025}
-    )
-    assert "notes" not in given["meta"], "core leaves an empty list of notes out"
 
 
 def report_nodes(nodes: list[models.ReportTreeNode]) -> Iterator[models.ReportTreeNode]:

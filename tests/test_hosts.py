@@ -97,6 +97,9 @@ FORMS: dict[str, Callable[[str], str]] = {
     "percent-encoded dots": lambda host: host.replace(".", "%2E"),
     "upper case": str.upper,
     "mixed case, percent-encoded": lambda host: host.title().replace(".", "%2e"),
+    "after a dot, as a cookie's domain": lambda host: f".{host}",
+    "after a wildcard, as a certificate's name": lambda host: f"*.{host}",
+    "before a hyphen": lambda host: f"{host}-x",
 }
 """The forms a host is written in, each built here so that this file names no host in it."""
 
