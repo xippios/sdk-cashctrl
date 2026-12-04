@@ -985,6 +985,25 @@ def test_a_walk_fetches_at_most_24_pages(
     assert (route.call_count, len(result.data), result.meta.total) == (24, 24, 24)
 
 
+def test_a_walk_with_a_period_spends_the_requests_its_description_states(
+    respx_mock: respx.MockRouter,
+    journal_2025_pages: dict[int, dict[str, typing.Any]],
+    monkeypatch: pytest.MonkeyPatch,
+    periods: respx.Route,
+) -> None:
+    """Conventions §8: the description states the most requests of one call, retries counted.
+
+    24 pages and the read of the fiscal periods are 25 requests, 100 at the client's four
+    attempts each.
+    """
+    monkeypatch.setattr(tasks, "PAGE_SIZE", 1)
+    route = serve_counted(respx_mock, journal_2025_pages[0]["data"], 24)
+    tasks.list_journal_entries(DEMO, fiscal_period_id=FP2025)
+    assert (route.call_count, periods.call_count) == (24, 1)
+    description = (inspect.getdoc(tasks.list_journal_entries) or "").split("Args:")[0]
+    assert "25 requests, 100 with the client's retries" in " ".join(description.split())
+
+
 WALK_REFUSAL = (
     "the walk needs more than the 24 pages that one call fetches: upstream counts 25 records "
     "on 25 pages of 1, and the walk reached page 1 of 25 after 1 request. It returns "
@@ -3859,6 +3878,27 @@ async def test_the_unknown_fiscal_period_s_refusal_reaches_the_tool(periods: res
     text = await mcp_call_text(server, "cashctrl_list_journal_entries", arguments)
     assert UNKNOWN_PERIOD in text
     assert periods.call_count == 1
+
+
+PERIOD_CHECKED = {"list_journal_entries", "download_annual_report"}
+"""The tasks that refuse a ``fiscal_period_id`` that no period has, after reading the periods."""
+
+
+def test_a_task_that_sends_a_period_unchecked_says_so() -> None:
+    """https://github.com/xippios/sdk-cashctrl/issues/148: an unknown id's answer was observed
+    for the journal's list alone, so every other task that takes ``fiscal_period_id`` and
+    does not refuse an unknown one says that it is sent unchecked."""
+    takers = {
+        name
+        for name in tasks.__all__
+        if not name.endswith("_async")
+        and callable(task := getattr(tasks, name))
+        and "fiscal_period_id" in inspect.signature(task).parameters
+    }
+    assert takers > PERIOD_CHECKED
+    for name in sorted(takers - PERIOD_CHECKED):
+        doc = " ".join((inspect.getdoc(getattr(tasks, name)) or "").split())
+        assert "An id that no fiscal period has is sent unchecked" in doc, name
 
 
 def test_list_journal_entries_reads_the_fiscal_periods_first_and_only_for_a_period(
