@@ -209,16 +209,49 @@ NEUTRAL_HOST = "cashctrl.com"
 See ``_without_tenant_host`` and ``_NeutralHost``.
 """
 
-_LABEL = r"[^\W_](?:(?:[^\W_]|-)*[^\W_])?"
+_ALNUM = r"[^\W_]"
+"""A letter or a digit, in any script: ``\\w`` without the underscore."""
+_LABEL = rf"{_ALNUM}(?:{_ALNUM}|-)*+(?<!-)"
+"""A label, letters, digits and hyphens that end in a letter or a digit, taken whole."""
 _HOST_UNDER_CASHCTRL = re.compile(
-    rf"(?<![^\W_])(?:{_LABEL}\.)+cashctrl\.com(?![^\W_])", re.IGNORECASE
+    rf"(?<!{_ALNUM})(?<!-)(?P<lead>-*+)(?:"
+    rf"(?P<host>(?:{_LABEL}\.)+cashctrl\.com(?!{_ALNUM}))"
+    rf"|(?:{_LABEL}\.)++"
+    rf"|(?:{_ALNUM}|-)++)",
+    re.IGNORECASE,
 )
-"""Any host under ``cashctrl.com``, in any letter case: an organisation's, by pattern.
+"""Any host under ``cashctrl.com``, in any letter case, as the group ``host``: by pattern.
 
 A host of one label or more, never inside a longer label: it may follow a dot or a hyphen,
 as in a cookie's ``Domain=.<host>`` or a certificate's ``*.<host>``, and precede a hyphen.
-``tests/test_hosts.py`` finds a host in a tracked file by the same pattern.
+``_hosts_under_cashctrl`` and ``_without_hosts`` read it, the log filter by the second;
+``tests/test_hosts.py`` finds a host in a tracked file by the first.
+
+It reads a text in time linear in its length
+(https://github.com/xippios/sdk-cashctrl/issues/182). A match starts where a run of letters,
+digits and hyphens starts, its leading hyphens the group ``lead``, and takes each label
+whole (possessive), giving back only labels before ``cashctrl.com``. Where no host starts
+there, the match takes the labels that follow with their dots, or else the run, without
+``host``: a start inside them would meet the same labels and find no host either, so none
+is tried, where a pattern that tried each took time quadratic in a run of hyphens or dots.
 """
+
+
+def _hosts_under_cashctrl(text: str) -> list[str]:
+    """Each host under ``cashctrl.com`` in ``text``, as it is written there."""
+    return [match["host"] for match in _HOST_UNDER_CASHCTRL.finditer(text) if match["host"]]
+
+
+def _neutral(match: re.Match[str]) -> str:
+    """A match of ``_HOST_UNDER_CASHCTRL`` with its host, if any, as ``NEUTRAL_HOST``."""
+    return match["lead"] + NEUTRAL_HOST if match["host"] else match.group()
+
+
+def _without_hosts(text: str) -> str:
+    """``text`` with each host under ``cashctrl.com`` rewritten to ``NEUTRAL_HOST``."""
+    return _HOST_UNDER_CASHCTRL.sub(_neutral, text)
+
+
 _LOGGERS = (
     "httpx",
     "httpcore.connection",
@@ -252,7 +285,7 @@ class _NeutralHost(logging.Filter):
             message = record.getMessage()
         except Exception:  # a record that cannot be formatted is left to its handler
             return True
-        neutral = _HOST_UNDER_CASHCTRL.sub(NEUTRAL_HOST, message)
+        neutral = _without_hosts(message)
         if neutral != message:
             record.msg, record.args = neutral, None
         return True
