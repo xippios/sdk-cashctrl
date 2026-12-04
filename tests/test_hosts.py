@@ -6,7 +6,8 @@ fails on a host under ``cashctrl.com`` that ``ALLOWED`` does not hold, printing 
 with its file and line. It finds a host written plainly, JSON-escaped (any character as
 ``\\u00XX``, behind a doubled backslash too), percent-encoded (a dot as ``%2E``) and in any
 letter case: each line is decoded (``_decoded``) before the pattern reads it, the one by which
-the log filter finds a host (``_HOST_UNDER_CASHCTRL`` in ``_client.py``).
+the log filter finds a host (``_HOST_UNDER_CASHCTRL`` in ``_client.py``, read by
+``_hosts_under_cashctrl``).
 It matches a pattern, reads no variable of an organisation and compares against no
 organisation's value (sdk-core conventions §7, ADR-0030, decision 6). The maintainer's
 decision of 2026-12-04 made it a test of the suite
@@ -23,7 +24,7 @@ from pathlib import Path
 
 import pytest
 
-from xippios.cashctrl._client import _HOST_UNDER_CASHCTRL
+from xippios.cashctrl._client import _hosts_under_cashctrl
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -73,9 +74,9 @@ def unknown_hosts(root: Path, names: Iterable[str]) -> list[str]:
             decoded = _decoded(line)
             if "cashctrl.com" not in decoded:
                 continue
-            for match in _HOST_UNDER_CASHCTRL.finditer(decoded):
-                if match.group() not in ALLOWED:
-                    found.append(f"{name}:{number}: {match.group()}")
+            for host in _hosts_under_cashctrl(decoded):
+                if host not in ALLOWED:
+                    found.append(f"{name}:{number}: {host}")
     return found
 
 

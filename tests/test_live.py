@@ -63,8 +63,9 @@ order alone.
 
 The file tasks tested live write into pytest's temporary directory and assert the file's
 size and content type only: one seeded sales order's document, its id from the list, the
-journal of 2025 as CSV, at most five entries (``limit=5``), and the persons as CSV with
-upstream's default columns, since ``download_persons`` sends no ``columns`` unless its
+journal of 2025 as CSV with ``limit=5`` sent, though upstream's file held every entry of
+2025 with it (https://github.com/xippios/sdk-cashctrl/issues/183), and the persons as CSV
+with upstream's default columns, since ``download_persons`` sends no ``columns`` unless its
 caller names them. The two
 exports stand for the four, which share one download path, as
 https://github.com/xippios/sdk-cashctrl/pull/20 decided: ``download_accounts`` and
@@ -88,6 +89,15 @@ the count in the log of ``live.yml`` that ``/release-prep`` cites. A leftover th
 deletes costs one request more, two for a journal entry. The run of 2026-12-04 sent 106;
 0.7.0's reads of the tree before each report and of the fiscal periods before the annual
 report add three: two in ``test_get_report_data``, one in ``test_download_annual_report``.
+``test_every_report_the_guard_passes_reads_as_report_data`` adds twenty: each of the 20
+reports of 2025 the guard passes, read through the wrapper, the tree being ``report_tree``'s
+one read (https://github.com/xippios/sdk-cashctrl/issues/79). ``list_journal_entries`` reads
+the fiscal periods before the list when it is given a ``fiscal_period_id``, which adds five:
+one in ``test_list_journal_entries``, two in ``test_journal_entry_create_update_delete``, its
+sweep and its search, and one each in
+``test_delete_journal_entry_refuses_an_entry_an_order_booked`` and
+``test_order_status_payment_delete``, which list the booked purchase entries
+(https://github.com/xippios/sdk-cashctrl/issues/148).
 """
 
 import json
@@ -113,6 +123,7 @@ from xippios.cashctrl.models import (
     PaymentType,
     PersonDetail,
     PersonDetailProjection,
+    ReportData,
     ReportFormat,
     ReportTreeNode,
     WritePreview,
@@ -556,6 +567,29 @@ async def test_get_report_data(demo_org: str, fiscal_periods: dict[str, int]) ->
     assert payroll.element_id is not None
     with pytest.raises(InvalidRequestError, match="is of type SALARY_LIST"):
         await tasks.get_report_data_async(demo_org, payroll.element_id, fiscal_period=period)
+
+
+async def test_every_report_the_guard_passes_reads_as_report_data(
+    demo_org: str, fiscal_periods: dict[str, int], report_tree: list[ReportTreeNode]
+) -> None:
+    # Each report of 2025 the guard passes, through the wrapper, one request each, the tree
+    # the module's one read (https://github.com/xippios/sdk-cashctrl/issues/79).
+    passed = [
+        node
+        for node in report_tree
+        if node.element_id is not None
+        and node.type is not None
+        and not tasks._is_refused_report_type(node.type)
+    ]
+    assert len(passed) == 20
+    for node in passed:
+        assert node.element_id is not None
+        answer = await api.report_element_data(
+            demo_org, node.element_id, fiscal_period=fiscal_periods["2025"]
+        )
+        report = answer.payload
+        assert isinstance(report, ReportData), node.type
+        assert report.total == len(report.data), node.type
 
 
 def marked(text: str | None, nr: str | None = None) -> bool:

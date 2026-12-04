@@ -110,9 +110,10 @@ def refused(problem: str, *, sent: str = NOTHING_SENT) -> InvalidRequestError:
     A refusal names the first problem it finds and stops, and says what was sent
     (conventions §5; sdk-core ADR-0061, decision 7): ``Nothing was sent.`` before any
     request; once a write has read the record it would change, ``nothing_written``; once
-    a report's task has read the report tree, that only the tree was read, and once
+    a report's task has read the report tree, that only the tree was read, once
     ``download_annual_report`` has read the fiscal periods too, that only the tree and the
-    fiscal periods were read. Every refusal the package makes itself is built here.
+    fiscal periods were read, and once ``list_journal_entries`` has read the fiscal periods,
+    that only they were read. Every refusal the package makes itself is built here.
 
     Args:
         problem: The first problem, naming the argument or the record, without a final
@@ -209,16 +210,49 @@ NEUTRAL_HOST = "cashctrl.com"
 See ``_without_tenant_host`` and ``_NeutralHost``.
 """
 
-_LABEL = r"[^\W_](?:(?:[^\W_]|-)*[^\W_])?"
+_ALNUM = r"[^\W_]"
+"""A letter or a digit, in any script: ``\\w`` without the underscore."""
+_LABEL = rf"{_ALNUM}(?:{_ALNUM}|-)*+(?<!-)"
+"""A label, letters, digits and hyphens that end in a letter or a digit, taken whole."""
 _HOST_UNDER_CASHCTRL = re.compile(
-    rf"(?<![^\W_])(?:{_LABEL}\.)+cashctrl\.com(?![^\W_])", re.IGNORECASE
+    rf"(?<!{_ALNUM})(?<!-)(?P<lead>-*+)(?:"
+    rf"(?P<host>(?:{_LABEL}\.)+cashctrl\.com(?!{_ALNUM}))"
+    rf"|(?:{_LABEL}\.)++"
+    rf"|(?:{_ALNUM}|-)++)",
+    re.IGNORECASE,
 )
-"""Any host under ``cashctrl.com``, in any letter case: an organisation's, by pattern.
+"""Any host under ``cashctrl.com``, in any letter case, as the group ``host``: by pattern.
 
 A host of one label or more, never inside a longer label: it may follow a dot or a hyphen,
 as in a cookie's ``Domain=.<host>`` or a certificate's ``*.<host>``, and precede a hyphen.
-``tests/test_hosts.py`` finds a host in a tracked file by the same pattern.
+``_hosts_under_cashctrl`` and ``_without_hosts`` read it, the log filter by the second;
+``tests/test_hosts.py`` finds a host in a tracked file by the first.
+
+It reads a text in time linear in its length
+(https://github.com/xippios/sdk-cashctrl/issues/182). A match starts where a run of letters,
+digits and hyphens starts, its leading hyphens the group ``lead``, and takes each label
+whole (possessive), giving back only labels before ``cashctrl.com``. Where no host starts
+there, the match takes the labels that follow with their dots, or else the run, without
+``host``: a start inside them would meet the same labels and find no host either, so none
+is tried, where a pattern that tried each took time quadratic in a run of hyphens or dots.
 """
+
+
+def _hosts_under_cashctrl(text: str) -> list[str]:
+    """Each host under ``cashctrl.com`` in ``text``, as it is written there."""
+    return [match["host"] for match in _HOST_UNDER_CASHCTRL.finditer(text) if match["host"]]
+
+
+def _neutral(match: re.Match[str]) -> str:
+    """A match of ``_HOST_UNDER_CASHCTRL`` with its host, if any, as ``NEUTRAL_HOST``."""
+    return match["lead"] + NEUTRAL_HOST if match["host"] else match.group()
+
+
+def _without_hosts(text: str) -> str:
+    """``text`` with each host under ``cashctrl.com`` rewritten to ``NEUTRAL_HOST``."""
+    return _HOST_UNDER_CASHCTRL.sub(_neutral, text)
+
+
 _LOGGERS = (
     "httpx",
     "httpcore.connection",
@@ -252,7 +286,7 @@ class _NeutralHost(logging.Filter):
             message = record.getMessage()
         except Exception:  # a record that cannot be formatted is left to its handler
             return True
-        neutral = _HOST_UNDER_CASHCTRL.sub(NEUTRAL_HOST, message)
+        neutral = _without_hosts(message)
         if neutral != message:
             record.msg, record.args = neutral, None
         return True
@@ -279,8 +313,12 @@ _REJECTED = re.compile(rb'"success"\s*:\s*false')
 _BODY_HEADERS = frozenset(
     {"content-encoding", "content-length", "content-type", "transfer-encoding"}
 )
-_READS_BY_ID = {"/read.json": "id", "/read.pdf": "ids"}
-"""The reads by id: a path's end and the parameter that names the record or records."""
+_READS_BY_ID = {"/read.json": "id", "/read.pdf": "ids", "/order/bookentry/list.json": "id"}
+"""The reads by id: a path's end and the parameter that names the record or records.
+
+``order/bookentry/list.json`` reads the book entries of one order by the order's ``id``, its
+one parameter, so its refusal is an unknown order, as ``order/read.json``'s is.
+"""
 _REPORT_DOWNLOADS = {
     "/report/element/download.pdf": "elementId",
     "/report/element/download.xlsx": "elementId",
@@ -323,7 +361,8 @@ def _downloads_report_by_id(url: httpx.URL) -> bool:
 def _reads_by_id(url: httpx.URL) -> bool:
     """A read by id: ``<...>/read.json`` by ``id``, or ``<...>/read.pdf`` by ``ids``.
 
-    The parameter non-empty, and at most ``lang`` besides.
+    ``order/bookentry/list.json`` by ``id`` too, the order's (``_READS_BY_ID``). The
+    parameter non-empty, and at most ``lang`` besides.
     """
     params = url.params
     for end, name in _READS_BY_ID.items():
@@ -466,8 +505,15 @@ def classify(response: httpx.Response) -> XippiosError | None:
       ``order/category/read_status.json``, ``account/balance`` and
       ``account/costcenter/balance`` also read by ``id`` under other paths, so an unknown
       id there stays a ``RequestRejected``. ``account``, ``currency``, ``journal``
-      (``"This book entry does not exist."``) and ``fiscalperiod`` answer so
+      (``"This book entry does not exist."``), ``fiscalperiod``, ``person`` and ``order``
+      answer so, and ``order/document/read.json`` with its text under ``message``
       (``docs/upstream/OBSERVED.md``); the other operations are assumed to refuse alike.
+    - ``order/bookentry/list.json`` reads one order's book entries by the order's ``id``,
+      its one parameter, and refuses an order that does not exist with ``"message": "This
+      document does not exist."``: ``NotFoundError``, as for the order's own read. A list
+      that takes more parameters is no read by id, so ``journal/list.json``'s refusal of
+      an unknown ``accountId``, ``"This account does not exist."``, stays a
+      ``RequestRejected``.
     - A ``<...>/read.pdf`` asked for records by non-empty ``ids`` (``order/document/read.pdf``,
       the one this package downloads) reads by id too: a refusal with a message and no
       field list there would raise ``NotFoundError`` (not observed: an unknown id answers

@@ -59,9 +59,9 @@ the person file holds the columns its caller names, ``ssn`` or ``iban`` among th
 deliberately, or else upstream's default columns, which name neither, and an invoice's
 QR-bill may carry the organisation's IBAN or QR-IBAN (sdk-core ADR-0017). A report file is
 refused by ``get_report_data``'s type rule on the tree read right before its download
-(``_tree_now``), but no key is dropped from a file. A list file without ``limit`` and a task
-without ``fiscal_period_id`` say so in ``meta.notes`` (``NO_LIMIT_NOTE``, ``NO_PERIOD_NOTE``,
-``NO_PERIOD_ASSUMED_NOTE``).
+(``_tree_now``), but no key is dropped from a file. The person and the order file without
+``limit``, and a task without ``fiscal_period_id``, say so in ``meta.notes``
+(``NO_LIMIT_NOTE``, ``NO_PERIOD_NOTE``, ``NO_PERIOD_ASSUMED_NOTE``).
 """
 
 import os
@@ -300,10 +300,13 @@ NO_PERIOD_ASSUMED_NOTE = (
 lists, and ``docs/upstream/order.md`` for the order categories.
 """
 NO_LIMIT_NOTE = "No limit was sent, so upstream exported at most 100 records, its default."
-"""The note of a list file called without ``limit``: a longer list is cut at 100.
+"""The note of the person and the order file called without ``limit``: a longer list is cut
+at 100.
 
 The account file takes no ``limit``, since its list documents none and the file holds every
-account (https://github.com/xippios/sdk-cashctrl/issues/76).
+account (https://github.com/xippios/sdk-cashctrl/issues/76). The journal's file gets no note:
+upstream's CSV held more entries than the ``limit`` sent (``docs/upstream/OBSERVED.md``,
+https://github.com/xippios/sdk-cashctrl/issues/183).
 """
 
 
@@ -313,7 +316,7 @@ def _period_notes(fiscal_period_id: int | None, note: str = NO_PERIOD_NOTE) -> l
 
 
 def _limit_notes(limit: int | None) -> list[str]:
-    """``NO_LIMIT_NOTE`` when a list file was given no ``limit``, else no note."""
+    """``NO_LIMIT_NOTE`` when the person or the order file was given no ``limit``, else none."""
     return [NO_LIMIT_NOTE] if limit is None else []
 
 
@@ -480,8 +483,11 @@ def _check_list_arguments(
     the orders' ``type`` or a list file's ``format``) holds the value given. Paging is
     the task's own: ``start`` is a whole number of at least 0, ``limit`` one of at least
     1. A list file's ``columns`` is a list of at least one name, none holding the comma
-    that separates them. Column names in ``sort``, ``Filter.field`` and ``columns`` are
-    not documented, so they are not checked. The parameter types say
+    that separates them. The names in ``sort``, ``Filter.field`` and ``columns`` are the
+    fields of the list's own ``list.json``, which the documentation does not list, so they
+    are not checked: upstream answers a filter or a sort by a name it does not know as if
+    it were not given, and leaves the name out of a file (``docs/upstream/OBSERVED.md``).
+    The parameter types say
     the same, so the MCP and HTTP adapters refuse a wrong value before the task runs;
     this check is for Python callers, whose arguments nothing else validates. The checks
     run in that order, and the first problem found is refused.
@@ -635,19 +641,22 @@ async def list_accounts_async(
         org: A declared organisation name, e.g. ``demo``.
         query: Full-text search, e.g. ``"Finanz"``.
         filter: Filters that must all match, each with ``comparison`` (``eq``, ``like``,
-            ``gt`` or ``lt``; ``like`` when left out), ``field`` (a column of the list,
-            e.g. ``number``) and ``value`` (a text, or a list of texts of which any may
-            match), e.g. ``[{"comparison": "eq", "field": "number", "value": "1020"}]``.
+            ``gt`` or ``lt``; ``like`` when left out), ``field`` (a field of
+            ``account/list.json`` as upstream spells it, e.g. ``number``; upstream ignores
+            one it does not know) and ``value`` (a text, or a list of texts of which any
+            may match), e.g. ``[{"comparison": "eq", "field": "number", "value": "1020"}]``.
             From Python, these mappings or ``Filter`` objects, e.g.
             ``[Filter(comparison="eq", field="number", value="1020")]``.
         category_id: Only the accounts of one account category, e.g. ``1``.
         fiscal_period_id: The fiscal period whose balances are returned, an ``id`` from
-            ``list_fiscal_periods``, e.g. ``2``; the current fiscal period when left out,
-            as ``meta.notes`` then says.
+            ``list_fiscal_periods``, e.g. ``2``; the current fiscal period when left out, as
+            ``meta.notes`` then says. An id that no fiscal period has is sent unchecked: what
+            upstream answers it was not observed.
         only_active: ``true`` to leave out inactive accounts.
         only_cost_centers: ``true`` to list only accounts with cost centers.
         only_notes: ``true`` to list only accounts with notes.
-        sort: The column to sort by, e.g. ``number`` (upstream's default) or ``name``.
+        sort: The field to sort by, as the list's ``list.json`` spells it, e.g.
+            ``number`` (upstream's default) or ``name``; upstream ignores one it does not know.
         dir: ``ASC`` (upstream's default) or ``DESC``.
     """
     filters = _check_list_arguments(dir=dir, filter=filter, texts={"query": query, "sort": sort})
@@ -726,30 +735,34 @@ async def list_journal_entries_async(
     the accounts it books (``debit_id``, ``credit_id`` and their names), the partner
     (``associate_id``, ``associate_name``), the tax code and its ``type`` (``MANUAL``,
     ``COLLECTIVE``, or ``ORDER`` with ``order_id`` for one an order booked). A collective entry
-    has ``items_count`` lines, which ``get_journal_entry`` returns. Pass ``fiscal_period_id``
-    for a reproducible answer.
+    has ``items_count`` lines, which ``get_journal_entry`` returns.
 
     With ``limit``, one page of at most ``limit`` entries from ``start``, one request; without
     it, every matching entry from ``start`` on, at most 24 pages of 100: 24 requests, 96 with
     the client's retries, and where upstream counts more the call is refused after its first
-    request. ``meta.total`` is upstream's count of all matching entries. MCP agents should pass
-    ``limit`` (about 20).
+    request. A ``fiscal_period_id``, for a reproducible answer, reads the fiscal periods first:
+    25 requests, 100 with the client's retries. ``meta.total`` is upstream's count of all
+    matching entries. MCP agents should pass ``limit`` (about 20).
 
     Args:
         org: A declared organisation name, e.g. ``demo``.
         fiscal_period_id: The fiscal period, an ``id`` from ``list_fiscal_periods``,
             e.g. ``2``. When left out, upstream uses the API user's current period,
             server-side state that ``fiscalperiod/switch.json`` changes, which
-            ``meta.request`` does not show and ``meta.notes`` says.
+            ``meta.request`` does not show and ``meta.notes`` says. Upstream answers an id
+            no fiscal period has for that period too, so the fiscal periods are read first
+            and such an id is refused with ``InvalidRequestError``.
         account_id: Only the entries that book to one account, an ``id`` from
-            ``list_accounts`` (not the account number), e.g. ``3``.
+            ``list_accounts`` (not the account number), e.g. ``3``; an id no account has
+            is refused, ``RequestRejected``.
         associate_id: Only the entries that name one person, an ``id`` from
-            ``list_persons``, e.g. ``8``.
+            ``list_persons``, e.g. ``8``; an id no person has answers no entry.
         query: Full-text search, e.g. ``"Miete"``.
         filter: Filters that must all match, each with ``comparison`` (``eq``, ``like``,
-            ``gt`` or ``lt``; ``like`` when left out), ``field`` (a column of the list,
-            e.g. ``reference``) and ``value`` (a text, or a list of texts of which any
-            may match), e.g.
+            ``gt`` or ``lt``; ``like`` when left out), ``field`` (a field of
+            ``journal/list.json`` as upstream spells it, e.g. ``reference``; upstream
+            ignores one it does not know) and ``value`` (a text, or a list of texts of which
+            any may match), e.g.
             ``[{"comparison": "eq", "field": "reference", "value": "RE-2025-003"}]``.
             Each ``comparison`` is checked first, since upstream ignores one it does not know.
         only_collective: ``true`` for collective entries only.
@@ -761,7 +774,8 @@ async def list_journal_entries_async(
         only_salary: ``true`` for salary entries only.
         only_sales: ``true`` for entries booked by sales orders only.
         only_untaxed: ``true`` for untaxed entries only.
-        sort: The column to sort by, e.g. ``dateAdded`` (upstream's default).
+        sort: The field to sort by, as the list's ``list.json`` spells it, e.g.
+            ``dateAdded`` (upstream's default); upstream ignores one it does not know.
         dir: ``DESC`` (upstream's default) or ``ASC``, checked first, since upstream
             ignores a value it does not know.
         start: The offset of the first entry, ``0`` (the default) for the first page;
@@ -774,6 +788,10 @@ async def list_journal_entries_async(
     filters = _check_list_arguments(
         dir=dir, filter=filter, texts={"query": query, "sort": sort}, start=start, limit=limit
     )
+    if fiscal_period_id is not None:
+        if not _whole(fiscal_period_id):
+            raise refused(f"fiscal_period_id must be a whole number, not {fiscal_period_id!r}")
+        await _check_fiscal_period(org, fiscal_period_id, sent=_PERIODS_READ)
     arguments: dict[str, Any] = {
         "account_id": account_id,
         "associate_id": associate_id,
@@ -872,8 +890,9 @@ async def list_persons_async(
         org: A declared organisation name, e.g. ``demo``.
         query: Full-text search, e.g. ``"Muster"``.
         filter: Filters that must all match, each with ``comparison`` (``eq``, ``like``,
-            ``gt`` or ``lt``; ``like`` when left out), ``field`` (a column of the list,
-            e.g. ``city``) and ``value`` (a text, or a list of texts of which any may
+            ``gt`` or ``lt``; ``like`` when left out), ``field`` (a field of
+            ``person/list.json`` as upstream spells it, e.g. ``city``; upstream ignores one
+            it does not know) and ``value`` (a text, or a list of texts of which any may
             match), e.g. ``[{"comparison": "eq", "field": "city", "value": "Basel"}]``.
             Each ``comparison`` is checked first, since upstream ignores one it does not know.
         category_id: Only the persons of one person category, e.g. ``1``.
@@ -888,7 +907,8 @@ async def list_persons_async(
         only_with_images: ``true`` for persons with images only.
         only_without_category: ``true`` for persons without a category only.
         only_without_role: ``true`` for persons without a role only.
-        sort: The column to sort by, e.g. ``name`` (upstream's default) or ``nr``.
+        sort: The field to sort by, as the list's ``list.json`` spells it, e.g.
+            ``name`` (upstream's default) or ``nr``; upstream ignores one it does not know.
         dir: ``ASC`` (upstream's default) or ``DESC``, checked first, since upstream
             ignores a value it does not know.
         start: The offset of the first person, ``0`` (the default) for the first page;
@@ -938,8 +958,7 @@ async def get_person_async(org: str, id: int) -> Result[PersonDetailProjection]:
     and ``contacts`` (each with ``type`` such as ``EMAIL_WORK`` and ``address``, the
     e-mail address, phone number or URL itself). Fields without a value are left out by
     upstream and come back empty. The personal identifiers ``ssn`` and each bank
-    account's ``iban`` are left out. An id no person has raises ``NotFoundError``; that
-    answer is assumed for persons, observed for accounts, currencies and the journal.
+    account's ``iban`` are left out. An id no person has raises ``NotFoundError``.
 
     Args:
         org: A declared organisation name, e.g. ``demo``.
@@ -993,26 +1012,31 @@ async def list_orders_async(
         org: A declared organisation name, e.g. ``demo``.
         type: ``SALES`` or ``PURCHASE``; both when left out. Checked first, since
             upstream ignores a value it does not know.
-        fiscal_period_id: The fiscal period, an ``id`` from ``list_fiscal_periods``,
-            e.g. ``1``. When left out, upstream uses the API user's current period,
-            server-side state that ``fiscalperiod/switch.json`` changes, which
-            ``meta.request`` does not show and ``meta.notes`` says.
+        fiscal_period_id: The fiscal period, an ``id`` from ``list_fiscal_periods``, e.g. ``1``.
+            When left out, upstream uses the API user's current period, server-side state that
+            ``fiscalperiod/switch.json`` changes, which ``meta.request`` does not show and
+            ``meta.notes`` says. An id that no fiscal period has is sent unchecked: what the order
+            list answers it was not observed, and the journal's list answers one for the current
+            period.
         query: Full-text search, e.g. ``"Büromöbel"``.
         filter: Filters that must all match, each with ``comparison`` (``eq``, ``like``,
-            ``gt`` or ``lt``; ``like`` when left out), ``field`` (a column of the list,
-            e.g. ``nr``) and ``value`` (a text, or a list of texts of which any may
+            ``gt`` or ``lt``; ``like`` when left out), ``field`` (a field of
+            ``order/list.json`` as upstream spells it, e.g. ``nr``; upstream ignores one it
+            does not know) and ``value`` (a text, or a list of texts of which any may
             match), e.g. ``[{"comparison": "eq", "field": "nr", "value": "RE-2026-101"}]``.
             Each ``comparison`` is checked first, since upstream ignores one it does not know.
         category_id: Only the orders of one order category, e.g. ``4``.
         status_id: Only the orders in one status, e.g. ``12``.
         person_id: Only the orders of one person, an ``id`` from ``list_persons``,
             e.g. ``10``.
-        group_id: Only the orders of one order group (dossier), e.g. ``3``.
+        group_id: Only the orders of one order group (dossier), e.g. ``3``. An id that
+            no category, status, person or group has answers no order, ``total`` 0.
         only_open: ``true`` for open orders only (a status like Open, not Paid).
         only_overdue: ``true`` for orders past their due date only.
         only_cost_centers: ``true`` for orders with cost centers only.
         only_notes: ``true`` for orders with notes only.
-        sort: The column to sort by, e.g. ``date`` (upstream's default) or ``nr``.
+        sort: The field to sort by, as the list's ``list.json`` spells it, e.g.
+            ``date`` (upstream's default) or ``nr``; upstream ignores one it does not know.
         dir: ``DESC`` (upstream's default) or ``ASC``, checked first, since upstream
             ignores a value it does not know.
         start: The offset of the first order, ``0`` (the default) for the first page;
@@ -1078,8 +1102,7 @@ async def get_order_async(org: str, id: int) -> Result[OrderDetailProjection]:
     ``account_id``, ``tax_code``, and the computed ``net_total``, ``tax_total`` and
     ``gross_total``. The read's undocumented ``hash``, which may be the token of a public
     link to the order's document, is left out. An id no order has raises
-    ``NotFoundError``; that answer is assumed for orders, observed for accounts,
-    currencies and the journal.
+    ``NotFoundError``.
 
     Args:
         org: A declared organisation name, e.g. ``demo``.
@@ -1108,7 +1131,7 @@ async def get_order_document_async(org: str, id: int) -> Result[OrderDocumentPro
     the payment references a QR-bill carries and what mailing it would use (``mail_to``,
     ``mail_subject``, ``mail_text``). The bank account numbers of the organisation and the
     recipient are left out. The PDF comes from ``download_order_document``, from Python only. An
-    id no order has raises ``NotFoundError`` (assumed, as for ``get_order``).
+    id no order has raises ``NotFoundError``, as for ``get_order``.
 
     Args:
         org: A declared organisation name, e.g. ``demo``.
@@ -1135,7 +1158,8 @@ async def list_order_book_entries_async(org: str, id: int) -> Result[list[OrderB
     and ``rows``, the bookings per account with the tax rows apart (``is_tax``), as
     ``get_journal_entry`` returns them. An order in a status that books nothing (a
     draft) has none; ``is_book`` in ``get_order`` says whether its status books.
-    ``meta.total`` is upstream's count. What an id no order has answers was not observed.
+    ``meta.total`` is upstream's count. An id no order has raises ``NotFoundError``, as
+    for ``get_order``.
 
     Args:
         org: A declared organisation name, e.g. ``demo``.
@@ -1190,9 +1214,10 @@ async def list_history_async(
         statement_id: Only the history of one salary statement, its id, e.g. ``4``.
         query: Full-text search, e.g. ``"EK-2026-001"``.
         filter: Filters that must all match, each with ``comparison`` (``eq``, ``like``,
-            ``gt`` or ``lt``; ``like`` when left out), ``field`` (a column of the list,
-            e.g. ``changeType``) and ``value`` (a text, or a list of texts of which any
-            may match), e.g.
+            ``gt`` or ``lt``; ``like`` when left out), ``field`` (a field of
+            ``history/list.json`` as upstream spells it, e.g. ``changeType``; upstream
+            ignores one it does not know) and ``value`` (a text, or a list of texts of which
+            any may match), e.g.
             ``[{"comparison": "eq", "field": "changeType", "value": "CREATE"}]``.
             Each ``comparison`` is checked first, since upstream ignores one it does not know.
         dir: ``DESC`` (upstream's default, newest first) or ``ASC``, checked first,
@@ -1245,8 +1270,9 @@ async def list_order_categories_async(
         org: A declared organisation name, e.g. ``demo``.
         type: ``SALES`` (upstream's default) or ``PURCHASE``.
         fiscal_period_id: The fiscal period upstream counts the orders in, an ``id`` from
-            ``list_fiscal_periods``, e.g. ``1``; the current period when left out, as
-            ``meta.notes`` then says.
+            ``list_fiscal_periods``, e.g. ``1``; the current period when left out, as ``meta.notes``
+            then says. An id that no fiscal period has is sent unchecked: what upstream answers it
+            was not observed.
     """
     _check_list_arguments(choices={"type": (type, ORDER_TYPES)})
     arguments: dict[str, Any] = {"fiscal_period_id": fiscal_period_id, "type": type}
@@ -1391,16 +1417,20 @@ async def list_cost_centers_async(
         org: A declared organisation name, e.g. ``demo``.
         query: Full-text search, e.g. ``"Projekt"``.
         filter: Filters that must all match, each with ``comparison`` (``eq``, ``like``,
-            ``gt`` or ``lt``; ``like`` when left out), ``field`` (a column of the list,
-            e.g. ``number``) and ``value`` (a text, or a list of texts of which any may
-            match), e.g. ``[{"comparison": "eq", "field": "number", "value": "100"}]``.
+            ``gt`` or ``lt``; ``like`` when left out), ``field`` (a field of
+            ``account/costcenter/list.json`` as upstream spells it, e.g. ``number``;
+            upstream ignores one it does not know) and ``value`` (a text, or a list of texts
+            of which any may match), e.g.
+            ``[{"comparison": "eq", "field": "number", "value": "100"}]``.
         category_id: Only the cost centers of one cost center category, e.g. ``1``.
         fiscal_period_id: The fiscal period whose balances are returned, an ``id`` from
-            ``list_fiscal_periods``, e.g. ``2``; the current fiscal period, assumed, when
-            left out, as ``meta.notes`` then says.
+            ``list_fiscal_periods``, e.g. ``2``; the current fiscal period, assumed, when left out,
+            as ``meta.notes`` then says. An id that no fiscal period has is sent unchecked: what
+            upstream answers it was not observed.
         only_active: ``true`` to leave out inactive cost centers.
         only_notes: ``true`` to list only cost centers with notes.
-        sort: The column to sort by, e.g. ``number`` (upstream's default) or ``name``.
+        sort: The field to sort by, as the list's ``list.json`` spells it, e.g.
+            ``number`` (upstream's default) or ``name``; upstream ignores one it does not know.
         dir: ``ASC`` (upstream's default) or ``DESC``.
     """
     filters = _check_list_arguments(dir=dir, filter=filter, texts={"query": query, "sort": sort})
@@ -1565,14 +1595,15 @@ def _without_identifiers(value: JsonValue) -> JsonValue:
 
 
 def _report(report: ReportData) -> ReportData:
-    """``report`` without the identifier keys in its rows and ``properties`` (sdk-core ADR-0017).
+    """``report`` without the identifier keys in its rows, ``summary`` and ``properties``.
 
     The rows stay upstream's JSON (``JsonValue``); dropping a nested identifier is the
-    projection rule's parsing only (sdk-core ADR-0028, decision 1).
+    projection rule's parsing only (sdk-core ADR-0017; ADR-0028, decision 1).
     """
     return ReportData.project(
         report,
         data=[_without_identifiers(row) for row in report.data],
+        summary=_without_identifiers(report.summary),
         properties=_without_identifiers(report.properties),
     )
 
@@ -1606,10 +1637,13 @@ def _check_report_period(
     refused together. The rest is for Python callers, whose arguments nothing else
     validates (the MCP and HTTP adapters refuse a wrong type before the task runs): the
     ids are whole numbers, the dates ``date`` objects (not a ``datetime``, whose text
-    would carry a time), ``language`` and ``sort`` strings. Whether one date may be
-    given without the other, and what a start after the end answers, is not documented,
-    so neither is checked. The same parameters, and so the same checks, are those of a
-    report's PDF and Excel file.
+    would carry a time), ``language`` and ``sort`` strings. One date without the other is
+    refused too: upstream answers it for that one day, the opening and the closing balance
+    both on it, where the call names a period open at one end; the same date twice asks
+    for that day. A start after the end is sent as given, since upstream answers it for
+    the dates as sent, the opening balance on the start and the closing balance on the end
+    (``docs/upstream/OBSERVED.md``). The same parameters, and so the same checks, are
+    those of a report's PDF and Excel file.
     """
     if fiscal_period is not None and not _whole(fiscal_period):
         raise refused(f"fiscal_period must be a whole number, not {fiscal_period!r}")
@@ -1623,6 +1657,11 @@ def _check_report_period(
         raise refused(
             "give fiscal_period or start_date and end_date, not both: upstream derives "
             "the dates from the fiscal period and would ignore the ones given"
+        )
+    if (start_date is None) != (end_date is None):
+        raise refused(
+            "give start_date and end_date together, the same date twice for one day: "
+            "upstream answers one date alone for that day only"
         )
 
 
@@ -1653,14 +1692,15 @@ async def get_report_data_async(
     """Read one report's data for a period, such as a balance sheet or a profit and loss.
 
     The report is ``element_id`` of ``get_report_tree``, for ``fiscal_period`` or for
-    ``start_date`` to ``end_date``, never both; pass one for a reproducible answer. The data
-    comes back as upstream sends it, since the rows differ by report type: ``data``, the rows
-    with their child rows in ``data``, under upstream's camelCase names; ``properties``, the
-    ``columns`` the report shows among them; and ``total``, the count of the top-level rows,
-    which ``meta.total`` repeats. Payroll and people reports are refused, and from every other
-    report each key named ``ssn`` or ending in ``iban`` is dropped at any depth. One call sends
-    two requests, the organisation's report tree and the data, eight with the client's
-    retries; a refused report the tree alone.
+    ``start_date`` to ``end_date``, never both; without either upstream answers for the API
+    user's current fiscal period. The data comes back as upstream sends it, since the rows
+    differ by report type: ``data``, the rows with their child rows in ``data``, under
+    upstream's camelCase names; ``summary``, a totals row some reports send beside them;
+    ``properties``, the ``columns`` the report shows among them; and ``total``, the count of
+    the top-level rows, which ``meta.total`` repeats. Payroll and people reports are refused,
+    and from every other report each key named ``ssn`` or ending in ``iban`` is dropped at any
+    depth. One call sends two requests, the organisation's report tree and the data, eight
+    with the client's retries; a refused report the tree alone.
 
     Args:
         org: A declared organisation name, e.g. ``demo``.
@@ -1674,9 +1714,11 @@ async def get_report_data_async(
             ``2``; together with ``start_date`` or ``end_date`` it is refused before
             anything is sent, since upstream derives the dates from the period.
         start_date: The first day of the report period, ``YYYY-MM-DD``, e.g.
-            ``2025-01-01``.
+            ``2025-01-01``; given without ``end_date`` it is refused before anything is
+            sent, since upstream answers one date alone for that day only.
         end_date: The last day of the report period, ``YYYY-MM-DD``, e.g.
-            ``2025-12-31``.
+            ``2025-12-31``; the same as ``start_date`` for one day. A start after the end
+            is answered for the dates as sent.
         language: The language of the report, e.g. ``en``; upstream lists no values,
             and the language codes ``de``, ``fr``, ``it`` and ``en`` are assumed.
         sort: The column to sort the rows by, a ``dataIndex`` of
@@ -1832,23 +1874,27 @@ async def download_journal_entries_async(
     no MCP tool or HTTP route serves it (``BULK_TASKS``). ``data`` describes the file:
     ``path``, ``bytes``, ``content_type``, ``filename`` and ``retrieved_at``.
 
-    Upstream exports at most ``limit`` entries, 100 when ``limit`` is left out: read
-    ``meta.total`` of ``list_journal_entries`` with the same filters first (``limit=1``
-    is one request) and pass a ``limit`` of at least that, or a longer journal is cut
-    at 100, as ``meta.notes`` then says. Pass ``fiscal_period_id`` for a reproducible
-    file; without it upstream uses the API user's current period, as ``meta.notes`` says.
+    ``limit`` is sent as given, but upstream's CSV file held every entry of 2025 with
+    ``limit`` 5 sent (``docs/upstream/OBSERVED.md``), so neither ``limit`` nor its absence
+    is known to bound the file, and ``meta.notes`` says nothing of it
+    (https://github.com/xippios/sdk-cashctrl/issues/183). Pass ``fiscal_period_id`` for a
+    reproducible file; without it upstream uses the API user's current period, as
+    ``meta.notes`` says.
     A refusal (HTTP 200 with
     ``success: false``) raises ``RequestRejected`` and writes nothing, and a file
     already at ``dest`` stays as it was. Arguments upstream would ignore are refused
-    before anything is sent, as by ``list_journal_entries``.
+    before anything is sent, as by ``list_journal_entries``, but for a ``fiscal_period_id``
+    that no fiscal period has, which is sent unchecked.
 
     Args:
         org: A declared organisation name, e.g. ``demo``.
         format: The file: ``csv``, ``xlsx`` (Excel) or ``pdf``.
         dest: The file to write, e.g. ``"journal-2025.csv"``, in a directory that exists;
             a file there is replaced once the export is complete.
-        fiscal_period_id: The fiscal period, an ``id`` from ``list_fiscal_periods``,
-            e.g. ``2``; the API user's current period when left out.
+        fiscal_period_id: The fiscal period, an ``id`` from ``list_fiscal_periods``, e.g. ``2``; the
+            API user's current period when left out. An id that no fiscal period has is sent
+            unchecked: what the file answers it was not observed, and the journal's list answers one
+            for the current period.
         account_id: Only the entries that book to one account, an ``id`` from
             ``list_accounts`` (not the account number), e.g. ``3``.
         associate_id: Only the entries that name one person, an ``id`` from
@@ -1858,7 +1904,7 @@ async def download_journal_entries_async(
             ``[{"comparison": "eq", "field": "reference", "value": "RE-2025-003"}]``.
         columns: The columns of the file, field names of ``journal/list.json`` as upstream
             spells them, e.g. ``["dateAdded", "title", "amount"]``; upstream's own when
-            left out.
+            left out, and a name it does not know left out of the file.
         only_collective: ``True`` for collective entries only.
         only_cost_centers: ``True`` for entries with cost centers only.
         only_imported: ``True`` for imported entries only.
@@ -1868,10 +1914,12 @@ async def download_journal_entries_async(
         only_salary: ``True`` for salary entries only.
         only_sales: ``True`` for entries booked by sales orders only.
         only_untaxed: ``True`` for untaxed entries only.
-        sort: The column to sort by, e.g. ``dateAdded`` (upstream's default).
+        sort: The field to sort by, as the list's ``list.json`` spells it, e.g.
+            ``dateAdded`` (upstream's default); upstream ignores one it does not know.
         dir: ``DESC`` (upstream's default) or ``ASC``.
         start: The offset of the first entry, e.g. ``100``; upstream's default is 0.
-        limit: The most entries the file holds, e.g. ``500``; upstream's default is 100.
+        limit: Sent as ``limit``, e.g. ``500``, "the number of entries to retrieve" by
+            upstream's documentation, default 100, which the CSV file did not keep to.
     """
     filters = _check_list_arguments(
         dir=dir,
@@ -1910,7 +1958,7 @@ async def download_journal_entries_async(
         query_sent,
         path="journal/list",
         wrappers=_JOURNAL_EXPORTS,
-        notes=[*_period_notes(fiscal_period_id), *_limit_notes(limit)],
+        notes=_period_notes(fiscal_period_id),
     )
 
 
@@ -1954,15 +2002,17 @@ async def download_accounts_async(
             ``[{"comparison": "eq", "field": "number", "value": "1020"}]``.
         columns: The columns of the file, field names of ``account/list.json`` as upstream
             spells them, e.g. ``["number", "name", "endAmount"]``; upstream's own when
-            left out.
+            left out, and a name it does not know left out of the file.
         category_id: Only the accounts of one account category, e.g. ``1``.
-        fiscal_period_id: The fiscal period whose balances the file shows, an ``id``
-            from ``list_fiscal_periods``, e.g. ``2``; the current one when left out, as
-            ``meta.notes`` then says.
+        fiscal_period_id: The fiscal period whose balances the file shows, an ``id`` from
+            ``list_fiscal_periods``, e.g. ``2``; the current one when left out, as ``meta.notes``
+            then says. An id that no fiscal period has is sent unchecked: what upstream answers it
+            was not observed.
         only_active: ``True`` to leave out inactive accounts.
         only_cost_centers: ``True`` to export only accounts with cost centers.
         only_notes: ``True`` to export only accounts with notes.
-        sort: The column to sort by, e.g. ``number`` (upstream's default) or ``name``.
+        sort: The field to sort by, as the list's ``list.json`` spells it, e.g.
+            ``number`` (upstream's default) or ``name``; upstream ignores one it does not know.
         dir: ``ASC`` (upstream's default) or ``DESC``.
     """
     filters = _check_list_arguments(
@@ -2053,7 +2103,8 @@ async def download_persons_async(
             ``[{"comparison": "eq", "field": "city", "value": "Basel"}]``.
         columns: The columns of the file, field names of ``person/list.json`` as upstream
             spells them, e.g. ``["nr", "name", "city"]``; upstream's default columns
-            when left out, without ``ssn`` and ``iban``.
+            when left out, without ``ssn`` and ``iban``, and a name it does not know left
+            out of the file.
         category_id: Only the persons of one person category, e.g. ``1``.
         only_active: ``True`` to leave out inactive persons.
         only_customers: ``True`` for customers only.
@@ -2065,7 +2116,8 @@ async def download_persons_async(
         only_with_images: ``True`` for persons with images only.
         only_without_category: ``True`` for persons without a category only.
         only_without_role: ``True`` for persons without a role only.
-        sort: The column to sort by, e.g. ``name`` (upstream's default) or ``nr``.
+        sort: The field to sort by, as the list's ``list.json`` spells it, e.g.
+            ``name`` (upstream's default) or ``nr``; upstream ignores one it does not know.
         dir: ``ASC`` (upstream's default) or ``DESC``.
         start: The offset of the first person, e.g. ``100``; upstream's default is 0.
         limit: The most persons the file holds, e.g. ``500``; upstream's default is 100.
@@ -2158,13 +2210,15 @@ async def download_orders_async(
         dest: The file to write, e.g. ``"invoices-2026.pdf"``, in a directory that
             exists; a file there is replaced once the export is complete.
         type: ``SALES`` or ``PURCHASE``; both when left out.
-        fiscal_period_id: The fiscal period, an ``id`` from ``list_fiscal_periods``,
-            e.g. ``1``; the API user's current period when left out.
+        fiscal_period_id: The fiscal period, an ``id`` from ``list_fiscal_periods``, e.g. ``1``; the
+            API user's current period when left out. An id that no fiscal period has is sent
+            unchecked: what upstream answers it was not observed.
         query: Full-text search, e.g. ``"Büromöbel"``.
         filter: Filters that must all match, as ``list_orders`` takes them, e.g.
             ``[{"comparison": "eq", "field": "nr", "value": "RE-2026-101"}]``.
         columns: The columns of the file, field names of ``order/list.json`` as upstream
-            spells them, e.g. ``["nr", "date", "total"]``; upstream's own when left out.
+            spells them, e.g. ``["nr", "date", "total"]``; upstream's own when left out,
+            and a name it does not know left out of the file.
         category_id: Only the orders of one order category, e.g. ``4``.
         status_id: Only the orders in one status, e.g. ``12``.
         person_id: Only the orders of one person, an ``id`` from ``list_persons``,
@@ -2174,7 +2228,8 @@ async def download_orders_async(
         only_overdue: ``True`` for orders past their due date only.
         only_cost_centers: ``True`` for orders with cost centers only.
         only_notes: ``True`` for orders with notes only.
-        sort: The column to sort by, e.g. ``date`` (upstream's default) or ``nr``.
+        sort: The field to sort by, as the list's ``list.json`` spells it, e.g.
+            ``date`` (upstream's default) or ``nr``; upstream ignores one it does not know.
         dir: ``DESC`` (upstream's default) or ``ASC``.
         start: The offset of the first order, e.g. ``100``; upstream's default is 0.
         limit: The most orders the file holds, e.g. ``500``; upstream's default is 100.
@@ -2292,8 +2347,10 @@ async def download_report_async(
             a file there is replaced once the download is complete.
         fiscal_period: The fiscal period, an ``id`` from ``list_fiscal_periods``, e.g.
             ``2``; not together with ``start_date`` or ``end_date``.
-        start_date: The first day of the report period, e.g. ``2025-01-01``.
-        end_date: The last day of the report period, e.g. ``2025-12-31``.
+        start_date: The first day of the report period, e.g. ``2025-01-01``; without
+            ``end_date`` it is refused before anything is sent, as by ``get_report_data``.
+        end_date: The last day of the report period, e.g. ``2025-12-31``; the same as
+            ``start_date`` for one day.
         language: The language of the report, e.g. ``en``; upstream lists no values.
         sort: The column to sort the rows by, e.g. ``text``.
     """
@@ -2359,8 +2416,10 @@ async def download_report_collection_async(
             a file there is replaced once the download is complete.
         fiscal_period: The fiscal period, an ``id`` from ``list_fiscal_periods``, e.g.
             ``2``; not together with ``start_date`` or ``end_date``.
-        start_date: The first day of the report period, e.g. ``2025-01-01``.
-        end_date: The last day of the report period, e.g. ``2025-12-31``.
+        start_date: The first day of the report period, e.g. ``2025-01-01``; without
+            ``end_date`` it is refused before anything is sent, as by ``get_report_data``.
+        end_date: The last day of the report period, e.g. ``2025-12-31``; the same as
+            ``start_date`` for one day.
         language: The language of the reports, e.g. ``en``; upstream lists no values.
         sort: The column to sort the rows by, e.g. ``text``.
     """
@@ -2448,13 +2507,20 @@ async def download_annual_report_async(
     return Result(data=downloaded, meta=meta)
 
 
-async def _check_fiscal_period(org: str, fiscal_period_id: int) -> None:
+_TREE_AND_PERIODS_READ = "Only the report tree and the fiscal periods were read."
+_PERIODS_READ = "Only the fiscal periods were read."
+
+
+async def _check_fiscal_period(
+    org: str, fiscal_period_id: int, *, sent: str = _TREE_AND_PERIODS_READ
+) -> None:
     """Refuse a ``fiscal_period_id`` that ``fiscalperiod/list.json`` lacks, one request.
 
-    The annual report's download answers an id no fiscal period has with the current
-    period's report under HTTP 200, not with a refusal, so the id is looked up first
-    (https://github.com/xippios/sdk-cashctrl/issues/82); it follows the report tree, which
-    the refusal names.
+    The annual report's download and the journal's list answer an id no fiscal period has
+    with the current period's under HTTP 200, not with a refusal, so the id is looked up
+    first (https://github.com/xippios/sdk-cashctrl/issues/82,
+    https://github.com/xippios/sdk-cashctrl/issues/148). ``sent`` says what was read before
+    the refusal: the annual report reads the report tree first.
     """
     answer = await api.fiscalperiod_list(org)
     ids = sorted(period.id for period in answer.payload.data)
@@ -2463,7 +2529,7 @@ async def _check_fiscal_period(org: str, fiscal_period_id: int) -> None:
         raise refused(
             f"fiscal_period_id {fiscal_period_id} names no fiscal period: "
             f"list_fiscal_periods lists {listed}",
-            sent="Only the report tree and the fiscal periods were read.",
+            sent=sent,
         )
 
 

@@ -8,6 +8,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -104,6 +105,10 @@ def test_a_rejection_built_without_its_request_names_none() -> None:
     [
         ("account_read", "unknown_id"),
         ("journal_read", "unknown_id"),
+        ("person_read", "unknown_id"),
+        ("order_read", "unknown_id"),
+        ("order_document_read", "unknown_id"),
+        ("order_bookentry_list", "unknown_order"),
         ("order_document_read_pdf", "unknown_id"),
         ("report_collection_download_xlsx", "unknown_id"),
     ],
@@ -167,6 +172,43 @@ def test_the_observed_unknown_fiscal_period_is_not_found(fixtures_dir: Path) -> 
     )
 
 
+@pytest.mark.parametrize(
+    ("endpoint", "message"),
+    [
+        ("person_read", "This person does not exist. (GET /api/v1/person/read.json)"),
+        ("order_read", "This document does not exist. (GET /api/v1/order/read.json)"),
+        (
+            "order_document_read",
+            "This document does not exist. (GET /api/v1/order/document/read.json)",
+        ),
+    ],
+)
+def test_the_unknown_person_order_and_document_are_not_found(
+    fixtures_dir: Path, endpoint: str, message: str
+) -> None:
+    """The order document's read sends its text under ``message``, the others under
+    ``errorMessage``: ``classify`` reads either."""
+    error = classify(recorded(fixtures_dir, endpoint, "unknown_id"))
+    assert isinstance(error, NotFoundError)
+    assert str(error) == f"CashCtrl: {message}"
+
+
+def test_an_unknown_order_of_the_book_entry_list_is_not_found(fixtures_dir: Path) -> None:
+    """``order/bookentry/list.json`` reads by its one parameter, the order's ``id``."""
+    error = classify(recorded(fixtures_dir, "order_bookentry_list", "unknown_order"))
+    assert isinstance(error, NotFoundError)
+    assert str(error) == (
+        "CashCtrl: This document does not exist. (GET /api/v1/order/bookentry/list.json)"
+    )
+
+
+def test_an_unknown_account_of_the_journal_list_is_a_rejection(fixtures_dir: Path) -> None:
+    """A list takes many parameters: its refusal names no unknown id by the request."""
+    error = classify(recorded(fixtures_dir, "journal_list", "unknown_account_id"))
+    assert isinstance(error, RequestRejected)
+    assert error.upstream_message == "This account does not exist."
+
+
 def test_the_observed_missing_id_is_a_rejection_with_a_message(fixtures_dir: Path) -> None:
     error = classify(recorded(fixtures_dir, "account_read", "missing_id"))
     assert isinstance(error, RequestRejected)
@@ -214,11 +256,14 @@ def test_a_top_level_message_is_read_when_error_message_is_absent(
         "/fiscalperiod/read.json?id=3",
         "/order/document/read.pdf?ids=3",
         "/order/document/read.pdf?ids=3%2C5&lang=de",
+        "/order/bookentry/list.json?id=5",
+        "/order/bookentry/list.json?id=5&lang=de",
     ],
 )
 def test_reading_one_record_by_id_is_not_found(path: str) -> None:
-    """A ``read.json`` by ``id``, and a ``read.pdf`` by ``ids``, whose unknown id was recorded
-    as a 404 (``order_document_read_pdf/unknown_id``): a refusal at HTTP 200 there as well.
+    """A ``read.json`` by ``id``, ``order/bookentry/list.json`` by the order's ``id``, and a
+    ``read.pdf`` by ``ids``, whose unknown id was recorded as a 404
+    (``order_document_read_pdf/unknown_id``): a refusal at HTTP 200 there as well.
 
     NOT RECORDED: the refusal is composed in the shape ``account_read/unknown_id`` recorded,
     a documented error (conventions §10, kind 2).
@@ -241,6 +286,8 @@ def test_reading_one_record_by_id_is_not_found(path: str) -> None:
         "/order/document/read.pdf?ids=",
         "/order/document/read.pdf?id=3",
         "/order/document/read.zip?ids=3",
+        "/order/bookentry/list.json",
+        "/order/list.json?id=5",
         "/journal/list.csv?limit=5",
     ],
 )
@@ -639,6 +686,44 @@ def test_every_record_of_httpx_and_httpcore_names_no_host(
         "[(b'Set-Cookie', b's=1; Domain=.cashctrl.com')])",
         "CN=*.cashctrl.com, then cashctrl.com-x",
     ]
+
+
+LONG_RUNS = {
+    "hyphens": "a-",
+    "hyphens first": "-a",
+    "dots": "a.",
+    "two letters": "ab.",
+    "hyphen and dot": "a-b.",
+}
+"""The units that a run of 16,000 characters repeats: a host's characters, no ``cashctrl.com``."""
+
+
+@pytest.mark.parametrize("unit", LONG_RUNS.values(), ids=LONG_RUNS)
+def test_the_filter_reads_a_long_run_of_hyphens_or_dots_in_linear_time(
+    caplog: pytest.LogCaptureFixture, unit: str
+) -> None:
+    """Two records of a run of 16,000 such characters take well under a second together.
+
+    The run before a host, and the run that a host ends, every label of it rewritten but a
+    leading hyphen. A pattern that read the run again from each of its labels took two
+    seconds and more for the first record, four times as long for twice the run
+    (https://github.com/xippios/sdk-cashctrl/issues/182); the bound leaves a slow runner a
+    wide margin over the milliseconds that one pass over the run takes.
+    """
+    client_for(DEMO)
+    caplog.set_level(logging.INFO, logger="httpx")
+    logger = logging.getLogger("httpx")
+    run = unit * (16_000 // len(unit))
+    host = f"{TENANT}.cashctrl.com"
+    started = time.perf_counter()
+    logger.info("%s then %s", run, host)
+    logger.info("%s%s", run, host)
+    elapsed = time.perf_counter() - started
+    assert [record.getMessage() for record in caplog.records if record.name == "httpx"] == [
+        f"{run} then cashctrl.com",
+        "-cashctrl.com" if unit.startswith("-") else "cashctrl.com",
+    ]
+    assert elapsed < 0.25, f"{elapsed:.2f} s for two records of {len(run)} characters"
 
 
 def test_the_filter_goes_on_every_logger_that_httpx_and_httpcore_create() -> None:

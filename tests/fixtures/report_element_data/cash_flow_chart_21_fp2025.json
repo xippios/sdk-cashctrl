@@ -1,0 +1,45 @@
+{
+  "recorded_at": "2026-12-04T14:30:14.998404Z",
+  "request": {
+    "body": null,
+    "body_base64": false,
+    "content_type": null,
+    "method": "GET",
+    "url": "https://demo.cashctrl.com/api/v1/report/element/data.json?elementId=21&fiscalPeriod=2"
+  },
+  "response": {
+    "body": "{\"total\":13,\"data\":[{\"name\":\"January 2025\",\"shortName\":\"Jan 25\",\"start\":\"2025-01-01 00:00:00.0\",\"end\":\"2025-01-31 23:59:59.0\",\"operatingAmount\":0,\"investmentAmount\":0,\"financingAmount\":100000,\"total\":100000},{\"name\":\"February 2025\",\"shortName\":\"Feb 25\",\"start\":\"2025-02-01 00:00:00.0\",\"end\":\"2025-02-28 23:59:59.0\",\"operatingAmount\":4800,\"investmentAmount\":0,\"financingAmount\":0,\"total\":4800},{\"name\":\"March 2025\",\"shortName\":\"Mar 25\",\"start\":\"2025-03-01 00:00:00.0\",\"end\":\"2025-03-31 23:59:59.0\",\"operatingAmount\":-7200,\"investmentAmount\":0,\"financingAmount\":0,\"total\":-7200},{\"name\":\"April 2025\",\"shortName\":\"Apr 25\",\"start\":\"2025-04-01 00:00:00.0\",\"end\":\"2025-04-30 23:59:59.0\",\"operatingAmount\":-6400,\"investmentAmount\":0,\"financingAmount\":0,\"total\":-6400},{\"name\":\"May 2025\",\"shortName\":\"May 25\",\"start\":\"2025-05-01 00:00:00.0\",\"end\":\"2025-05-31 23:59:59.0\",\"operatingAmount\":15000,\"investmentAmount\":0,\"financingAmount\":0,\"total\":15000},{\"name\":\"June 2025\",\"shortName\":\"Jun 25\",\"start\":\"2025-06-01 00:00:00.0\",\"end\":\"2025-06-30 23:59:59.0\",\"operatingAmount\":-7200,\"investmentAmount\":0,\"financingAmount\":0,\"total\":-7200},{\"name\":\"July 2025\",\"shortName\":\"Jul 25\",\"start\":\"2025-07-01 00:00:00.0\",\"end\":\"2025-07-31 23:59:59.0\",\"operatingAmount\":0,\"investmentAmount\":0,\"financingAmount\":0,\"total\":0},{\"name\":\"August 2025\",\"shortName\":\"Aug 25\",\"start\":\"2025-08-01 00:00:00.0\",\"end\":\"2025-08-31 23:59:59.0\",\"operatingAmount\":0,\"investmentAmount\":0,\"financingAmount\":0,\"total\":0},{\"name\":\"September 2025\",\"shortName\":\"Sep 25\",\"start\":\"2025-09-01 00:00:00.0\",\"end\":\"2025-09-30 23:59:59.0\",\"operatingAmount\":-120,\"investmentAmount\":0,\"financingAmount\":0,\"total\":-120},{\"name\":\"October 2025\",\"shortName\":\"Oct 25\",\"start\":\"2025-10-01 00:00:00.0\",\"end\":\"2025-10-31 23:59:59.0\",\"operatingAmount\":3600,\"investmentAmount\":0,\"financingAmount\":0,\"total\":3600},{\"name\":\"November 2025\",\"shortName\":\"Nov 25\",\"start\":\"2025-11-01 00:00:00.0\",\"end\":\"2025-11-30 23:59:59.0\",\"operatingAmount\":0,\"investmentAmount\":0,\"financingAmount\":0,\"total\":0},{\"name\":\"December 2025\",\"shortName\":\"Dec 25\",\"start\":\"2025-12-01 00:00:00.0\",\"end\":\"2025-12-31 23:59:59.0\",\"operatingAmount\":-1250,\"investmentAmount\":0,\"financingAmount\":0,\"total\":-1250},{\"name\":\"Total\",\"shortName\":\"Total\",\"start\":\"2025-01-01 00:00:00.0\",\"end\":\"2025-12-31 23:59:59.0\",\"operatingAmount\":1230,\"investmentAmount\":0,\"financingAmount\":100000,\"total\":101230}]}",
+    "body_base64": false,
+    "headers": [
+      [
+        "cache-control",
+        "must-revalidate"
+      ],
+      [
+        "content-type",
+        "application/json;charset=utf-8"
+      ],
+      [
+        "date",
+        "Fri, 04 Dec 2026 14:30:15 GMT"
+      ],
+      [
+        "etag",
+        "\"1796069196179-gzip\""
+      ],
+      [
+        "vary",
+        "Accept-Encoding"
+      ],
+      [
+        "via",
+        "1.1 Caddy"
+      ],
+      [
+        "x-cashctrl-requests-left",
+        "299"
+      ]
+    ],
+    "status": 200
+  }
+}

@@ -320,7 +320,8 @@ value (`parse_decimal`) is the only override.
 Upstream's documented error shapes go into `classify` in `_client.py`, once; wrappers
 use `client_for(org).get_answer` and never inspect status codes. CashCtrl refuses with
 HTTP 200 and `success: false`: `classify` raises `RequestRejected`, or `NotFoundError`
-for an unknown id on a `read.json` by `id`; a 404 is an unknown endpoint
+for an unknown id on a `read.json` by `id`, or on `order/bookentry/list.json` by the order's
+`id`; a 404 is an unknown endpoint
 (`UpstreamError`), on a `read.pdf` by `ids` or a report download by its id an unknown id (`NotFoundError`). Probes: `docs/upstream/OBSERVED.md`.
 
 Files: the file wrappers (conventions §2) call `api/_download.py`'s `download`, which

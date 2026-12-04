@@ -1,0 +1,45 @@
+{
+  "recorded_at": "2026-12-04T14:30:03.145457Z",
+  "request": {
+    "body": null,
+    "body_base64": false,
+    "content_type": null,
+    "method": "GET",
+    "url": "https://demo.cashctrl.com/api/v1/report/element/data.json?elementId=11&fiscalPeriod=2"
+  },
+  "response": {
+    "body": "{\"total\":2,\"data\":[{\"cls\":null,\"group\":null,\"custom\":{},\"calculations\":{},\"text\":\"1100 Accounts receivable\",\"accountId\":4,\"openingAmount\":0,\"endAmount\":0,\"dcOpeningAmount\":0,\"dcEndAmount\":0,\"changeAmount\":0,\"dcChangeAmount\":0,\"changePercentage\":0,\"dcChangePercentage\":0,\"currencyCode\":null,\"data\":[],\"foreignCurrency\":false,\"displayForeignCurrency\":true,\"isForeignCurrency\":false,\"isDisplayForeignCurrency\":true},{\"cls\":null,\"group\":null,\"custom\":{},\"calculations\":{},\"text\":\"2000 Accounts payable\",\"accountId\":9,\"openingAmount\":0,\"endAmount\":0,\"dcOpeningAmount\":0,\"dcEndAmount\":0,\"changeAmount\":0,\"dcChangeAmount\":0,\"changePercentage\":0,\"dcChangePercentage\":0,\"currencyCode\":null,\"data\":[],\"foreignCurrency\":false,\"displayForeignCurrency\":true,\"isForeignCurrency\":false,\"isDisplayForeignCurrency\":true}],\"summary\":{\"cls\":\"summary\",\"group\":null,\"custom\":{},\"calculations\":{},\"text\":\"Total\",\"accountId\":null,\"openingAmount\":0,\"endAmount\":0,\"dcOpeningAmount\":0,\"dcEndAmount\":0,\"changeAmount\":0,\"dcChangeAmount\":0,\"changePercentage\":0,\"dcChangePercentage\":0,\"currencyCode\":\"\",\"data\":[],\"foreignCurrency\":false,\"displayForeignCurrency\":false,\"isForeignCurrency\":false,\"isDisplayForeignCurrency\":false},\"properties\":{\"columns\":[{\"title\":\"Account\",\"defaultTitle\":\"Account\",\"i18nKey\":\"account\",\"dataIndex\":\"text\",\"variable\":\"$accountName\",\"flex\":4,\"renderer\":\"accountLink\",\"summaryRenderer\":\"htmlEncode\",\"menuTitle\":\"Account\",\"sortable\":true,\"initial\":true,\"isSortable\":true,\"isCustomField\":false,\"isCalc\":false},{\"title\":\"Opening\",\"defaultTitle\":\"Opening\",\"i18nKey\":\"opening\",\"dataIndex\":\"dcOpeningAmount\",\"variable\":\"$dcOpeningAmount\",\"flex\":2,\"xtype\":\"numbercolumn\",\"renderer\":\"reportOpeningAmount\",\"summaryRenderer\":\"money\",\"menuTitle\":\"Opening\",\"sortable\":true,\"initial\":true,\"isSortable\":true,\"isCustomField\":false,\"isCalc\":false},{\"title\":\"Balance\",\"defaultTitle\":\"Balance\",\"i18nKey\":\"balance2\",\"dataIndex\":\"dcEndAmount\",\"variable\":\"$dcEndAmount\",\"flex\":2,\"xtype\":\"numbercolumn\",\"renderer\":\"reportEndAmount\",\"summaryRenderer\":\"money\",\"menuTitle\":\"Balance\",\"sortable\":true,\"initial\":true,\"isSortable\":true,\"isCustomField\":false,\"isCalc\":false},{\"title\":\"\u00b1%\",\"defaultTitle\":\"\u00b1%\",\"i18nKey\":\"\u00b1%\",\"dataIndex\":\"dcChangePercentage\",\"variable\":\"$dcChangePercentage\",\"flex\":1,\"xtype\":\"numbercolumn\",\"renderer\":\"reportChangePercentage\",\"summaryRenderer\":\"changePercentage\",\"menuTitle\":\"\u00b1%\",\"sortable\":true,\"initial\":true,\"isSortable\":true,\"isCustomField\":false,\"isCalc\":false}]}}",
+    "body_base64": false,
+    "headers": [
+      [
+        "cache-control",
+        "must-revalidate"
+      ],
+      [
+        "content-type",
+        "application/json;charset=utf-8"
+      ],
+      [
+        "date",
+        "Fri, 04 Dec 2026 14:30:04 GMT"
+      ],
+      [
+        "etag",
+        "\"1796069196179-gzip\""
+      ],
+      [
+        "vary",
+        "Accept-Encoding"
+      ],
+      [
+        "via",
+        "1.1 Caddy"
+      ],
+      [
+        "x-cashctrl-requests-left",
+        "299"
+      ]
+    ],
+    "status": 200
+  }
+}

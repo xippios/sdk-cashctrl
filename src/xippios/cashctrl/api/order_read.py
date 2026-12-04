@@ -1,10 +1,9 @@
 """``GET /api/v1/order/read.json``: one order by its id.
 
 Reference: ``docs/upstream/order.md``, "Read order" ("Returns a single order by ID."),
-one parameter, ``id`` (mandatory, NUMBER). An unknown id is assumed to be answered with
-HTTP 200 and ``"success": false``, which ``_client.classify`` raises as
-``NotFoundError``: recorded for ``account`` and ``journal`` reads
-(``docs/upstream/OBSERVED.md``), not for ``order``.
+one parameter, ``id`` (mandatory, NUMBER). An unknown id is answered with HTTP 200 and
+``"success": false``, which ``_client.classify`` raises as ``NotFoundError``
+(``docs/upstream/OBSERVED.md``).
 """
 
 from xippios.core import Answer

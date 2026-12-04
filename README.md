@@ -300,10 +300,12 @@ raises and writes nothing, and a file already at `dest` stays as it was:
 `RequestRejected` for one CashCtrl sends as HTTP 200, `NotFoundError` for an unknown
 order or report id, which CashCtrl answers with HTTP 404.
 
-- **Cut at 100.** Upstream exports at most `limit` records, 100 when `limit` is left
-  out (the account export, like its list, takes no `limit`): read the list task's
-  `meta.total` first and pass a `limit` of at least that. A file without `limit` says so
-  in `meta.notes`.
+- **Cut at 100.** Upstream documents `limit` as the records a file holds, 100 when it is
+  left out (the account export, like its list, takes no `limit`): read the list task's
+  `meta.total` first and pass a `limit` of at least that. The person and the order file
+  without `limit` say so in `meta.notes`; the journal's CSV file held every entry of 2025
+  with `limit` 5 sent, so `download_journal_entries` states no bound
+  (`docs/upstream/OBSERVED.md`, https://github.com/xippios/sdk-cashctrl/issues/183).
 - **Personal identifiers.** Without `columns`, `download_persons` sends none, and the
   file holds upstream's default columns, ten labels such as `Name` and `E-Mail Work`,
   none of them `ssn` or an `iban` (`docs/upstream/OBSERVED.md`); `tasks.PERSON_COLUMNS`
@@ -415,7 +417,7 @@ files, is not exposed yet: no task takes it
 | `GET report/element/data.json` (Read JSON data) | `get_report_data` | `cashctrl_get_report_data` | available; rows as upstream sends them; payroll and people reports refused |
 | `GET history/list.json` (List history) | `list_history` | `cashctrl_list_history` | available; paged; HTTP route is `POST` |
 | `GET order/document/read.pdf` (Download PDF) | `download_order_document` | none, Python only | available; one PDF to `dest`; an invoice's QR-bill may carry the organisation's IBAN or QR-IBAN and the recipient's address |
-| `GET journal/list.csv`, `list.xlsx`, `list.pdf` (Export to CSV, Excel, PDF) | `download_journal_entries` | none, Python only | available; a file to `dest`; at most `limit`, upstream's default 100 |
+| `GET journal/list.csv`, `list.xlsx`, `list.pdf` (Export to CSV, Excel, PDF) | `download_journal_entries` | none, Python only | available; a file to `dest`; `limit` sent as given, which the CSV file did not keep to |
 | `GET account/list.csv`, `list.xlsx`, `list.pdf` (Export to CSV, Excel, PDF) | `download_accounts` | none, Python only | available; a file to `dest`; every matching account |
 | `GET person/list.csv`, `list.xlsx`, `list.pdf` (Export to CSV, Excel, PDF) | `download_persons` | none, Python only | available; a file to `dest`; at most `limit`, upstream's default 100; upstream's default columns, without `ssn` and `iban`, unless `columns` names them |
 | `GET order/list.csv`, `list.xlsx`, `list.pdf` (Export to CSV, Excel, PDF) | `download_orders` | none, Python only | available; a file to `dest`; at most `limit`, upstream's default 100 |
@@ -432,7 +434,11 @@ files, is not exposed yet: no task takes it
 `list_accounts` checks `dir` (`ASC`, `DESC`) and each filter's `comparison` (`eq`, `like`,
 `gt`, `lt`) before anything is sent, since upstream silently ignores values it does not
 know; both are typed as these value sets, so the tool schema lists them. A filter is a
-`Filter` or, from Python, a mapping with the same keys.
+`Filter` or, from Python, a mapping with the same keys. A filter's `field`, `sort` and a
+list file's `columns` name fields of the list's own `list.json` as upstream spells them
+(`dateAdded`, not `date_added`), which the documentation does not list, so they are not
+checked: upstream answers a filter or a sort by a name it does not know as if it were not
+given, and leaves the name out of a file (`docs/upstream/OBSERVED.md`).
 
 The paged lists (`list_journal_entries`, `list_persons`, `list_orders`, `list_history`)
 take `start` (default 0) and `limit`. With `limit` they return one page of at most
@@ -453,8 +459,10 @@ The journal and order lists answer for the API user's current fiscal period unle
 `fiscal_period_id` is given; that period is server-side state that
 `fiscalperiod/switch.json` changes, and `meta.request` does not show which period
 answered, so pass `fiscal_period_id` (an id from `list_fiscal_periods`) for a
-reproducible answer. Every task that takes `fiscal_period_id`, called without it, says
-so in `meta.notes`. `list_accounts` and `list_cost_centers` take `fiscal_period_id` for
+reproducible answer. `list_journal_entries` looks a given `fiscal_period_id` up in
+`list_fiscal_periods` first, one request, and refuses an id the list lacks, since upstream
+answers it for the current period (`docs/upstream/OBSERVED.md`). Every task that takes
+`fiscal_period_id`, called without it, says so in `meta.notes`. `list_accounts` and `list_cost_centers` take `fiscal_period_id` for
 their balances likewise. `get_fiscal_period` without an `id` reads that current period, and
 its `id` names the period an answer without `fiscal_period_id` came from. The read itself
 sends `is_current` false, the current period's too;
@@ -471,11 +479,14 @@ has none. `list_history` is the audit log, newest first: who changed what and wh
 `get_report_tree` lists the organisation's reports, collections of report elements;
 `get_report_data` reads one element (`element_id`, a balance sheet, a profit and loss
 statement, a VAT settlement, ...) for `fiscal_period` or for `start_date` to
-`end_date`. Giving the fiscal period and a date is refused before anything is sent:
-upstream derives the dates from the period and would ignore the ones given. The report
-comes back as upstream sends it (`data`, the rows, nested; `properties`, the columns
-shown; `total`), under upstream's camelCase names and with amounts as JSON numbers: the
-documentation gives no schema, and the rows differ by report type. Payroll and people
+`end_date`, or without either for the API user's current fiscal period. Giving the fiscal
+period and a date is refused before anything is sent, since upstream derives the dates
+from the period and would ignore the ones given, and so is one date without the other,
+which upstream answers for that one day: the same date twice asks for it. The report
+comes back as upstream sends it (`data`, the rows, nested; `summary`, the totals row some
+reports send; `properties`, the columns shown; `total`), under upstream's camelCase names
+and with amounts as JSON numbers: the documentation gives no schema, and the rows differ
+by report type, in one of four envelopes (`docs/upstream/OBSERVED.md`). Payroll and people
 reports, which carry personal data under undocumented names, are refused before their
 data is requested: every report whose type (as `get_report_tree` shows it) starts with
 `SALARY_` or contains `PERSON`, or is `SETTLEMENT`, `WITHHOLDING_TAX_SETTLEMENT`,
