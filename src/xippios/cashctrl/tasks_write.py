@@ -22,8 +22,10 @@ into ``False``, and refuses anything else. The decisions taken for these tools:
    every parameter the ``update.json`` table documents, derived from the record, as
    ``update_order_book_entry`` does (item 9). A mandatory parameter that neither the
    record nor the call gives, or a stored list it cannot carry over (a shape never
-   observed, such as attachments or allocations), stops it with
-   ``InvalidRequestError`` before anything is written; none sends a partial record.
+   observed, such as attachments, or an item outside the keys and value sets its table
+   documents), stops it with ``InvalidRequestError`` before anything is written; none
+   sends a partial record. Bank accounts and allocations go back under the keys their
+   tables document (``_carried``).
    ``update_order_status`` reads nothing (item 8).
 3. **Custom fields.** Every create and update task takes ``custom``, a mapping from
    upstream's custom field names (``customField<ID>``) to text, sent as the XML upstream
@@ -78,8 +80,10 @@ from xippios.cashctrl import api
 from xippios.cashctrl._client import nothing_written, refused
 from xippios.cashctrl.api._form import json_text
 from xippios.cashctrl.models import (
+    Allocation,
     AllocationInput,
     AttachmentInput,
+    BankAccount,
     BankAccountInput,
     ChildInput,
     Color,
@@ -468,6 +472,57 @@ def _never_seen(name: str, stored: object) -> str | None:
     return f"{name}, never observed filled" if stored else None
 
 
+def _carried[M: BaseModel](stored: Sequence[BaseModel], model: type[M]) -> list[M] | None:
+    """Each stored item of a list as ``model``, under the keys its table documents; else ``None``.
+
+    ``model`` is the list's input model (``BankAccountInput``, ``AllocationInput``), whose
+    fields are the keys the update's table documents, taken from the read model's fields of
+    the same names. What the read adds beside them, its own bookkeeping (the item's ``id``,
+    its owner's id, ``pos``, a cost center's ``full_name``), is not sent back. An item that
+    lacks a mandatory key cannot be carried, and ``None`` says so: the update is refused
+    rather than guessed.
+    """
+    carried: list[M] = []
+    for item in stored:
+        documented = {name: getattr(item, name, None) for name in model.model_fields}
+        try:
+            carried.append(model.model_validate(documented))
+        except ValidationError:
+            return None
+    return carried
+
+
+SEEN_DIMENSION = 1
+"""The one ``dimension`` an allocation was seen in, which the allocations table cannot send."""
+
+
+def _allocations(stored: Sequence[Allocation]) -> list[AllocationInput] | None:
+    """Stored allocations as the update sends them back, or ``None`` if one cannot be.
+
+    One in another ``dimension`` than the one seen cannot be: the table has no dimension,
+    and what upstream would make of it is unknown.
+    """
+    if any(item.dimension not in (None, SEEN_DIMENSION) for item in stored):
+        return None
+    return _carried(stored, AllocationInput)
+
+
+def _bank_accounts(stored: Sequence[BankAccount]) -> list[BankAccountInput] | None:
+    """Stored bank accounts as the update sends them back, or ``None`` if one cannot be.
+
+    One with a currency cannot be: ``currencyId`` was only seen ``null``, and the
+    ``bankAccounts`` table cannot send it.
+    """
+    if any(account.currency_id is not None for account in stored):
+        return None
+    return _carried(stored, BankAccountInput)
+
+
+def _outside(name: str) -> str:
+    """Why a stored list ``name`` cannot be carried: an item outside its table."""
+    return f"{name}, one outside the documented keys or value sets"
+
+
 def _missing(resource: str, name: str, hint: str) -> InvalidRequestError:
     """The refusal of an update whose record and call give no mandatory ``name``, after its read."""
     return refused(
@@ -480,21 +535,41 @@ def _missing(resource: str, name: str, hint: str) -> InvalidRequestError:
 
 
 def _journal_items(entry: JournalEntryDetail) -> tuple[list[JournalItemInput] | None, bool]:
-    """The record's lines as inputs, and whether one holds allocations it cannot carry."""
+    """The record's lines as inputs, and whether one holds allocations it cannot carry.
+
+    A line's allocations go back with it under the keys the allocations table documents
+    (``_allocations``); a line without any sends none, as it was read.
+    """
     if not entry.items:
         return None, False
+    allocations = [_allocations(item.allocations) for item in entry.items]
+    if any(carried is None for carried in allocations):
+        return None, True
     lines = [
         JournalItemInput(
             account_id=item.account_id,
+            allocations=carried or None,
             associate_id=item.associate_id,
             credit=item.credit,
             debit=item.debit,
             description=item.description,
             tax_id=item.tax_id,
         )
-        for item in entry.items
+        for item, carried in zip(entry.items, allocations, strict=True)
     ]
-    return lines, any(item.allocations for item in entry.items)
+    return lines, False
+
+
+def _entry_allocations(entry: JournalEntryDetail) -> list[AllocationInput] | None:
+    """The entry's allocations, its lines' copies included; ``None`` if not carried.
+
+    A copy whose id no line lists was never seen, so it is not carried.
+    """
+    of_lines = {allocation.id for line in entry.items for allocation in line.allocations}
+    copies = [item for item in entry.allocations if item.from_journal_item_id is not None]
+    if any(copy.id is None or copy.id not in of_lines for copy in copies):
+        return None
+    return _allocations(entry.allocations)
 
 
 def _journal_values(entry: JournalEntryDetail) -> tuple[dict[str, Any], dict[str, str | None]]:
@@ -502,11 +577,18 @@ def _journal_values(entry: JournalEntryDetail) -> tuple[dict[str, Any], dict[str
 
     ``sequenceNumberId`` is not stored: an update leaves it out, so the reference stays
     as it is ("If this is empty, the sequence number will not update when ``reference``
-    is set"). ``allocations`` and ``attachments`` were only ever seen empty; a record
-    holding either, or a line holding allocations, cannot be carried over.
+    is set"). ``attachments`` were only ever seen empty, so a record holding them cannot
+    be carried over. ``allocations``, the record's and each line's, go back under the keys
+    the allocations table documents (``_allocations``); one outside them cannot be carried.
+    A collective entry lists each line's allocation under the entry as well, naming its
+    line (``from_journal_item_id``): that copy goes back at both levels, with its line and
+    under the entry, the form the recorded update sent (``docs/upstream/OBSERVED.md``), and
+    one whose id no line lists cannot be carried.
     """
     items, items_blocked = _journal_items(entry)
+    allocations = _entry_allocations(entry)
     values: dict[str, Any] = {
+        "allocations": allocations or None,
         "amount": entry.amount,
         "credit_id": entry.credit_id,
         "debit_id": entry.debit_id,
@@ -530,9 +612,13 @@ def _journal_values(entry: JournalEntryDetail) -> tuple[dict[str, Any], dict[str
         "title": entry.title,
     }
     stored = {
-        "allocations": _never_seen("allocations", entry.allocations),
+        "allocations": _outside("allocations") if allocations is None else None,
         "attachments": _never_seen("attachments", entry.attachments),
-        "items": "items, a line with allocations, never observed filled" if items_blocked else None,
+        "items": (
+            "items, a line with allocations outside the documented keys or value sets"
+            if items_blocked
+            else None
+        ),
     }
     return values, stored
 
@@ -749,10 +835,10 @@ async def update_journal_entry_async(
     update leaves out. Without ``confirm`` nothing is written: the preview shows the
     ``payload``, the entry as it is (``before``) and the ``changes``. Refused before anything is
     written: an entry an order or a salary run booked, a simple entry without ``amount``,
-    ``debit_id`` or ``credit_id``, and one holding attachments or allocations that the call does
-    not replace or clear. A confirmed call sends two requests, the read and the write, five with
-    the read's retries; the write is sent once, and where it fails with its outcome unknown,
-    ``get_journal_entry`` shows whether it was applied.
+    ``debit_id`` or ``credit_id``, and one holding attachments, or allocations outside the
+    documented keys, that the call does not replace or clear. A confirmed call sends two
+    requests, the read and the write, five with the read's retries; the write is sent once, and
+    where it fails with its outcome unknown, ``get_journal_entry`` shows whether it was applied.
 
     The preview reads the entry once with ``journal/read.json``, one request, and names it in
     ``reads``.
@@ -966,17 +1052,19 @@ def _person_values(
     the update needs them given or cleared.
 
     ``sequenceNumberId`` is not stored: an update leaves it out, so ``nr`` stays as it
-    is. ``attachments``, ``bankAccounts``, ``children``, ``insuranceContracts``,
-    ``servicePeriods`` and ``certificateValues`` were only ever seen empty; a record
-    holding one of them cannot be carried over. Addresses and contacts are carried with
-    the keys their tables document; one outside upstream's value sets cannot be carried,
-    nor an address with a ``titleId`` (stored and read back, observed, but not in the
-    addresses table) nor a contact with a ``purpose`` (not in the contacts table; sent,
-    it was not stored).
+    is. ``attachments``, ``children``, ``insuranceContracts``, ``servicePeriods`` and
+    ``certificateValues`` were only ever seen empty; a record holding one of them cannot
+    be carried over. ``bankAccounts`` go back under the keys their table documents,
+    ``iban`` included (``_bank_accounts``); one outside them cannot be carried. Addresses and
+    contacts are carried with the keys their tables document; one outside upstream's
+    value sets cannot be carried, nor an address with a ``titleId`` (stored and read back,
+    observed, but not in the addresses table) nor a contact with a ``purpose`` (not in the
+    contacts table; sent, it was not stored).
     """
+    bank_accounts = _bank_accounts(person.bank_accounts)
     stored: dict[str, str | None] = {
         "attachments": _never_seen("attachments", person.attachments),
-        "bank_accounts": _never_seen("bank_accounts", person.bank_accounts),
+        "bank_accounts": _outside("bank_accounts") if bank_accounts is None else None,
         "children": _never_seen("children", person.children),
         "insurance_contracts": _never_seen("insurance_contracts", person.insurance_contracts),
         "service_periods": _never_seen("service_periods", person.service_periods),
@@ -1013,6 +1101,7 @@ def _person_values(
         "last_name": person.last_name,
         "addresses": addresses,
         "alt_name": person.alt_name,
+        "bank_accounts": bank_accounts or None,
         "bank_data": person.bank_data,
         "category_id": person.category_id,
         "certificate_template_id": person.certificate_template_id,
@@ -1417,9 +1506,10 @@ async def update_person_async(
             ``["user_id"]``; ``["custom"]`` empties every custom field, and a flag such as
             ``["is_vendor"]`` is sent ``false``. A parameter cannot be both given and cleared, and
             ``sequence_number_id``, not stored and sent only when given, cannot be cleared. A person
-            holding attachments, bank accounts, children, service periods, insurance contracts,
-            certificate values, an address with a title or a contact with a purpose is refused
-            unless the call replaces or clears them, since they cannot be carried over; so is an
+            holding attachments, children, service periods, insurance contracts, certificate
+            values, a bank account outside the documented keys, an address with a title or a
+            contact with a purpose is refused unless the call replaces or clears them, since they
+            cannot be carried over; so is an
             insurance whose read shows no ``insurance_nr`` or ``insurance_member_nr``, or an
             employee whose read shows no ``user_id``: the read leaves empty fields out, and these
             were never seen come back, so their absence is unknown, not empty.
@@ -1710,16 +1800,18 @@ def _order_items(
     documents: ``accountId``, ``name``, ``unitPrice``, ``articleNr``, ``description``,
     ``discountPercentage``, ``inventoryId``, ``quantity``, ``taxId``, ``type`` and
     ``unitId``; what upstream computes from them (the totals, ``netUnitPrice``, the tax
-    code's text) is not sent. An item's ``allocations`` were only ever seen empty, and
-    its ``attachments`` and ``isOptional`` are not in the table: an item holding one of
-    them cannot be carried over, nor one outside the documented value sets or without
-    the mandatory ``accountId``, ``name`` or ``unitPrice``. The items are sent in the
-    order of their ``pos``.
+    code's text) is not sent. An item's ``allocations`` go back under the keys the
+    allocations table documents (``_allocations``). Its ``attachments`` and ``isOptional`` are
+    not in the table: an item holding one of them cannot be carried over, nor one with
+    allocations outside the documented keys, one outside the documented value sets or
+    one without the mandatory ``accountId``, ``name`` or ``unitPrice``. The items are sent
+    in the order of their ``pos``.
     """
     if not order.items:
         return None, None
-    if any(item.allocations for item in order.items):
-        return None, "items, one with allocations, never observed filled"
+    allocations = {item.id: _allocations(item.allocations) for item in order.items}
+    if any(carried is None for carried in allocations.values()):
+        return None, "items, one with allocations outside the documented keys or value sets"
     if any(item.attachments for item in order.items):
         return None, "items, one with attachments, a key the items table does not document"
     if any(item.is_optional or item.optional for item in order.items):
@@ -1732,6 +1824,7 @@ def _order_items(
                     "account_id": item.account_id,
                     "name": item.name,
                     "unit_price": item.unit_price,
+                    "allocations": allocations[item.id] or None,
                     "article_nr": item.article_nr,
                     "description": item.description,
                     "discount_percentage": item.discount_percentage,
@@ -1950,9 +2043,9 @@ async def update_order_async(
             ``["items"]`` removes every item, ``["custom"]`` empties every custom field and
             ``["is_display_item_gross"]`` sends ``false``. A parameter cannot be both given and
             cleared, and ``sequence_number_id``, not stored and sent only when given, cannot be
-            cleared. An order holding attachments, or an item holding allocations or attachments or
-            marked optional, is refused unless the call replaces or clears them, since they cannot
-            be carried over.
+            cleared. An order holding attachments, or an item holding attachments, allocations
+            outside the documented keys or marked optional, is refused unless the call replaces or
+            clears them, since they cannot be carried over.
         confirm: ``true`` writes the change; ``false`` (the default) only previews it; ``true``
             reads the order again and recomputes the payload, which can differ from the preview's if
             the order changed in between.

@@ -5,7 +5,7 @@ import inspect
 import json
 import re
 import typing
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -13,7 +13,7 @@ from pathlib import Path
 import httpx
 import pytest
 import respx
-from pydantic import BeforeValidator
+from pydantic import BaseModel, BeforeValidator
 from xippios.core import (
     Answer,
     InvalidRequestError,
@@ -44,10 +44,13 @@ from xippios.cashctrl.errors import RequestRejected
 from xippios.cashctrl.mcp import server
 from xippios.cashctrl.models import (
     Account,
+    Allocation,
+    BankAccount,
     Filter,
     JournalEntryDetail,
     JournalEntryDetailProjection,
     JournalItem,
+    OrderDetail,
     OrderItem,
     Person,
     PersonAddress,
@@ -1321,11 +1324,17 @@ def test_the_projections_leave_out_ssn_and_iban_and_nothing_else() -> None:
     """sdk-core ADR-0017: the read models stay faithful; the projections differ by exactly these."""
     assert set(Person.model_fields) - set(PersonProjection.model_fields) == {"ssn", "iban"}
     assert set(PersonProjection.model_fields) <= set(Person.model_fields)
-    assert set(PersonDetail.model_fields) - set(PersonDetailProjection.model_fields) == {"ssn"}
-    assert set(PersonDetailProjection.model_fields) == set(PersonDetail.model_fields) - {"ssn"}
+    assert set(PersonDetail.model_fields) - set(PersonDetailProjection.model_fields) == {
+        "ssn",
+        "iban",
+    }
+    assert set(PersonDetailProjection.model_fields) == set(PersonDetail.model_fields) - {
+        "ssn",
+        "iban",
+    }
     assert set(JournalEntryDetailProjection.model_fields) == set(JournalEntryDetail.model_fields)
     for model in (Person, PersonDetail):
-        assert {"ssn"} <= set(model.model_fields), model.__name__
+        assert {"ssn", "iban"} <= set(model.model_fields), model.__name__
 
 
 @pytest.mark.anyio
@@ -1355,11 +1364,17 @@ def person_with_identifiers(fixtures_dir: Path) -> dict[str, typing.Any]:
     return body
 
 
+def as_shown(accounts: Sequence[BaseModel]) -> list[dict[str, typing.Any]]:
+    """Bank accounts as a result shows them, the fields upstream left empty left out."""
+    return [account.model_dump(exclude_none=True) for account in accounts]
+
+
 def test_the_person_projection_itself_drops_each_iban(fixtures_dir: Path) -> None:
     """sdk-core ADR-0017 enforced by the type: ``project`` alone, no task, carries no IBAN.
 
-    The recorded person read with bank accounts, changed in memory, the key in any case. The
-    changed read is an input of the test, not an answer from CashCtrl.
+    The recorded person read with bank accounts, changed in memory, the key in any case:
+    the projection's bank account has no ``iban`` field, and its model ignores a key it does
+    not name. The changed read is an input of the test, not an answer from CashCtrl.
     """
     body = person_with_identifiers(fixtures_dir)
     body["data"]["bankAccounts"] = [
@@ -1368,15 +1383,72 @@ def test_the_person_projection_itself_drops_each_iban(fixtures_dir: Path) -> Non
         {"Iban": IBAN, "type": "OTHER", "notes": "kept"},
     ]
     read = PersonDetail.model_validate(body["data"])
-    assert read.bank_accounts == body["data"]["bankAccounts"], "the read model stays faithful"
+    assert read.bank_accounts[0].iban == IBAN, "the read model stays faithful"
     person = PersonDetailProjection.project(read)
-    assert person.bank_accounts == [
+    assert as_shown(person.bank_accounts) == [
         {"type": "DEFAULT", "bic": "TESTCHZZ"},
         {"type": "SALARY"},
         {"type": "OTHER", "notes": "kept"},
     ]
+    assert all(not hasattr(account, "iban") for account in person.bank_accounts)
     assert IBAN not in person.model_dump_json()
     assert IBAN not in PersonDetailProjection.model_validate(body["data"]).model_dump_json()
+
+
+def test_the_recorded_reads_type_their_bank_accounts_and_allocations(fixtures_dir: Path) -> None:
+    """The reads of 2026-12-04: a person's bank account and the allocations of an entry, of a
+    collective entry's line, listed under the entry as well, and of an order's item."""
+    read = PersonDetail.model_validate(
+        recorded_body(fixtures_dir, "person_read", "bank_account")["data"]
+    )
+    (account,) = read.bank_accounts
+    assert isinstance(account, BankAccount)
+    assert (account.id, account.person_id, account.type, account.iban) == (
+        1,
+        80,
+        "DEFAULT",
+        "REDACTED",
+    )
+    assert (account.currency_id, account.bic, account.notes, account.pos) == (None, None, None, 0)
+    assert read.iban == "REDACTED", "the person's own iban, sent beside its bank accounts"
+    shown = PersonDetailProjection.project(read)
+    assert as_shown(shown.bank_accounts) == [
+        {"id": 1, "person_id": 80, "type": "DEFAULT", "pos": 0}
+    ]
+    assert "iban" not in shown.model_dump()
+    entry = JournalEntryDetail.model_validate(
+        recorded_body(fixtures_dir, "journal_read", "allocations")["data"]
+    )
+    (allocation,) = entry.allocations
+    assert isinstance(allocation, Allocation)
+    assert allocation.model_dump() == {
+        "id": 1,
+        "share": Decimal(1),
+        "to_cost_center_id": 1,
+        "from_journal_id": 368,
+        "from_journal_item_id": None,
+        "from_order_item_id": None,
+        "dimension": 1,
+        "pos": 0,
+        "full_name": "100 Verkauf Büromöbel",
+    }
+    collective = JournalEntryDetail.model_validate(
+        recorded_body(fixtures_dir, "journal_read", "line_allocations")["data"]
+    )
+    (copy,) = collective.allocations
+    (line_allocation,) = collective.items[1].allocations
+    assert copy == line_allocation, "the line's allocation, listed under the entry as well"
+    assert (copy.from_journal_id, copy.from_journal_item_id) == (369, collective.items[1].id)
+    assert collective.items[0].allocations == []
+    order = OrderDetail.model_validate(
+        recorded_body(fixtures_dir, "order_read", "item_allocations")["data"]
+    )
+    (item_allocation,) = order.items[0].allocations
+    assert (item_allocation.from_order_item_id, item_allocation.from_journal_id) == (
+        order.items[0].id,
+        None,
+    )
+    assert (item_allocation.share, item_allocation.to_cost_center_id) == (Decimal(1), 1)
 
 
 @pytest.mark.anyio
@@ -1396,14 +1468,14 @@ async def test_get_person_leaves_out_ssn_and_each_iban(
         200, json=person_with_identifiers(fixtures_dir)
     )
     read = (await api.person_read(DEMO, 3)).payload
-    assert (read.ssn, read.bank_accounts[0]) == (
+    assert (read.ssn, as_shown(read.bank_accounts)) == (
         SSN,
-        {"iban": IBAN, "type": "DEFAULT", "bic": "TESTCHZZ"},
+        [{"iban": IBAN, "type": "DEFAULT", "bic": "TESTCHZZ"}],
     )
     person = (await tasks.get_person_async(DEMO, 3)).data
     assert isinstance(person, PersonDetailProjection)
     assert not hasattr(person, "ssn")
-    assert person.bank_accounts == [{"type": "DEFAULT", "bic": "TESTCHZZ"}]
+    assert as_shown(person.bank_accounts) == [{"type": "DEFAULT", "bic": "TESTCHZZ"}]
     payload = await mcp_call(server, "cashctrl_get_person", {"org": DEMO, "id": 3})
     app = FastAPI()
     app.include_router(router)
@@ -1430,7 +1502,10 @@ def test_get_journal_entry_projects_the_persons_it_names(
     entry = tasks.get_journal_entry(DEMO, 47).data
     assert isinstance(entry, JournalEntryDetailProjection)
     assert [person.id for person in entry.associates] == [3, 4]
-    assert all(person.bank_accounts == [{"type": "DEFAULT"}] for person in entry.associates)
+    assert [as_shown(person.bank_accounts) for person in entry.associates] == [
+        [{"type": "DEFAULT"}],
+        [{"type": "DEFAULT"}],
+    ]
     assert SSN not in entry.model_dump_json()
     assert IBAN not in entry.model_dump_json()
 

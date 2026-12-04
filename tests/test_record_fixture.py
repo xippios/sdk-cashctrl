@@ -2068,26 +2068,102 @@ def test_the_recorder_and_the_tasks_share_one_identifier_rule(recorder: ModuleTy
     )
 
 
-def test_a_write_that_sends_an_identifier_is_not_recorded(
+def test_an_iban_inside_a_form_fields_json_value_becomes_redacted(
     recorder: ModuleType,
     tmp_path: Path,
     respx_mock: respx.MockRouter,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """The form body is checked field by field and inside its JSON values: nothing is written.
+    """A person write with a bank account is recorded: its ``iban`` reads ``REDACTED``.
+
+    ``bankAccounts`` is a form field whose value is JSON, so the raw-text scrub, which reads
+    JSON, never reached the percent-encoded ``iban`` and the final check refused the write.
+    The field is decoded, scrubbed and encoded again as it was sent; the other fields keep
+    their bytes. The request the recorder sent carried the value; the file does not.
 
     NOT RECORDED: the write's answer, composed in the shape the writes were recorded answering
     (conventions §10, kind 2).
     """
     route = respx_mock.post(f"https://{REAL}.cashctrl.com/api/v1/person/create.json")
     route.mock(return_value=httpx.Response(200, json={"success": True, "insertId": 15}))
-    accounts = json.dumps([{"iban": "CH00TEST", "type": "DEFAULT"}])
+    accounts = json.dumps([{"iban": "CH00 TEST 1", "type": "DEFAULT", "notes": "Lohn & Spesen"}])
+    pairs = ["company=xippios-live AG", f"bankAccounts={accounts}", "notes=a&b=c"]
+    assert recorder.main(["person/create.json", "ok", "--method", "POST", *pairs]) == 0
+    assert b"CH00+TEST+1" in route.calls.last.request.content, "upstream receives the value"
+    text = (tmp_path / "tests" / "fixtures" / "person_create" / "ok.json").read_text()
+    assert "CH00" not in text
+    redacted = json.dumps([{"iban": "REDACTED", "type": "DEFAULT", "notes": "Lohn & Spesen"}])
+    assert json.loads(text)["request"]["body"] == urlencode(
+        {"company": "xippios-live AG", "bankAccounts": redacted, "notes": "a&b=c"}
+    )
+    assert "review" not in capsys.readouterr().out
+
+
+def test_the_form_scrub_rewrites_identifiers_inside_json_values_alone(
+    recorder: ModuleType,
+) -> None:
+    """Each JSON value is scrubbed as a JSON body is, its key in any case and at any depth.
+
+    A field that is no JSON, or JSON without an identifier, keeps its bytes as sent, its
+    percent escapes too; every value replaced is noted for core's search of the fixture.
+    Each form body here is an input of the test, not an answer from CashCtrl.
+    """
+    nested = json.dumps({"bank": [{"IBAN": "CH11"}, {"qrIban": "CH22", "bic": "POFICHBEXXX"}]})
+    plain = '[{"type":"MAIN","city":"Zürich"}]'
+    body = (
+        "company=xippios-live+AG&addresses="
+        + urlencode({"": plain})[1:]
+        + "&bankAccounts="
+        + urlencode({"": nested})[1:]
+        + "&recipientIban=CH33&notes=%5Bnot+json"
+    )
+    replaced: list[str] = []
+    scrubbed = recorder.scrub_form_json(body, replaced)
+    expected = json.dumps(
+        {"bank": [{"IBAN": "REDACTED"}, {"qrIban": "REDACTED", "bic": "POFICHBEXXX"}]}
+    )
+    assert scrubbed == body.replace(urlencode({"": nested})[1:], urlencode({"": expected})[1:])
+    assert {"CH11", "CH22"} <= set(replaced)
+    assert "CH33" in scrubbed, "a plain field is the final check's to refuse, not rewritten"
+    assert recorder.scrub_form_json("ids=52", []) == "ids=52"
+    assert recorder.scrub_form_json("", []) == ""
+
+
+def test_an_identifier_the_form_scrub_cannot_reach_is_never_written(
+    recorder: ModuleType,
+    tmp_path: Path,
+    respx_mock: respx.MockRouter,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A number under ``iban`` in a JSON value is no text the scrub rewrites: nothing is written.
+
+    NOT RECORDED: the write's answer, composed in the shape the writes were recorded answering
+    (conventions §10, kind 2).
+    """
+    route = respx_mock.post(f"https://{REAL}.cashctrl.com/api/v1/person/create.json")
+    route.mock(return_value=httpx.Response(200, json={"success": True, "insertId": 15}))
+    accounts = json.dumps([{"iban": 7731, "type": "DEFAULT"}])
     pairs = ["company=xippios-live AG", f"bankAccounts={accounts}"]
     assert recorder.main(["person/create.json", "ok", "--method", "POST", *pairs]) == 1
     assert not (tmp_path / "tests" / "fixtures" / "person_create").exists()
     out = capsys.readouterr().out
     assert "a value other than null or REDACTED under iban" in out
-    assert "CH00TEST" not in out
+    assert "7731" not in out
+
+
+def test_a_write_that_sends_an_identifier_as_a_field_is_not_recorded(
+    recorder: ModuleType,
+    tmp_path: Path,
+    respx_mock: respx.MockRouter,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The form body is checked field by field: an identifier as a field writes nothing.
+
+    NOT RECORDED: the write's answer, composed in the shape the writes were recorded answering
+    (conventions §10, kind 2).
+    """
+    route = respx_mock.post(f"https://{REAL}.cashctrl.com/api/v1/person/create.json")
+    route.mock(return_value=httpx.Response(200, json={"success": True, "insertId": 15}))
     pairs = ["company=xippios-live AG", "recipientIban=CH00TEST"]
     assert recorder.main(["person/create.json", "ok", "--method", "POST", *pairs]) == 1
     assert not (tmp_path / "tests" / "fixtures" / "person_create").exists()
@@ -2233,7 +2309,7 @@ def test_a_settled_token_like_field_needs_no_review(recorder: ModuleType) -> Non
 def test_every_committed_fixture_passes_the_final_check(recorder: ModuleType) -> None:
     """The recorded fixtures hold no tag, address or credential the check would refuse."""
     fixtures = sorted((Path(__file__).parent / "fixtures").glob("*/*.json"))
-    assert len(fixtures) == 94
+    assert len(fixtures) == 110
     for path in fixtures:
         assert recorder.check(path.read_text(encoding="utf-8"), "demo", "") == ([], []), path.name
 

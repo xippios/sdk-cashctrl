@@ -81,7 +81,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from pydantic import AliasChoices, BeforeValidator, ConfigDict, Field, JsonValue, field_validator
+from pydantic import AliasChoices, BeforeValidator, ConfigDict, Field, JsonValue
 from xippios.core import NamedBy, UpstreamModel
 
 __all__ = [
@@ -89,9 +89,12 @@ __all__ = [
     "AccountCategory",
     "AccountDetail",
     "AddressType",
+    "Allocation",
     "AllocationInput",
     "AttachmentInput",
+    "BankAccount",
     "BankAccountInput",
+    "BankAccountProjection",
     "BankAccountType",
     "Canton",
     "ChildInput",
@@ -508,6 +511,31 @@ OrderType = Literal["SALES", "PURCHASE"]
 """The values of ``type`` on ``order/list.json``: "Possible values: SALES, PURCHASE"."""
 
 
+class Allocation(UpstreamModel):
+    """One allocation to a cost center, as a journal entry, a line or an order item reads it.
+
+    An item of ``allocations`` on ``JournalEntryDetail``, ``JournalItem`` and ``OrderItem``.
+    Typed from the ``allocations`` table of ``journal/create.json`` and ``order/create.json``
+    (``docs/upstream/journal.md``, ``docs/upstream/order.md``): ``share`` and
+    ``to_cost_center_id``. Typed from observation: ``id``; the record it belongs to,
+    ``from_journal_id`` for an entry's, ``from_journal_item_id`` beside it for a collective
+    entry's line's, ``from_order_item_id`` for an order item's; ``dimension`` (only seen
+    ``1``), ``pos`` and ``full_name``, the cost center's number and name. A collective
+    entry lists each line's allocation under the entry as well, the same id naming its
+    line.
+    """
+
+    id: int | None = None
+    share: Decimal | None = None
+    to_cost_center_id: int | None = Field(default=None, validation_alias="toCostCenterId")
+    from_journal_id: int | None = Field(default=None, validation_alias="fromJournalId")
+    from_journal_item_id: int | None = Field(default=None, validation_alias="fromJournalItemId")
+    from_order_item_id: int | None = Field(default=None, validation_alias="fromOrderItemId")
+    dimension: int | None = None
+    pos: int | None = None
+    full_name: str | None = Field(default=None, validation_alias="fullName")
+
+
 class JournalItem(UpstreamModel):
     """One line of a collective journal entry, an item of ``JournalEntryDetail.items``.
 
@@ -515,10 +543,9 @@ class JournalItem(UpstreamModel):
     ``account_id``, ``debit`` and ``credit`` (one of the two is set), ``description``,
     ``tax_id``, and ``associate_id``, documented as TEXT (an id, or a name that creates a
     person) and sent as a string (``"3"``) in the read, parsed as the person's id.
-    ``allocations`` were only seen empty and are kept as sent. Typed from observation:
-    ``id``, ``journal_id``, ``pos``, ``amount``, ``tax_rate``, ``tax_code``,
-    ``associate_name`` and ``account_name`` (the account's localised name, without its
-    number).
+    ``allocations`` are ``Allocation``. Typed from observation: ``id``, ``journal_id``,
+    ``pos``, ``amount``, ``tax_rate``, ``tax_code``, ``associate_name`` and ``account_name``
+    (the account's localised name, without its number).
     """
 
     id: int
@@ -535,7 +562,7 @@ class JournalItem(UpstreamModel):
     tax_code: str | None = Field(default=None, validation_alias="taxCode")
     tax_rate: Decimal | None = Field(default=None, validation_alias="taxRate")
     pos: int | None = None
-    allocations: list[JsonValue] = Field(default_factory=list)
+    allocations: list[Allocation] = Field(default_factory=list)
 
 
 class JournalRow(UpstreamModel):
@@ -879,6 +906,54 @@ class PersonProjection(_PersonEntryFields):
     """
 
 
+BankAccountType = Literal["DEFAULT", "ORDER", "SALARY", "HISTORICAL", "OTHER"]
+"""``type`` of a bank account: "Possible values: DEFAULT, ORDER, SALARY, HISTORICAL, OTHER"."""
+
+
+class _BankAccountFields(UpstreamModel):
+    """The fields of a person's bank account but ``iban`` (``BankAccount``)."""
+
+    id: int | None = None
+    person_id: int | None = Field(default=None, validation_alias="personId")
+    currency_id: int | None = Field(default=None, validation_alias="currencyId")
+    type: BankAccountType | None = None
+    bic: str | None = None
+    notes: str | None = None
+    pos: int | None = None
+
+
+class BankAccount(_BankAccountFields):
+    """One of a person's bank accounts as ``person/read.json`` returns it, ``iban`` included.
+
+    An item of ``PersonDetail.bank_accounts``. Typed from the ``bankAccounts`` table of
+    ``person/create.json`` (``docs/upstream/person.md``): ``iban``, ``type``, ``bic`` and
+    ``notes``. Typed from observation: ``id``, ``person_id``, ``currency_id`` (only seen
+    ``null``; the table has no currency) and ``pos``; ``bic`` and ``notes`` came back
+    ``null`` when not sent. The endpoint wrapper's read model, faithful to upstream: it
+    carries the ``iban``, which ``BankAccountProjection`` has no field for (sdk-core ADR-0017).
+    """
+
+    iban: str | None = None
+
+
+class BankAccountProjection(_BankAccountFields):
+    """One of a person's bank accounts as a task returns it: ``BankAccount`` without ``iban``.
+
+    It has no ``iban`` field, and like every model ignores a key it does not name, so an
+    ``iban`` in any letter case stays out however it is validated (sdk-core ADR-0017).
+    """
+
+
+def _accounts_without_iban(accounts: object) -> object:
+    """``BankAccount`` items as their fields, for the projection, which drops ``iban``."""
+    if isinstance(accounts, list):
+        return [
+            account.model_dump() if isinstance(account, BankAccount) else account
+            for account in accounts
+        ]
+    return accounts
+
+
 class _PersonDetailFields(_PersonFields):
     """The fields only ``person/read.json`` sends, but ``bank_accounts`` (see ``PersonDetail``)."""
 
@@ -919,52 +994,46 @@ class PersonDetail(_PersonDetailFields):
     each person an entry names (``JournalEntryDetail.associates``).
 
     ``addresses`` and ``contacts`` are typed from the create tables (``PersonAddress``,
-    ``PersonContact``). ``bank_accounts``, ``children``, ``service_periods``,
-    ``insurance_contracts`` and ``attachments`` are documented as inputs but were only
-    seen empty, so their items are kept as sent; so is ``certificate_values_map``, only
+    ``PersonContact``), ``bank_accounts`` from the table and observation (``BankAccount``).
+    ``children``, ``service_periods``, ``insurance_contracts`` and ``attachments`` are
+    documented as inputs but were only seen empty, so their items are kept as sent; so is
+    ``certificate_values_map``, only
     seen as ``{}``, and ``certificate_values``, documented as an input and never seen in
     a read (which leaves out ``null``), kept should it come. Typed from observation:
     ``full_name`` (empty for a company), ``company_or_full_name``, ``abbreviated_name``,
     ``title_name``, ``language_code`` (``de``), ``canton_code``, ``country_code2``
     (``CH``), ``country_code3`` (``CHE``), ``number_of_children`` and ``icon_cls``.
+    ``iban``, which no table documents for a person, was seen beside ``bankAccounts`` on
+    the read of a person with a bank account, and on no read of a person without one.
 
     The endpoint wrapper's read model, faithful to upstream (sdk-core ADR-0028, decision 1): it
-    carries ``ssn`` and, in each of ``bank_accounts``, ``iban``, which ``PersonDetailProjection``,
-    what the tasks return, leaves out (sdk-core ADR-0017).
+    carries ``ssn``, ``iban`` and, in each of ``bank_accounts``, ``iban``, which
+    ``PersonDetailProjection``, what the tasks return, leaves out (sdk-core ADR-0017).
     """
 
     ssn: str | None = None
-    bank_accounts: list[JsonValue] = Field(default_factory=list, validation_alias="bankAccounts")
-
-
-def _without_iban(account: JsonValue) -> JsonValue:
-    """One item of ``bankAccounts`` without its ``iban``, the key in any case; others kept."""
-    if isinstance(account, dict):
-        return {key: value for key, value in account.items() if key.lower() != "iban"}
-    return account
+    iban: str | None = None
+    bank_accounts: list[BankAccount] = Field(default_factory=list, validation_alias="bankAccounts")
 
 
 class PersonDetailProjection(_PersonDetailFields):
     """One person as ``get_person`` returns it: ``PersonDetail`` without ``ssn`` and ``iban``.
 
     Documented personal identifiers stay out of the projections tasks return (sdk-core ADR-0017,
-    conventions §3): ``ssn`` is left out, and so is the ``iban`` of each of
-    ``bank_accounts``, whose other keys are kept as sent. The type enforces both: it has
-    no ``ssn`` field, and its validator drops each bank account's ``iban`` (the key in
-    any case) however it is validated, so ``PersonDetailProjection.project`` needs no
-    help from the caller. Every other field is ``PersonDetail``'s, under the
+    conventions §3): ``ssn`` and ``iban`` are left out, and so is the ``iban`` of each of
+    ``bank_accounts``. The type enforces all three: it has no ``ssn`` or ``iban`` field,
+    and its bank accounts are ``BankAccountProjection``, which has no ``iban`` field, however it is
+    validated (a ``BankAccount`` is taken by its fields, ``iban`` ignored), so
+    ``PersonDetailProjection.project`` needs no help from the caller. Every other field
+    is ``PersonDetail``'s, under the
     same name and type; built with ``UpstreamModel.project``. Write previews show the
     record before an update or a delete as this projection, and
     ``JournalEntryDetailProjection.associates`` holds it.
     """
 
-    bank_accounts: list[JsonValue] = Field(default_factory=list, validation_alias="bankAccounts")
-
-    @field_validator("bank_accounts")
-    @classmethod
-    def _drop_iban(cls, accounts: list[JsonValue]) -> list[JsonValue]:
-        """Each bank account without its ``iban`` (sdk-core ADR-0017); its other keys as sent."""
-        return [_without_iban(account) for account in accounts]
+    bank_accounts: Annotated[
+        list[BankAccountProjection], BeforeValidator(_accounts_without_iban)
+    ] = Field(default_factory=list, validation_alias="bankAccounts")
 
 
 class _JournalEntryDetailFields(_JournalEntryFields):
@@ -974,7 +1043,7 @@ class _JournalEntryDetailFields(_JournalEntryFields):
     items: list[JournalItem] = Field(default_factory=list)
     rows: list[JournalRow] = Field(default_factory=list)
     attachments: list[JsonValue] = Field(default_factory=list)
-    allocations: list[JsonValue] = Field(default_factory=list)
+    allocations: list[Allocation] = Field(default_factory=list)
     taxed_items: list[JsonValue] = Field(default_factory=list, validation_alias="taxedItems")
     taxed: bool
     default_currency_amount: Decimal | None = Field(
@@ -997,9 +1066,10 @@ class JournalEntryDetail(_JournalEntryDetailFields):
     ``items`` are the lines of a collective entry (``JournalItem``), empty for a simple
     one. ``rows`` are the bookings per account (``JournalRow``), tax rows included.
     ``associates`` are the full records of the persons the entry or its lines name, as
-    ``person/read.json`` returns them. ``attachments`` and ``allocations`` are documented
-    as inputs but were only seen empty, so their items are kept as sent, as are
-    ``taxed_items`` (only seen empty) and ``recurrence_id`` (only seen ``null``). Typed
+    ``person/read.json`` returns them. ``allocations`` are ``Allocation``; a collective
+    entry lists its lines' here as well. ``attachments`` are documented as inputs but were
+    only seen empty, so their items are kept as sent, as are ``taxed_items`` (only seen
+    empty) and ``recurrence_id`` (only seen ``null``). Typed
     from observation: ``nr`` (seen equal to ``reference``), ``taxed``,
     ``default_currency_amount``, ``account_ids`` (a JSON array of account ids as text,
     ``["33","4","42"]``, kept as sent) and ``items_index`` (the lines' texts as one
@@ -1033,8 +1103,8 @@ class OrderItem(UpstreamModel):
     ``unit_price``, ``article_nr``, ``description``, ``discount_percentage``,
     ``inventory_id``, ``quantity``, ``tax_id``, ``type`` (``ARTICLE``, ``TEXT``,
     ``PAGEBREAK``, ``SUBTOTAL``, ``TITLE``, ``OPTIONTOTAL``) and ``unit_id`` (documented
-    as TEXT, the id of a unit; only seen ``null``). ``allocations`` and ``attachments``
-    were only seen empty and are kept as sent.
+    as TEXT, the id of a unit; only seen ``null``). ``allocations`` are ``Allocation``;
+    ``attachments`` were only seen empty and are kept as sent.
 
     Typed from observation: ``id``, ``order_id``, ``pos``, ``tax_code``, ``tax_rate``,
     ``tax_calc_type`` (``NET``), ``base_value`` (``GROSS``), the amounts
@@ -1086,7 +1156,7 @@ class OrderItem(UpstreamModel):
     is_optional: bool | None = Field(default=None, validation_alias="isOptional")
     is_inventory_article: bool | None = Field(default=None, validation_alias="isInventoryArticle")
     is_included_in_stats: bool | None = Field(default=None, validation_alias="isIncludedInStats")
-    allocations: list[JsonValue] = Field(default_factory=list)
+    allocations: list[Allocation] = Field(default_factory=list)
     attachments: list[JsonValue] = Field(default_factory=list)
 
 
@@ -1996,9 +2066,6 @@ ContactType = Literal[
     "PHONE_PRIVATE", "MOBILE_WORK", "MOBILE_PRIVATE", "FAX", "WEBSITE", "MESSENGER", "OTHER",
 ]  # fmt: skip
 """``type`` of a contact: "Possible values: EMAIL_INVOICE, EMAIL_WORK, ..."."""
-
-BankAccountType = Literal["DEFAULT", "ORDER", "SALARY", "HISTORICAL", "OTHER"]
-"""``type`` of a bank account: "Possible values: DEFAULT, ORDER, SALARY, HISTORICAL, OTHER"."""
 
 OrderItemType = Literal["ARTICLE", "TEXT", "PAGEBREAK", "SUBTOTAL", "TITLE", "OPTIONTOTAL"]
 """``type`` of an order item: "Defaults to ARTICLE. Possible values: ARTICLE, TEXT, ..."."""

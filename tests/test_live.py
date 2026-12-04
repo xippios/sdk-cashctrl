@@ -32,7 +32,13 @@ https://github.com/xippios/sdk-cashctrl/pull/8 has it:
   back as they were but for their ids, and ``items`` given replace them;
 - it deletes what it created by id with the delete tool, and a ``finally`` deletes it
   through the endpoint wrapper should an assertion fail first. A confirmed journal
-  delete reads the entry first and refuses one an order or a salary run booked.
+  delete reads the entry first and refuses one an order or a salary run booked;
+- the person holds a bank account with a published example IBAN (``EXAMPLE_IBAN``), and
+  the journal entry and the order's first item an allocation to the cost centre that
+  ``seed_demo.py --discovery`` made (``cost_center``), so that each update shows it
+  sends the stored list back (https://github.com/xippios/sdk-cashctrl/issues/77): the
+  person is read once more through the endpoint wrapper, whose model alone carries the
+  ``iban``, compared and never shown.
 
 That refusal is checked live once, read-only: a delete without ``confirm`` of an entry a
 seeded purchase order booked, found with GET calls, is refused before any preview.
@@ -97,7 +103,9 @@ one in ``test_list_journal_entries``, two in ``test_journal_entry_create_update_
 sweep and its search, and one each in
 ``test_delete_journal_entry_refuses_an_entry_an_order_booked`` and
 ``test_order_status_payment_delete``, which list the booked purchase entries
-(https://github.com/xippios/sdk-cashctrl/issues/148).
+(https://github.com/xippios/sdk-cashctrl/issues/148). The lists the write tests store add
+two: ``cost_center``'s one read and the person test's read through the wrapper
+(https://github.com/xippios/sdk-cashctrl/issues/77).
 """
 
 import json
@@ -134,6 +142,9 @@ MARK = "xippios-live"
 """The marker every record a live test creates carries, and the query its sweep lists."""
 DAY = date(2026, 10, 24)
 """The date of every record a live test creates: in 2026, a fiscal period the seed holds."""
+EXAMPLE_IBAN = "CH9300762011623852957"
+"""The IBAN the person test stores: the example for Switzerland that SWIFT's IBAN Registry
+publishes, no account's, and an input of the test, not an answer from CashCtrl."""
 
 pytestmark = [pytest.mark.live, pytest.mark.anyio]
 
@@ -479,6 +490,23 @@ def sales_categories() -> list[OrderCategory]:
     return result.data
 
 
+@pytest.fixture(scope="module")
+def cost_center() -> int:
+    """The id of the cost centre ``seed_demo.py --discovery`` made, number ``100``, read once.
+
+    The journal entry and the order item of the write tests are allocated to it.
+    """
+    names = TENANTS.names()
+    assert names == (DEMO,), "live tests run against the demo organisation and nothing else"
+    (centre,) = [centre for centre in tasks.list_cost_centers(DEMO).data if centre.number == "100"]
+    return centre.id
+
+
+def allocated(cost_center: int) -> list[dict[str, Any]]:
+    """The one allocation the write tests store, all of the amount to ``cost_center``."""
+    return [{"share": 1, "to_cost_center_id": cost_center}]
+
+
 def test_list_order_categories(demo_org: str, sales_categories: list[OrderCategory]) -> None:
     assert sales_categories
     assert {category.type for category in sales_categories} == {"SALES"}
@@ -612,8 +640,9 @@ def person_values(person: PersonDetailProjection) -> dict[str, Any]:
     """The parameters ``update_person`` derives from ``person``, as a task returned it.
 
     Rebuilt as the read model from the projection, which leaves out ``ssn`` and each bank
-    account's ``iban`` (sdk-core ADR-0017): the test person holds neither, so ``ssn`` compares as
-    empty on both sides.
+    account's ``iban`` (sdk-core ADR-0017): the test person holds no ``ssn``, which compares as
+    empty on both sides, and its bank account, without the ``iban`` its table makes mandatory,
+    compares as none, so the test reads the account through the endpoint wrapper as well.
     """
     values, _, _ = tasks_write._person_values(PersonDetail.model_validate(person.model_dump()))
     return values
@@ -632,8 +661,12 @@ def book_entry_values(entry: OrderBookEntry) -> dict[str, Any]:
 
 
 def item_values(order: OrderDetailProjection) -> list[dict[str, Any]]:
-    """The order's items as stored, every field but the id upstream gives them anew."""
-    return [item.model_dump(exclude={"id"}) for item in order.items]
+    """The order's items as stored, every field but the id upstream gives them anew.
+
+    Their allocations are left to ``order_values``, which takes them under the keys the
+    allocations table documents, since an item stored anew may number them anew too.
+    """
+    return [item.model_dump(exclude={"id", "allocations"}) for item in order.items]
 
 
 def derived_except(values: dict[str, Any], changed: str) -> dict[str, Any]:
@@ -649,7 +682,9 @@ def performed(result: Any) -> WriteResult:
     return result.data
 
 
-async def test_journal_entry_create_update_delete(demo_org: str, write_ids: dict[str, int]) -> None:
+async def test_journal_entry_create_update_delete(
+    demo_org: str, write_ids: dict[str, int], cost_center: int
+) -> None:
     period = write_ids["fp2026"]
     leftovers = await tasks.list_journal_entries_async(
         demo_org, query=MARK, fiscal_period_id=period, limit=50
@@ -666,6 +701,7 @@ async def test_journal_entry_create_update_delete(demo_org: str, write_ids: dict
         "credit_id": write_ids["revenue"],
         "tax_id": write_ids["un1"],
         "title": f"{MARK} test",
+        "allocations": allocated(cost_center),
     }
     preview = await tasks_write.create_journal_entry_async(demo_org, **arguments)
     assert isinstance(preview.data, WritePreview)
@@ -689,9 +725,13 @@ async def test_journal_entry_create_update_delete(demo_org: str, write_ids: dict
         )
         assert performed(updated).insert_id == created
         assert updated.meta.request["debitId"] == str(write_ids["bank"]), "the whole record"
+        assert json.loads(updated.meta.request["allocations"]) == [
+            {"share": 1, "toCostCenterId": cost_center}
+        ], "the stored allocation sent back"
         read_back = await tasks.get_journal_entry_async(demo_org, created)
         after = journal_values(read_back.data)
         assert after["title"] == title
+        assert after["allocations"], "the allocation stays"
         assert derived_except(after, "title") == derived_except(before, "title")
         deleted = await tasks_write.delete_journal_entry_async(demo_org, created, confirm=True)
         assert performed(deleted).message
@@ -750,6 +790,7 @@ async def test_person_create_update_delete(demo_org: str) -> None:
             company=f"{MARK} Test GmbH",
             addresses=[{"type": "MAIN", "city": "Zürich", "country": "CHE"}],  # type: ignore[list-item]
             contacts=[{"type": "EMAIL_WORK", "address": "user@example.com"}],  # type: ignore[list-item]
+            bank_accounts=[{"iban": EXAMPLE_IBAN, "type": "DEFAULT"}],  # type: ignore[list-item]
             is_customer=True,
             nr=MARK,
             confirm=True,
@@ -765,10 +806,17 @@ async def test_person_create_update_delete(demo_org: str) -> None:
         )
         assert performed(updated).insert_id == created
         assert updated.meta.request["company"] == f"{MARK} Test GmbH", "the whole record"
+        (sent,) = json.loads(updated.meta.request["bankAccounts"])
+        assert sent == {"iban": "REDACTED", "type": "DEFAULT"}, "the stored account sent back"
         read_back = await tasks.get_person_async(demo_org, created)
         after = person_values(read_back.data)
         assert after["department"] == MARK
         assert derived_except(after, "department") == derived_except(before, "department")
+        assert [account.type for account in read_back.data.bank_accounts] == ["DEFAULT"]
+        stored = (await api.person_read(demo_org, created)).payload.bank_accounts
+        assert [str(account.iban).replace(" ", "").upper() for account in stored] == [
+            EXAMPLE_IBAN
+        ], "the iban as created, compared and never shown"
         deleted = await tasks_write.delete_person_async(demo_org, created, confirm=True)
         assert performed(deleted).message
         created = None
@@ -778,7 +826,10 @@ async def test_person_create_update_delete(demo_org: str) -> None:
 
 
 async def test_order_create_update_delete(
-    demo_org: str, write_ids: dict[str, int], sales_categories: list[OrderCategory]
+    demo_org: str,
+    write_ids: dict[str, int],
+    sales_categories: list[OrderCategory],
+    cost_center: int,
 ) -> None:
     (invoice,) = [
         category
@@ -808,6 +859,7 @@ async def test_order_create_update_delete(
                     "name": f"{MARK} item",
                     "unit_price": Decimal("100.00"),
                     "tax_id": un1,
+                    "allocations": allocated(cost_center),
                 },
                 {  # type: ignore[list-item]
                     "account_id": revenue,
@@ -835,6 +887,9 @@ async def test_order_create_update_delete(
         assert json.loads(updated.meta.request["items"]) == json.loads(
             planned.data.payload["items"]
         ), "the stored items sent back"
+        assert json.loads(updated.meta.request["items"])[0]["allocations"] == [
+            {"share": 1, "toCostCenterId": cost_center}
+        ], "the first item's allocation sent back"
         read_back = (await tasks.get_order_async(demo_org, created)).data
         assert read_back.description == description
         assert item_values(read_back) == item_values(before), "every item as it was, but its id"

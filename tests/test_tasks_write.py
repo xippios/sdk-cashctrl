@@ -24,6 +24,13 @@ the marked purchase order 70 (created and deleted through the write tools, not
 recorded): its book entry 146 booked, read, updated, read back and deleted, and the entry
 150, booked on it through the create tool, read after the order's delete. The entry the
 seeded purchase order 5 booked from its items is ``order_bookentry_read/generated``.
+
+The stored lists (https://github.com/xippios/sdk-cashctrl/issues/77) record on 2026-12-04,
+each created, read, updated and deleted, the forms the tasks themselves sent: the person 80
+with a bank account (``bank_account``, the example IBAN for Switzerland that SWIFT's IBAN
+Registry publishes, ``REDACTED`` in every fixture), the journal entry 368 allocated to cost
+centre 1 (``allocations``), the collective entry 369 whose second line is
+(``line_allocations``) and the order 146 whose item is (``item_allocations``).
 """
 
 import inspect
@@ -47,6 +54,7 @@ from xippios.core import (
     XippiosError,
     tool_name,
 )
+from xippios.core import ValidationError as CoreValidationError
 from xippios.core.testing import (
     ReplayFixture,
     assert_time_between,
@@ -72,6 +80,7 @@ from xippios.cashctrl.http import router
 from xippios.cashctrl.mcp import server as read_server
 from xippios.cashctrl.mcp_write import server as write_server
 from xippios.cashctrl.models import (
+    AllocationInput,
     BankAccountInput,
     JournalEntryDetail,
     JournalEntryDetailProjection,
@@ -425,15 +434,146 @@ def test_update_journal_entry_refuses_stored_lists_it_cannot_carry(
     assert preview_of(cleared).changes == {"attachments": "[]"}
 
 
-def test_update_journal_entry_refuses_lines_with_allocations(
+ALLOCATIONS = [{"share": 3, "toCostCenterId": 1}, {"share": 1.5, "toCostCenterId": 2}]
+"""Two allocations under the keys the allocations table documents, split 3:1.5."""
+ALLOCATED = [{"share": 1, "toCostCenterId": 1}]
+"""The one allocation of each record recorded on 2026-12-04: all of it to cost centre 1."""
+ENTRY, LINE_ENTRY, BANK_PERSON, ALLOCATED_ORDER = 368, 369, 80, 146
+"""The records of 2026-12-04: an entry and a collective entry with allocations, a person
+with a bank account and an order whose item has an allocation."""
+
+UNCARRIED_ALLOCATIONS = [
+    [{"share": 1}],
+    [{"toCostCenterId": 1}],
+    [{"share": 1, "toCostCenterId": 1, "dimension": 2}],
+]
+"""Allocations the update cannot send back as stored: no cost center, no share, and one in a
+dimension other than ``1``, the one value seen, which the allocations table cannot send."""
+UNCARRIED_IDS = ["no-cost-center", "no-share", "another-dimension"]
+UNREAD_ALLOCATIONS = [[{"share": "a third", "toCostCenterId": 1}], [1]]
+"""Allocations the read model refuses: a share that is no number, an item that is no object."""
+UNREAD_IDS = ["share-not-a-number", "not-an-object"]
+
+
+def test_update_journal_entry_carries_its_allocations_back(
+    respx_mock: respx.MockRouter, replay_fixture: ReplayFixture, fixtures_dir: Path
+) -> None:
+    """The recorded read given two allocations in memory: the update sends them back.
+
+    Each goes back under the keys the allocations table of ``journal/update.json``
+    documents. The confirmed call is answered by the recorded ``journal_update/ok``, served
+    for another form in a test that asserts only what was sent (conventions §10, kind 3).
+    """
+    body = recorded_read(fixtures_dir, "journal_read", "for_update")
+    body["data"]["allocations"] = ALLOCATIONS
+    serve_read(respx_mock, "journal/read.json", body)
+    preview = preview_of(tasks_write.update_journal_entry(DEMO, JOURNAL_ENTRY, title="x"))
+    assert json.loads(preview.payload["allocations"]) == ALLOCATIONS
+    assert preview.changes == {"title": "x"}
+    write = replay_fixture("journal_update", "ok")
+    tasks_write.update_journal_entry(DEMO, JOURNAL_ENTRY, title="x", confirm=True)
+    assert json.loads(sent_bodies(write)[-1]["allocations"]) == ALLOCATIONS
+
+
+@pytest.mark.parametrize("stored", UNCARRIED_ALLOCATIONS, ids=UNCARRIED_IDS)
+def test_update_journal_entry_refuses_allocations_it_cannot_carry(
+    respx_mock: respx.MockRouter, fixtures_dir: Path, stored: list[Any]
+) -> None:
+    """Changed in memory: an allocation outside the table's keys or value sets is not guessed."""
+    body = recorded_read(fixtures_dir, "journal_read", "for_update")
+    body["data"]["allocations"] = stored
+    serve_read(respx_mock, "journal/read.json", body)
+    write = respx_mock.post(f"{BASE}/journal/update.json")
+    with pytest.raises(
+        InvalidRequestError,
+        match="holds allocations, one outside the documented keys or value sets",
+    ) as raised:
+        tasks_write.update_journal_entry(DEMO, JOURNAL_ENTRY, title="x", confirm=True)
+    assert "pass allocations to replace it" in str(raised.value)
+    assert not write.called
+    replaced = tasks_write.update_journal_entry(DEMO, JOURNAL_ENTRY, allocations=[])
+    assert "allocations" not in preview_of(replaced).payload
+
+
+@pytest.mark.parametrize("stored", UNREAD_ALLOCATIONS, ids=UNREAD_IDS)
+def test_an_allocation_the_read_model_refuses_writes_nothing(
+    respx_mock: respx.MockRouter, fixtures_dir: Path, stored: list[Any]
+) -> None:
+    """Changed in memory: the read itself is refused, before any write."""
+    body = recorded_read(fixtures_dir, "journal_read", "for_update")
+    body["data"]["allocations"] = stored
+    serve_read(respx_mock, "journal/read.json", body)
+    write = respx_mock.post(f"{BASE}/journal/update.json")
+    with pytest.raises(CoreValidationError):
+        tasks_write.update_journal_entry(DEMO, JOURNAL_ENTRY, title="x", confirm=True)
+    assert not write.called
+
+
+def test_update_journal_entry_sends_a_collective_entrys_allocations_as_recorded(
+    replay_fixture: ReplayFixture, fixtures_dir: Path
+) -> None:
+    """The recorded collective entry lists its line's allocation under the entry as well.
+
+    That copy names its line (``fromJournalItemId``) and the allocation's id, which the line
+    lists too. The update sends the allocation at both levels, with its line and under the
+    entry, which is the form the recorded update sent and CashCtrl answered.
+    """
+    replay_fixture("journal_read", "line_allocations")
+    recorded = recorded_body(fixtures_dir, "journal_update", "line_allocations")
+    title = "xippios-live fixture line allocations updated"
+    preview = preview_of(tasks_write.update_journal_entry(DEMO, LINE_ENTRY, title=title))
+    assert list(preview.payload.items()) == recorded
+    assert json.loads(preview.payload["allocations"]) == ALLOCATED
+    lines = json.loads(preview.payload["items"])
+    assert [line.get("allocations") for line in lines] == [None, ALLOCATED]
+    update = replay_fixture("journal_update", "line_allocations")
+    result = tasks_write.update_journal_entry(DEMO, LINE_ENTRY, title=title, confirm=True)
+    assert sent_bodies(update)[-1] == dict(recorded)
+    assert isinstance(result.data, WriteResult)
+    assert (result.data.insert_id, result.data.message) == (LINE_ENTRY, "Book entry saved")
+
+
+def test_update_journal_entry_refuses_an_entrys_copy_of_a_line_allocation_no_line_lists(
     respx_mock: respx.MockRouter, fixtures_dir: Path
+) -> None:
+    """The recorded collective entry, its line's allocation removed in memory, not the copy."""
+    body = recorded_read(fixtures_dir, "journal_read", "line_allocations")
+    body["data"]["items"][1]["allocations"] = []
+    serve_read(respx_mock, "journal/read.json", body)
+    with pytest.raises(
+        InvalidRequestError,
+        match="holds allocations, one outside the documented keys or value sets",
+    ):
+        tasks_write.update_journal_entry(DEMO, LINE_ENTRY, title="x")
+
+
+def test_update_journal_entry_carries_the_allocations_of_its_lines(
+    respx_mock: respx.MockRouter, fixtures_dir: Path
+) -> None:
+    """The recorded collective entry, its first line given two allocations in memory."""
+    body = recorded_read(fixtures_dir, "journal_read", "collective")
+    body["data"]["items"][0]["allocations"] = ALLOCATIONS
+    serve_read(respx_mock, "journal/read.json", body)
+    entry_id = body["data"]["id"]
+    payload = preview_of(tasks_write.update_journal_entry(DEMO, entry_id, title="x")).payload
+    lines = json.loads(payload["items"])
+    assert lines[0]["allocations"] == ALLOCATIONS
+    assert all("allocations" not in line for line in lines[1:]), "an empty list is not sent"
+
+
+@pytest.mark.parametrize("stored", UNCARRIED_ALLOCATIONS, ids=UNCARRIED_IDS)
+def test_update_journal_entry_refuses_lines_with_allocations_it_cannot_carry(
+    respx_mock: respx.MockRouter, fixtures_dir: Path, stored: list[Any]
 ) -> None:
     """The recorded collective entry's lines, one given an allocation in memory."""
     body = recorded_read(fixtures_dir, "journal_read", "collective")
-    body["data"]["items"][0]["allocations"] = [{"share": 1, "toCostCenterId": 2}]
+    body["data"]["items"][0]["allocations"] = stored
     serve_read(respx_mock, "journal/read.json", body)
     entry_id = body["data"]["id"]
-    with pytest.raises(InvalidRequestError, match="holds items, a line with allocations") as raised:
+    with pytest.raises(
+        InvalidRequestError,
+        match="holds items, a line with allocations outside the documented keys or value sets",
+    ) as raised:
         tasks_write.update_journal_entry(DEMO, entry_id, title="x")
     assert "pass items to replace it" in str(raised.value)
 
@@ -847,7 +987,6 @@ def test_update_person_refuses_a_person_without_company_or_name(
 @pytest.mark.parametrize(
     ("field", "stored", "parameter"),
     [
-        ("bankAccounts", [{"iban": "CH00", "type": "DEFAULT"}], "bank_accounts"),
         ("children", [{"name": "Anna"}], "children"),
         ("servicePeriods", [{"dateEntry": "2020-01-01"}], "service_periods"),
         ("insuranceContracts", [{"typeId": 1}], "insurance_contracts"),
@@ -1145,7 +1284,9 @@ def test_a_previewed_record_leaves_out_ssn_and_iban(
     serve_read(respx_mock, "person/read.json", body)
     preview = preview_of(tasks_write.delete_person(DEMO, PERSON))
     assert isinstance(preview.before, PersonDetailProjection)
-    assert preview.before.bank_accounts == [{"type": "DEFAULT"}]
+    assert [a.model_dump(exclude_none=True) for a in preview.before.bank_accounts] == [
+        {"type": "DEFAULT"}
+    ]
     assert SSN not in preview.model_dump_json()
     assert IBAN not in preview.model_dump_json()
 
@@ -1179,6 +1320,86 @@ def test_update_person_never_echoes_a_given_iban(
     assert (result.data.insert_id, result.data.message) == (PERSON, "Person saved")
     assert json.loads(result.meta.request["bankAccounts"]) == shown
     assert IBAN not in result.model_dump_json() + preview.model_dump_json()
+
+
+def test_update_person_carries_its_bank_accounts_back(
+    respx_mock: respx.MockRouter, replay_fixture: ReplayFixture, fixtures_dir: Path
+) -> None:
+    """The recorded read given two bank accounts in memory: the update sends them back.
+
+    Each goes back under the keys the ``bankAccounts`` table documents, its ``iban`` to
+    upstream as stored and as ``REDACTED`` in what a result shows (sdk-core ADR-0017). The
+    confirmed call is answered by the recorded ``person_update/ok``, served for another form
+    in a test that asserts only what was sent (conventions §10, kind 3).
+    """
+    stored = [
+        {"iban": IBAN, "type": "DEFAULT", "bic": "TESTCHZZ"},
+        {"iban": IBAN, "type": "SALARY", "notes": "Lohn"},
+    ]
+    body = recorded_read(fixtures_dir, "person_read", "for_update")
+    body["data"]["bankAccounts"] = stored
+    serve_read(respx_mock, "person/read.json", body)
+    preview = preview_of(tasks_write.update_person(DEMO, PERSON, notes="x"))
+    assert json.loads(preview.payload["bankAccounts"]) == [
+        {"iban": "REDACTED", "type": "DEFAULT", "bic": "TESTCHZZ"},
+        {"iban": "REDACTED", "type": "SALARY", "notes": "Lohn"},
+    ]
+    assert preview.changes == {"notes": "x"}
+    write = replay_fixture("person_update", "ok")
+    result = tasks_write.update_person(DEMO, PERSON, notes="x", confirm=True)
+    assert json.loads(sent_bodies(write)[-1]["bankAccounts"]) == stored, "the iban as stored"
+    assert IBAN not in result.model_dump_json() + preview.model_dump_json()
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [
+        [{"iban": IBAN}],
+        [{"type": "DEFAULT"}],
+        [{"iban": IBAN, "type": "DEFAULT", "currencyId": 2}],
+    ],
+    ids=["no-type", "no-iban", "with-a-currency"],
+)
+def test_update_person_refuses_a_bank_account_it_cannot_carry(
+    respx_mock: respx.MockRouter, fixtures_dir: Path, stored: list[Any]
+) -> None:
+    """Changed in memory: an account the update cannot send back as stored is not guessed.
+
+    A currency was only seen ``null`` and the ``bankAccounts`` table cannot send one.
+    """
+    body = recorded_read(fixtures_dir, "person_read", "for_update")
+    body["data"]["bankAccounts"] = stored
+    serve_read(respx_mock, "person/read.json", body)
+    write = respx_mock.post(f"{BASE}/person/update.json")
+    with pytest.raises(
+        InvalidRequestError,
+        match="holds bank_accounts, one outside the documented keys or value sets",
+    ) as raised:
+        tasks_write.update_person(DEMO, PERSON, department="x", confirm=True)
+    assert "pass bank_accounts to replace it" in str(raised.value)
+    assert not write.called
+    assert IBAN not in str(raised.value)
+    cleared = preview_of(tasks_write.update_person(DEMO, PERSON, clear=["bank_accounts"]))
+    assert "bankAccounts" not in cleared.payload
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [[{"iban": IBAN, "type": "SAVINGS"}], [IBAN]],
+    ids=["type-outside-the-value-set", "not-an-object"],
+)
+def test_a_bank_account_the_read_model_refuses_writes_nothing(
+    respx_mock: respx.MockRouter, fixtures_dir: Path, stored: list[Any]
+) -> None:
+    """Changed in memory: the read itself is refused, before any write, the value unnamed."""
+    body = recorded_read(fixtures_dir, "person_read", "for_update")
+    body["data"]["bankAccounts"] = stored
+    serve_read(respx_mock, "person/read.json", body)
+    write = respx_mock.post(f"{BASE}/person/update.json")
+    with pytest.raises(CoreValidationError) as raised:
+        tasks_write.update_person(DEMO, PERSON, department="x", confirm=True)
+    assert not write.called
+    assert IBAN not in str(raised.value)
 
 
 def test_a_shown_iban_is_redacted_whatever_the_case_of_its_key() -> None:
@@ -1359,6 +1580,26 @@ def test_update_order_carries_the_items_back_unchanged(
     assert after.status_id == before.status_id, "statusId sent back as stored"
 
 
+def test_update_order_carries_the_allocations_of_its_items(
+    respx_mock: respx.MockRouter, replay_fixture: ReplayFixture, fixtures_dir: Path
+) -> None:
+    """The recorded order's item given two allocations in memory: the update sends them back.
+
+    The confirmed call is answered by the recorded ``order_update/ok``, served for another
+    form in a test that asserts only what was sent (conventions §10, kind 3).
+    """
+    body = recorded_read(fixtures_dir, "order_read", "for_update")
+    body["data"]["items"][0]["allocations"] = ALLOCATIONS
+    serve_read(respx_mock, "order/read.json", body)
+    preview = preview_of(tasks_write.update_order(DEMO, ORDER, description="x"))
+    (item,) = json.loads(preview.payload["items"])
+    assert item["allocations"] == ALLOCATIONS
+    write = replay_fixture("order_update", "ok")
+    tasks_write.update_order(DEMO, ORDER, description="x", confirm=True)
+    (sent,) = json.loads(sent_bodies(write)[-1]["items"])
+    assert sent["allocations"] == ALLOCATIONS
+
+
 def test_update_order_replaces_the_items_when_given(
     replay_fixture: ReplayFixture, fixtures_dir: Path
 ) -> None:
@@ -1435,8 +1676,8 @@ def test_update_order_keeps_the_stored_custom_values(
             "holds attachments, never observed filled",
         ),
         (
-            lambda data: data["items"][0].update(allocations=[{"share": 1, "toCostCenterId": 2}]),
-            "holds items, one with allocations, never observed filled",
+            lambda data: data["items"][0].update(allocations=[{"share": 1}]),
+            "holds items, one with allocations outside the documented keys or value sets",
         ),
         (
             lambda data: data["items"][0].update(attachments=[{"fileId": 3}]),
@@ -1566,6 +1807,177 @@ def test_delete_order_previews_the_order_then_deletes(
     assert sent_bodies(route)[-1] == dict(recorded_body(fixtures_dir, "order_delete", "ok"))
     assert isinstance(result.data, WriteResult)
     assert result.data.message == "1 document deleted"
+
+
+# Stored lists, recorded --------------------------------------------------------------
+
+EXAMPLE_IBAN = "CH9300762011623852957"
+"""The IBAN the person 80 was created with: the example for Switzerland that SWIFT's IBAN
+Registry publishes, no account's, and an input of the test, not an answer from CashCtrl. Its
+fixtures hold ``REDACTED``."""
+TO_CENTER_1 = [AllocationInput(share=Decimal(1), to_cost_center_id=1)]
+
+RECORDED_CREATES: dict[str, Callable[[bool], Any]] = {
+    "person_create/bank_account": lambda confirm: tasks_write.create_person(
+        DEMO,
+        company="xippios-live Bank Fixture GmbH",
+        is_customer=True,
+        language="DE",
+        nr="xippios-live",
+        bank_accounts=[BankAccountInput(iban=EXAMPLE_IBAN, type="DEFAULT")],
+        confirm=confirm,
+    ),
+    "journal_create/allocations": lambda confirm: tasks_write.create_journal_entry(
+        DEMO,
+        date_added=DAY,
+        amount=Decimal("100.00"),
+        debit_id=3,
+        credit_id=42,
+        tax_id=9,
+        title="xippios-live fixture allocations",
+        allocations=TO_CENTER_1,
+        confirm=confirm,
+    ),
+    "journal_create/line_allocations": lambda confirm: tasks_write.create_journal_entry(
+        DEMO,
+        date_added=DAY,
+        title="xippios-live fixture line allocations",
+        items=[
+            JournalItemInput(account_id=3, debit=Decimal(100)),
+            JournalItemInput(account_id=42, credit=Decimal(100), allocations=TO_CENTER_1),
+        ],
+        confirm=confirm,
+    ),
+    "order_create/item_allocations": lambda confirm: tasks_write.create_order(
+        DEMO,
+        associate_id=7,
+        category_id=4,
+        date=DAY,
+        nr="xippios-live",
+        description="xippios-live fixture item allocations",
+        language="DE",
+        items=[
+            OrderItemInput(
+                account_id=42,
+                name="xippios-live item",
+                unit_price=Decimal(100),
+                quantity=Decimal(1),
+                tax_id=9,
+                allocations=TO_CENTER_1,
+            )
+        ],
+        confirm=confirm,
+    ),
+}
+"""The creates of 2026-12-04 by fixture, called as the turn that recorded them called them."""
+
+
+@pytest.mark.parametrize("fixture", RECORDED_CREATES, ids=RECORDED_CREATES)
+def test_a_create_with_a_stored_list_previews_and_replays_its_recording(
+    respx_mock: respx.MockRouter,
+    replay_fixture: ReplayFixture,
+    fixtures_dir: Path,
+    fixture: str,
+) -> None:
+    """The preview is the recorded form, the IBAN ``REDACTED`` in both; the write replays it."""
+    endpoint, case = fixture.split("/")
+    preview = preview_of(RECORDED_CREATES[fixture](False))
+    assert not respx_mock.calls, "a create's preview sends nothing"
+    recorded = recorded_body(fixtures_dir, endpoint, case)
+    assert list(preview.payload.items()) == recorded
+    route = replay_fixture(endpoint, case)
+    result = RECORDED_CREATES[fixture](True)
+    sent = sent_bodies(route)[-1]
+    assert tasks_write._shown(sent) == dict(recorded)
+    if "bankAccounts" in sent:
+        assert json.loads(sent["bankAccounts"]) == [{"iban": EXAMPLE_IBAN, "type": "DEFAULT"}]
+    answer = json.loads(load_fixture(fixtures_dir / endpoint / f"{case}.json").response.body)
+    assert isinstance(result.data, WriteResult)
+    assert result.data.insert_id == answer["insertId"]
+    assert EXAMPLE_IBAN not in result.model_dump_json() + preview.model_dump_json()
+
+
+RECORDED_UPDATES: dict[str, tuple[str, Callable[[bool], Any]]] = {
+    "bank_account": (
+        "person",
+        lambda confirm: tasks_write.update_person(
+            DEMO, BANK_PERSON, company="xippios-live Bank Fixture AG", confirm=confirm
+        ),
+    ),
+    "allocations": (
+        "journal",
+        lambda confirm: tasks_write.update_journal_entry(
+            DEMO, ENTRY, title="xippios-live fixture allocations updated", confirm=confirm
+        ),
+    ),
+    "line_allocations": (
+        "journal",
+        lambda confirm: tasks_write.update_journal_entry(
+            DEMO, LINE_ENTRY, title="xippios-live fixture line allocations updated", confirm=confirm
+        ),
+    ),
+    "item_allocations": (
+        "order",
+        lambda confirm: tasks_write.update_order(
+            DEMO,
+            ALLOCATED_ORDER,
+            description="xippios-live fixture item allocations updated",
+            confirm=confirm,
+        ),
+    ),
+}
+"""The updates of 2026-12-04 by case: each read the recorded read and sent the recorded form."""
+
+
+@pytest.mark.parametrize("case", RECORDED_UPDATES, ids=RECORDED_UPDATES)
+def test_an_update_sends_its_stored_list_back_as_recorded(
+    replay_fixture: ReplayFixture, fixtures_dir: Path, case: str
+) -> None:
+    """The recorded read, the update's preview the recorded form, the confirmed call replayed."""
+    resource, update = RECORDED_UPDATES[case]
+    read = replay_fixture(f"{resource}_read", case)
+    recorded = recorded_body(fixtures_dir, f"{resource}_update", case)
+    preview = preview_of(update(False))
+    assert read.call_count == 1
+    assert list(preview.payload.items()) == recorded
+    route = replay_fixture(f"{resource}_update", case)
+    result = update(True)
+    assert sent_bodies(route)[-1] == dict(recorded)
+    assert isinstance(result.data, WriteResult)
+    assert result.data.insert_id == int(dict(recorded)["id"])
+
+
+RECORDED_DELETES: dict[str, tuple[str, int, Callable[..., Any], str]] = {
+    "bank_account": ("person", BANK_PERSON, tasks_write.delete_person, "1 person deleted"),
+    "allocations": ("journal", ENTRY, tasks_write.delete_journal_entry, "1 book entry deleted"),
+    "line_allocations": (
+        "journal",
+        LINE_ENTRY,
+        tasks_write.delete_journal_entry,
+        "1 book entry deleted",
+    ),
+    "item_allocations": (
+        "order",
+        ALLOCATED_ORDER,
+        tasks_write.delete_order,
+        "1 document deleted",
+    ),
+}
+"""The deletes of 2026-12-04 by case; a journal entry's reads the entry first."""
+
+
+@pytest.mark.parametrize("case", RECORDED_DELETES, ids=RECORDED_DELETES)
+def test_a_record_with_a_stored_list_is_deleted_as_recorded(
+    replay_fixture: ReplayFixture, fixtures_dir: Path, case: str
+) -> None:
+    resource, record, delete, message = RECORDED_DELETES[case]
+    if resource == "journal":
+        replay_fixture("journal_read", case)
+    route = replay_fixture(f"{resource}_delete", case)
+    result = delete(DEMO, record, confirm=True)
+    assert sent_bodies(route)[-1] == dict(recorded_body(fixtures_dir, f"{resource}_delete", case))
+    assert isinstance(result.data, WriteResult)
+    assert result.data.message == message
 
 
 # Order statuses and payments ----------------------------------------------------------
