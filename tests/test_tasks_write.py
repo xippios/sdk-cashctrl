@@ -425,15 +425,87 @@ def test_update_journal_entry_refuses_stored_lists_it_cannot_carry(
     assert preview_of(cleared).changes == {"attachments": "[]"}
 
 
-def test_update_journal_entry_refuses_lines_with_allocations(
+ALLOCATIONS = [{"share": 3, "toCostCenterId": 1}, {"share": 1.5, "toCostCenterId": 2}]
+"""Two allocations under the keys the allocations table documents, split 3:1.5."""
+
+UNCARRIED_ALLOCATIONS = [
+    [{"share": 1}],
+    [{"toCostCenterId": 1}],
+    [{"share": "a third", "toCostCenterId": 1}],
+    [1],
+]
+"""Allocations outside the table's keys or value sets: no cost center, no share, a share that
+is no number, an item that is no object."""
+UNCARRIED_IDS = ["no-cost-center", "no-share", "share-not-a-number", "not-an-object"]
+
+
+def test_update_journal_entry_carries_its_allocations_back(
+    respx_mock: respx.MockRouter, replay_fixture: ReplayFixture, fixtures_dir: Path
+) -> None:
+    """The recorded read given two allocations in memory: the update sends them back.
+
+    Each goes back under the keys the allocations table of ``journal/update.json``
+    documents. The confirmed call is answered by the recorded ``journal_update/ok``, served
+    for another form in a test that asserts only what was sent (conventions §10, kind 3).
+    """
+    body = recorded_read(fixtures_dir, "journal_read", "for_update")
+    body["data"]["allocations"] = ALLOCATIONS
+    serve_read(respx_mock, "journal/read.json", body)
+    preview = preview_of(tasks_write.update_journal_entry(DEMO, JOURNAL_ENTRY, title="x"))
+    assert json.loads(preview.payload["allocations"]) == ALLOCATIONS
+    assert preview.changes == {"title": "x"}
+    write = replay_fixture("journal_update", "ok")
+    tasks_write.update_journal_entry(DEMO, JOURNAL_ENTRY, title="x", confirm=True)
+    assert json.loads(sent_bodies(write)[-1]["allocations"]) == ALLOCATIONS
+
+
+@pytest.mark.parametrize("stored", UNCARRIED_ALLOCATIONS, ids=UNCARRIED_IDS)
+def test_update_journal_entry_refuses_allocations_it_cannot_carry(
+    respx_mock: respx.MockRouter, fixtures_dir: Path, stored: list[Any]
+) -> None:
+    """Changed in memory: an allocation outside the table's keys or value sets is not guessed."""
+    body = recorded_read(fixtures_dir, "journal_read", "for_update")
+    body["data"]["allocations"] = stored
+    serve_read(respx_mock, "journal/read.json", body)
+    write = respx_mock.post(f"{BASE}/journal/update.json")
+    with pytest.raises(
+        InvalidRequestError,
+        match="holds allocations, one outside the documented keys or value sets",
+    ) as raised:
+        tasks_write.update_journal_entry(DEMO, JOURNAL_ENTRY, title="x", confirm=True)
+    assert "pass allocations to replace it" in str(raised.value)
+    assert not write.called
+    replaced = tasks_write.update_journal_entry(DEMO, JOURNAL_ENTRY, allocations=[])
+    assert "allocations" not in preview_of(replaced).payload
+
+
+def test_update_journal_entry_carries_the_allocations_of_its_lines(
     respx_mock: respx.MockRouter, fixtures_dir: Path
+) -> None:
+    """The recorded collective entry, its first line given two allocations in memory."""
+    body = recorded_read(fixtures_dir, "journal_read", "collective")
+    body["data"]["items"][0]["allocations"] = ALLOCATIONS
+    serve_read(respx_mock, "journal/read.json", body)
+    entry_id = body["data"]["id"]
+    payload = preview_of(tasks_write.update_journal_entry(DEMO, entry_id, title="x")).payload
+    lines = json.loads(payload["items"])
+    assert lines[0]["allocations"] == ALLOCATIONS
+    assert all("allocations" not in line for line in lines[1:]), "an empty list is not sent"
+
+
+@pytest.mark.parametrize("stored", UNCARRIED_ALLOCATIONS, ids=UNCARRIED_IDS)
+def test_update_journal_entry_refuses_lines_with_allocations_it_cannot_carry(
+    respx_mock: respx.MockRouter, fixtures_dir: Path, stored: list[Any]
 ) -> None:
     """The recorded collective entry's lines, one given an allocation in memory."""
     body = recorded_read(fixtures_dir, "journal_read", "collective")
-    body["data"]["items"][0]["allocations"] = [{"share": 1, "toCostCenterId": 2}]
+    body["data"]["items"][0]["allocations"] = stored
     serve_read(respx_mock, "journal/read.json", body)
     entry_id = body["data"]["id"]
-    with pytest.raises(InvalidRequestError, match="holds items, a line with allocations") as raised:
+    with pytest.raises(
+        InvalidRequestError,
+        match="holds items, a line with allocations outside the documented keys or value sets",
+    ) as raised:
         tasks_write.update_journal_entry(DEMO, entry_id, title="x")
     assert "pass items to replace it" in str(raised.value)
 
@@ -847,7 +919,6 @@ def test_update_person_refuses_a_person_without_company_or_name(
 @pytest.mark.parametrize(
     ("field", "stored", "parameter"),
     [
-        ("bankAccounts", [{"iban": "CH00", "type": "DEFAULT"}], "bank_accounts"),
         ("children", [{"name": "Anna"}], "children"),
         ("servicePeriods", [{"dateEntry": "2020-01-01"}], "service_periods"),
         ("insuranceContracts", [{"typeId": 1}], "insurance_contracts"),
@@ -1181,6 +1252,65 @@ def test_update_person_never_echoes_a_given_iban(
     assert IBAN not in result.model_dump_json() + preview.model_dump_json()
 
 
+def test_update_person_carries_its_bank_accounts_back(
+    respx_mock: respx.MockRouter, replay_fixture: ReplayFixture, fixtures_dir: Path
+) -> None:
+    """The recorded read given two bank accounts in memory: the update sends them back.
+
+    Each goes back under the keys the ``bankAccounts`` table documents, its ``iban`` to
+    upstream as stored and as ``REDACTED`` in what a result shows (sdk-core ADR-0017). The
+    confirmed call is answered by the recorded ``person_update/ok``, served for another form
+    in a test that asserts only what was sent (conventions §10, kind 3).
+    """
+    stored = [
+        {"iban": IBAN, "type": "DEFAULT", "bic": "TESTCHZZ"},
+        {"iban": IBAN, "type": "SALARY", "notes": "Lohn"},
+    ]
+    body = recorded_read(fixtures_dir, "person_read", "for_update")
+    body["data"]["bankAccounts"] = stored
+    serve_read(respx_mock, "person/read.json", body)
+    preview = preview_of(tasks_write.update_person(DEMO, PERSON, notes="x"))
+    assert json.loads(preview.payload["bankAccounts"]) == [
+        {"iban": "REDACTED", "type": "DEFAULT", "bic": "TESTCHZZ"},
+        {"iban": "REDACTED", "type": "SALARY", "notes": "Lohn"},
+    ]
+    assert preview.changes == {"notes": "x"}
+    write = replay_fixture("person_update", "ok")
+    result = tasks_write.update_person(DEMO, PERSON, notes="x", confirm=True)
+    assert json.loads(sent_bodies(write)[-1]["bankAccounts"]) == stored, "the iban as stored"
+    assert IBAN not in result.model_dump_json() + preview.model_dump_json()
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [
+        [{"iban": IBAN}],
+        [{"type": "DEFAULT"}],
+        [{"iban": IBAN, "type": "SAVINGS"}],
+        [IBAN],
+    ],
+    ids=["no-type", "no-iban", "type-outside-the-value-set", "not-an-object"],
+)
+def test_update_person_refuses_a_bank_account_it_cannot_carry(
+    respx_mock: respx.MockRouter, fixtures_dir: Path, stored: list[Any]
+) -> None:
+    """Changed in memory: an account outside the table's keys or value sets is not guessed."""
+    body = recorded_read(fixtures_dir, "person_read", "for_update")
+    body["data"]["bankAccounts"] = stored
+    serve_read(respx_mock, "person/read.json", body)
+    write = respx_mock.post(f"{BASE}/person/update.json")
+    with pytest.raises(
+        InvalidRequestError,
+        match="holds bank_accounts, one outside the documented keys or value sets",
+    ) as raised:
+        tasks_write.update_person(DEMO, PERSON, department="x", confirm=True)
+    assert "pass bank_accounts to replace it" in str(raised.value)
+    assert not write.called
+    assert IBAN not in str(raised.value)
+    cleared = preview_of(tasks_write.update_person(DEMO, PERSON, clear=["bank_accounts"]))
+    assert "bankAccounts" not in cleared.payload
+
+
 def test_a_shown_iban_is_redacted_whatever_the_case_of_its_key() -> None:
     """The key of an item of ``bankAccounts`` is matched in any case, as the projection's.
 
@@ -1359,6 +1489,26 @@ def test_update_order_carries_the_items_back_unchanged(
     assert after.status_id == before.status_id, "statusId sent back as stored"
 
 
+def test_update_order_carries_the_allocations_of_its_items(
+    respx_mock: respx.MockRouter, replay_fixture: ReplayFixture, fixtures_dir: Path
+) -> None:
+    """The recorded order's item given two allocations in memory: the update sends them back.
+
+    The confirmed call is answered by the recorded ``order_update/ok``, served for another
+    form in a test that asserts only what was sent (conventions §10, kind 3).
+    """
+    body = recorded_read(fixtures_dir, "order_read", "for_update")
+    body["data"]["items"][0]["allocations"] = ALLOCATIONS
+    serve_read(respx_mock, "order/read.json", body)
+    preview = preview_of(tasks_write.update_order(DEMO, ORDER, description="x"))
+    (item,) = json.loads(preview.payload["items"])
+    assert item["allocations"] == ALLOCATIONS
+    write = replay_fixture("order_update", "ok")
+    tasks_write.update_order(DEMO, ORDER, description="x", confirm=True)
+    (sent,) = json.loads(sent_bodies(write)[-1]["items"])
+    assert sent["allocations"] == ALLOCATIONS
+
+
 def test_update_order_replaces_the_items_when_given(
     replay_fixture: ReplayFixture, fixtures_dir: Path
 ) -> None:
@@ -1435,8 +1585,8 @@ def test_update_order_keeps_the_stored_custom_values(
             "holds attachments, never observed filled",
         ),
         (
-            lambda data: data["items"][0].update(allocations=[{"share": 1, "toCostCenterId": 2}]),
-            "holds items, one with allocations, never observed filled",
+            lambda data: data["items"][0].update(allocations=[{"share": 1}]),
+            "holds items, one with allocations outside the documented keys or value sets",
         ),
         (
             lambda data: data["items"][0].update(attachments=[{"fileId": 3}]),
