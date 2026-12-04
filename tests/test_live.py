@@ -1,6 +1,6 @@
 """Live smoke tests: skipped unless XIPPIOS_LIVE_TESTS=1 (conventions §10).
 
-Every task function gets a live smoke test here, two list exports excepted (below).
+Every task function gets a live smoke test here.
 Every live test takes the ``demo_org`` fixture: live runs reach the demo organisation
 only, whose books are synthetic (``scripts/seed_demo.py``).
 Each read test makes one call, but the reads, which first look an id up in a list
@@ -68,14 +68,16 @@ no entry behind, and the ``finally`` deletes the
 order alone.
 
 The file tasks tested live write into pytest's temporary directory and assert the file's
-size and content type only: one seeded sales order's document, its id from the list, the
-journal of 2025 as CSV with ``limit=5`` sent, though upstream's file held every entry of
-2025 with it (https://github.com/xippios/sdk-cashctrl/issues/183), and the persons as CSV
-with upstream's default columns, since ``download_persons`` sends no ``columns`` unless its
-caller names them. The two
-exports stand for the four, which share one download path, as
-https://github.com/xippios/sdk-cashctrl/pull/20 decided: ``download_accounts`` and
-``download_orders`` have no live test of their own.
+size and content type only: one seeded sales order's document, its id from the list, as
+PDF and as a ZIP in German, the journal of 2025 as CSV in English and in German with
+``limit=5`` sent, though upstream's file held every entry of 2025 with it
+(https://github.com/xippios/sdk-cashctrl/issues/183), and the persons as CSV with
+upstream's default columns, since ``download_persons`` sends no ``columns`` unless its
+caller names them. Each of the four list files runs in its three formats besides
+(https://github.com/xippios/sdk-cashctrl/issues/78), ``limit=2`` sent where the list takes
+it, and the persons' vCards once, the file removed after its cards are counted: each test
+records its media type and its rows, counted but never read, as properties of
+``--junitxml``.
 One more asks for the document of an order that does not exist and expects
 ``NotFoundError`` and no file: CashCtrl answers it with HTTP 404, which ``classify``
 maps to ``NotFoundError`` on a ``read.pdf`` by ``ids``
@@ -83,7 +85,8 @@ maps to ``NotFoundError`` on a ``read.pdf`` by ``ids``
 
 The report files (https://github.com/xippios/sdk-cashctrl/issues/45), their ids from the
 tree ``report_tree`` reads once: the balance sheet of 2025 and the system collection
-(``Jahresbericht`` in the seed) each as PDF and as Excel, and the annual report of 2025,
+(``Jahresbericht`` in the seed) each as PDF, as Excel and as CSV, the VAT settlement's XML,
+a file or upstream's refusal of it, and the annual report of 2025 in English,
 each download reading the tree first, the annual report then the fiscal periods, which its
 ``fiscal_period_id`` must be one of, three requests
 (https://github.com/xippios/sdk-cashctrl/issues/82); the payroll collection is refused after
@@ -105,10 +108,17 @@ sweep and its search, and one each in
 ``test_order_status_payment_delete``, which list the booked purchase entries
 (https://github.com/xippios/sdk-cashctrl/issues/148). The lists the write tests store add
 two: ``cost_center``'s one read and the person test's read through the wrapper
-(https://github.com/xippios/sdk-cashctrl/issues/77).
+(https://github.com/xippios/sdk-cashctrl/issues/77). The files in every format add
+nineteen (https://github.com/xippios/sdk-cashctrl/issues/78): the ten list files of
+``test_download_a_list_file``, the journal's CSV in a second language, the balance sheet's
+and the system collection's CSV, two requests each with the tree read before, the VAT
+settlement's XML, two likewise, the persons' vCards and the order's ZIP.
 """
 
+import csv
+import io
 import json
+import zipfile
 from collections.abc import Callable, Sequence
 from datetime import date
 from decimal import Decimal
@@ -121,7 +131,9 @@ from xippios.core.testing import send_once
 
 from xippios.cashctrl import api, tasks, tasks_write
 from xippios.cashctrl._client import DEMO, TENANTS, client_for
+from xippios.cashctrl.errors import RequestRejected
 from xippios.cashctrl.models import (
+    ExportFormat,
     Filter,
     JournalEntryDetail,
     JournalEntryDetailProjection,
@@ -131,6 +143,7 @@ from xippios.cashctrl.models import (
     PaymentType,
     PersonDetail,
     PersonDetailProjection,
+    ReportCollectionFormat,
     ReportData,
     ReportFormat,
     ReportTreeNode,
@@ -320,7 +333,10 @@ def media_type(content_type: str | None) -> str:
 
 
 async def test_download_order_document(
-    demo_org: str, fiscal_periods: dict[str, int], tmp_path: Path
+    demo_org: str,
+    fiscal_periods: dict[str, int],
+    tmp_path: Path,
+    record_property: Callable[[str, object], None],
 ) -> None:
     # A seeded sales order of 2026; its id comes from the list, never from a constant.
     period = fiscal_periods["2026"]
@@ -332,19 +348,42 @@ async def test_download_order_document(
     assert result.data.bytes == dest.stat().st_size > 0
     assert media_type(result.data.content_type) == "application/pdf"
     assert result.meta.request == {"org": demo_org, "ids": str(listed.id)}
+    zipped = tmp_path / "order.zip"
+    result = await tasks.download_order_document_async(
+        demo_org, [listed.id], "zip", dest=zipped, lang="de"
+    )
+    assert result.data.bytes == zipped.stat().st_size > 0
+    assert result.meta.endpoint == "order/document/read.zip"
+    assert result.meta.request == {"org": demo_org, "ids": str(listed.id), "lang": "de"}
+    record_property(
+        "order_document_zip",
+        f"{media_type(result.data.content_type)}; zip {zipfile.is_zipfile(zipped)}; "
+        f"{len(zipfile.ZipFile(zipped).namelist()) if zipfile.is_zipfile(zipped) else 0} files",
+    )
 
 
 async def test_download_journal_entries(
-    demo_org: str, fiscal_periods: dict[str, int], tmp_path: Path
+    demo_org: str,
+    fiscal_periods: dict[str, int],
+    tmp_path: Path,
+    record_property: Callable[[str, object], None],
 ) -> None:
+    # In English and in German: lang names the language of the file's labels.
     period = fiscal_periods["2025"]
-    dest = tmp_path / "journal.csv"
-    result = await tasks.download_journal_entries_async(
-        demo_org, "csv", dest=dest, fiscal_period_id=period, limit=5
-    )
-    assert result.data.bytes == dest.stat().st_size > 0
-    assert media_type(result.data.content_type) == "text/csv"
-    assert result.meta.endpoint == "journal/list.csv"
+    headers = {}
+    for lang in ("en", "de"):
+        dest = tmp_path / f"journal-{lang}.csv"
+        result = await tasks.download_journal_entries_async(
+            demo_org, "csv", dest=dest, fiscal_period_id=period, limit=5, lang=lang
+        )
+        assert result.data.bytes == dest.stat().st_size > 0
+        assert media_type(result.data.content_type) == "text/csv"
+        assert result.meta.endpoint == "journal/list.csv"
+        assert result.meta.request["lang"] == lang
+        headers[lang] = csv_rows(dest)[0]
+        record_property(f"journal_csv_{lang}", f"{len(csv_rows(dest)) - 1} rows, limit 5 sent")
+        record_property(f"journal_csv_{lang}_header", ";".join(headers[lang]))
+    record_property("journal_csv_labels_differ", headers["en"] != headers["de"])
 
 
 async def test_download_persons_with_the_default_columns(demo_org: str, tmp_path: Path) -> None:
@@ -357,6 +396,68 @@ async def test_download_persons_with_the_default_columns(demo_org: str, tmp_path
     assert result.meta.request.get("columns") == (None if default is None else ",".join(default))
 
 
+LIST_FILES: list[tuple[str, ExportFormat]] = [
+    *(("journal", format) for format in ("xlsx", "pdf")),
+    *(("persons", format) for format in ("xlsx", "pdf")),
+    *(("accounts", format) for format in ("csv", "xlsx", "pdf")),
+    *(("orders", format) for format in ("csv", "xlsx", "pdf")),
+]
+"""The four list files in their three formats, less the journal's and the persons' CSV,
+tested above (https://github.com/xippios/sdk-cashctrl/issues/78)."""
+
+
+@pytest.mark.parametrize(("export", "format"), LIST_FILES, ids=[f"{e}-{f}" for e, f in LIST_FILES])
+async def test_download_a_list_file(
+    demo_org: str,
+    fiscal_periods: dict[str, int],
+    tmp_path: Path,
+    record_property: Callable[[str, object], None],
+    export: str,
+    format: ExportFormat,
+) -> None:
+    """One file per list and format, ``limit`` 2 sent where the list takes it: its rows are
+    counted, never read, and recorded as the property ``<list>_<format>`` with its media
+    type (https://github.com/xippios/sdk-cashctrl/issues/183)."""
+    dest = tmp_path / f"{export}.{format}"
+    if export == "journal":
+        result = await tasks.download_journal_entries_async(
+            demo_org, format, dest=dest, fiscal_period_id=fiscal_periods["2025"], limit=2
+        )
+    elif export == "persons":
+        result = await tasks.download_persons_async(demo_org, format, dest=dest, limit=2)
+    elif export == "accounts":
+        result = await tasks.download_accounts_async(demo_org, format, dest=dest)
+    else:
+        result = await tasks.download_orders_async(
+            demo_org, format, dest=dest, fiscal_period_id=fiscal_periods["2026"], limit=2
+        )
+    assert result.data.bytes == dest.stat().st_size > 0
+    rows = file_rows(dest, format)
+    record_property(
+        f"{export}_{format}",
+        f"{media_type(result.data.content_type)}; "
+        + ("rows not counted" if rows is None else f"{rows} rows"),
+    )
+    assert media_type(result.data.content_type) not in ("", "application/json")
+
+
+def csv_rows(path: Path) -> list[list[str]]:
+    """The rows of a CSV file upstream wrote, semicolons between its fields."""
+    return list(csv.reader(io.StringIO(path.read_text(encoding="utf-8-sig")), delimiter=";"))
+
+
+def file_rows(path: Path, format: str) -> int | None:
+    """The rows of a CSV file less its header, or of an Excel file's first sheet, all of
+    them; ``None`` for a PDF."""
+    if format == "csv":
+        return len(csv_rows(path)) - 1
+    if format == "xlsx":
+        with zipfile.ZipFile(path) as book:
+            sheets = sorted(name for name in book.namelist() if name.startswith("xl/worksheets/"))
+            return book.read(sheets[0]).count(b"<row ") if sheets else 0
+    return None
+
+
 async def test_the_document_of_an_unknown_order_is_not_found(demo_org: str, tmp_path: Path) -> None:
     # Upstream answers HTTP 404, NotFoundError for a read.pdf by ids (docs/upstream/OBSERVED.md);
     # anything else fails here: a file written, another error, or no error.
@@ -367,11 +468,12 @@ async def test_the_document_of_an_unknown_order_is_not_found(demo_org: str, tmp_
     assert list(tmp_path.iterdir()) == [], "no file, no temporary file"
 
 
-REPORT_MEDIA: dict[ReportFormat, str] = {
-    "pdf": "application/pdf",
-    "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-}
-"""A report's PDF and Excel media types, charset aside (``docs/upstream/OBSERVED.md``)."""
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+REPORT_MEDIA: dict[str, str] = {"pdf": "application/pdf", "xlsx": XLSX}
+"""A report's PDF and Excel media types, charset aside (``docs/upstream/OBSERVED.md``); a
+CSV's is recorded as the property ``report_<format>`` until a run has seen it."""
+REPORT_FORMATS: tuple[ReportFormat, ...] = ("pdf", "xlsx", "csv")
+COLLECTION_FORMATS: tuple[ReportCollectionFormat, ...] = ("pdf", "xlsx", "csv")
 
 
 @pytest.fixture(scope="module")
@@ -385,34 +487,100 @@ def report_tree() -> list[ReportTreeNode]:
     return walk(tasks.get_report_tree(DEMO).data)
 
 
+@pytest.mark.parametrize("format", REPORT_FORMATS)
 async def test_download_report(
-    demo_org: str, fiscal_periods: dict[str, int], report_tree: list[ReportTreeNode], tmp_path: Path
+    demo_org: str,
+    fiscal_periods: dict[str, int],
+    report_tree: list[ReportTreeNode],
+    tmp_path: Path,
+    record_property: Callable[[str, object], None],
+    format: ReportFormat,
 ) -> None:
     (balance, *_) = [node for node in report_tree if node.type == "BALANCE"]
     assert balance.element_id is not None
-    for format, media in REPORT_MEDIA.items():
-        dest = tmp_path / f"balance.{format}"
-        result = await tasks.download_report_async(
-            demo_org, balance.element_id, format, dest=dest, fiscal_period=fiscal_periods["2025"]
-        )
-        assert result.data.bytes == dest.stat().st_size > 0
-        assert media_type(result.data.content_type) == media
-        assert result.meta.endpoint == f"report/element/download.{format}"
+    dest = tmp_path / f"balance.{format}"
+    result = await tasks.download_report_async(
+        demo_org, balance.element_id, format, dest=dest, fiscal_period=fiscal_periods["2025"]
+    )
+    assert result.data.bytes == dest.stat().st_size > 0
+    record_property(f"report_{format}", media_type(result.data.content_type))
+    if format in REPORT_MEDIA:
+        assert media_type(result.data.content_type) == REPORT_MEDIA[format]
+    assert result.meta.endpoint == f"report/element/download.{format}"
 
 
+@pytest.mark.parametrize("format", COLLECTION_FORMATS)
 async def test_download_report_collection(
-    demo_org: str, fiscal_periods: dict[str, int], report_tree: list[ReportTreeNode], tmp_path: Path
+    demo_org: str,
+    fiscal_periods: dict[str, int],
+    report_tree: list[ReportTreeNode],
+    tmp_path: Path,
+    record_property: Callable[[str, object], None],
+    format: ReportCollectionFormat,
 ) -> None:
+    # A collection's CSV is a ZIP of one CSV file per report (docs/upstream/report.md).
     (system,) = [node for node in report_tree if not node.leaf and node.is_system]
     assert system.collection_id is not None
-    for format, media in REPORT_MEDIA.items():
-        dest = tmp_path / f"collection.{format}"
-        result = await tasks.download_report_collection_async(
-            demo_org, system.collection_id, format, dest=dest, fiscal_period=fiscal_periods["2025"]
+    dest = tmp_path / f"collection.{format}"
+    result = await tasks.download_report_collection_async(
+        demo_org, system.collection_id, format, dest=dest, fiscal_period=fiscal_periods["2025"]
+    )
+    assert result.data.bytes == dest.stat().st_size > 0
+    record_property(
+        f"collection_{format}",
+        f"{media_type(result.data.content_type)}; zip {zipfile.is_zipfile(dest)}",
+    )
+    if format in REPORT_MEDIA:
+        assert media_type(result.data.content_type) == REPORT_MEDIA[format]
+    assert result.meta.request["collectionId"] == system.collection_id
+
+
+async def test_download_the_vat_settlement_as_xml(
+    demo_org: str,
+    fiscal_periods: dict[str, int],
+    report_tree: list[ReportTreeNode],
+    tmp_path: Path,
+    record_property: Callable[[str, object], None],
+) -> None:
+    """The one report upstream names for XML, which it validates before it serves it.
+
+    A file or upstream's refusal of it, ``RequestRejected``, recorded as the property
+    ``vat_settlement_xml``: the synthetic books may not pass the validation.
+    """
+    (vat, *_) = [node for node in report_tree if node.type == "VAT_SETTLEMENT"]
+    assert vat.element_id is not None
+    dest = tmp_path / "vat.xml"
+    try:
+        result = await tasks.download_report_async(
+            demo_org, vat.element_id, "xml", dest=dest, fiscal_period=fiscal_periods["2025"]
         )
+    except RequestRejected as refused:
+        assert list(tmp_path.iterdir()) == [], "no file, no temporary file"
+        record_property(
+            "vat_settlement_xml", f"refusal: {len(refused.errors)} field errors; {refused}"
+        )
+        return
+    assert result.data.bytes == dest.stat().st_size > 0
+    record_property("vat_settlement_xml", f"file: {media_type(result.data.content_type)}")
+
+
+async def test_download_persons_as_vcards(
+    demo_org: str, tmp_path: Path, record_property: Callable[[str, object], None]
+) -> None:
+    """The persons' vCards, ``limit`` 2 sent: the cards are counted, never read, and the
+    file is removed, since a card may carry bank and social security numbers."""
+    dest = tmp_path / "persons.vcf"
+    try:
+        result = await tasks.download_persons_async(demo_org, "vcf", dest=dest, limit=2)
         assert result.data.bytes == dest.stat().st_size > 0
-        assert media_type(result.data.content_type) == media
-        assert result.meta.request["collectionId"] == system.collection_id
+        cards = dest.read_bytes().count(b"BEGIN:VCARD")
+        record_property(
+            "persons_vcf", f"{media_type(result.data.content_type)}; {cards} cards, limit 2 sent"
+        )
+        assert cards > 0
+        assert result.meta.endpoint == "person/list.vcf"
+    finally:
+        dest.unlink(missing_ok=True)
 
 
 async def test_download_annual_report(
@@ -420,10 +588,12 @@ async def test_download_annual_report(
 ) -> None:
     dest = tmp_path / "annual.pdf"
     period = fiscal_periods["2025"]
-    result = await tasks.download_annual_report_async(demo_org, dest=dest, fiscal_period_id=period)
+    result = await tasks.download_annual_report_async(
+        demo_org, dest=dest, fiscal_period_id=period, lang="en"
+    )
     assert result.data.bytes == dest.stat().st_size > 0
     assert media_type(result.data.content_type) == "application/pdf"
-    assert result.meta.request == {"org": demo_org, "fiscalPeriodId": period}
+    assert result.meta.request == {"org": demo_org, "fiscalPeriodId": period, "lang": "en"}
     assert result.meta.notes == [], "2025 is a period list_fiscal_periods lists"
 
 
