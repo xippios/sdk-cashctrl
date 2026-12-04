@@ -68,7 +68,7 @@ no entry behind, and the ``finally`` deletes the
 order alone.
 
 The file tasks tested live write into pytest's temporary directory and assert the file's
-size and content type only: one seeded sales order's document, its id from the list, as
+size, content type and first bytes only: one seeded sales order's document, its id from the list, as
 PDF and as a ZIP in German, the journal of 2025 as CSV in English and in German with
 ``limit=5`` sent, though upstream's file holds every entry of 2025 with it
 (https://github.com/xippios/sdk-cashctrl/issues/183), and the persons as CSV with
@@ -349,6 +349,7 @@ async def test_download_order_document(
     assert result.data.path == dest
     assert result.data.bytes == dest.stat().st_size > 0
     assert media_type(result.data.content_type) == "application/pdf"
+    assert_first_bytes(dest, "pdf")
     assert result.meta.request == {"org": demo_org, "ids": str(listed.id)}
     zipped = tmp_path / "order.zip"
     result = await tasks.download_order_document_async(
@@ -356,6 +357,7 @@ async def test_download_order_document(
     )
     assert result.data.bytes == zipped.stat().st_size > 0
     assert media_type(result.data.content_type) == "application/zip"
+    assert_first_bytes(zipped, "zip")
     assert zipfile.is_zipfile(zipped)
     assert result.meta.endpoint == "order/document/read.zip"
     assert result.meta.request == {"org": demo_org, "ids": str(listed.id), "lang": "de"}
@@ -382,12 +384,14 @@ async def test_download_journal_entries(
         )
         assert result.data.bytes == dest.stat().st_size > 0
         assert media_type(result.data.content_type) == "text/csv"
+        assert_first_bytes(dest, "csv")
         assert result.meta.endpoint == "journal/list.csv"
         assert result.meta.request["lang"] == lang
         headers[lang] = csv_rows(dest)[0]
         record_property(f"journal_csv_{lang}", f"{len(csv_rows(dest)) - 1} rows, limit 5 sent")
         record_property(f"journal_csv_{lang}_header", ";".join(headers[lang]))
     record_property("journal_csv_labels_differ", headers["en"] != headers["de"])
+    assert headers["en"] != headers["de"], "the labels follow lang"
 
 
 async def test_download_persons_with_the_default_columns(demo_org: str, tmp_path: Path) -> None:
@@ -396,6 +400,7 @@ async def test_download_persons_with_the_default_columns(demo_org: str, tmp_path
     result = await tasks.download_persons_async(demo_org, "csv", dest=dest)
     assert result.data.bytes == dest.stat().st_size > 0
     assert media_type(result.data.content_type) == "text/csv"
+    assert_first_bytes(dest, "csv")
     default = tasks.PERSON_DEFAULT_COLUMNS
     assert result.meta.request.get("columns") == (None if default is None else ",".join(default))
 
@@ -451,6 +456,31 @@ async def test_download_a_list_file(
         + ("rows not counted" if rows is None else f"{rows} rows"),
     )
     assert media_type(result.data.content_type) == LIST_MEDIA[format]
+    assert_first_bytes(dest, format)
+
+
+BOM = b"\xef\xbb\xbf"
+FIRST_BYTES: dict[str, bytes] = {
+    "pdf": b"%PDF-",
+    "xlsx": b"PK\x03\x04",
+    "zip": b"PK\x03\x04",
+    "vcf": b"BEGIN:VCARD",
+}
+"""The bytes a file of each format starts with, a UTF-8 byte order mark aside: a PDF's
+header, a ZIP's first local file header, an Excel file being a ZIP, and a vCard's first
+line (https://github.com/xippios/sdk-cashctrl/issues/78)."""
+
+
+def assert_first_bytes(path: Path, format: str, *, header: bool = True) -> None:
+    """``path`` starts as a file of ``format`` does. A CSV file is neither a JSON nor an
+    HTML answer and, with ``header``, starts with a header row of more than one field; a
+    report's CSV, whose layout no run has seen, is checked without it."""
+    head = path.read_bytes()[:64].removeprefix(BOM)
+    if format == "csv":
+        assert not head.lstrip().startswith((b"{", b"<")), "a CSV file, not a JSON or HTML answer"
+        assert not header or len(csv_rows(path)[0]) > 1, "a header row of more than one field"
+        return
+    assert head.startswith(FIRST_BYTES[format]), f"the first bytes of a {format} file"
 
 
 def csv_rows(path: Path) -> list[list[str]]:
@@ -518,6 +548,7 @@ async def test_download_report(
     assert result.data.bytes == dest.stat().st_size > 0
     record_property(f"report_{format}", media_type(result.data.content_type))
     assert media_type(result.data.content_type) == REPORT_MEDIA[format]
+    assert_first_bytes(dest, format, header=False)
     assert result.meta.endpoint == f"report/element/download.{format}"
 
 
@@ -543,6 +574,7 @@ async def test_download_report_collection(
         f"{media_type(result.data.content_type)}; zip {zipfile.is_zipfile(dest)}",
     )
     assert media_type(result.data.content_type) == COLLECTION_MEDIA[format]
+    assert_first_bytes(dest, "zip" if format == "csv" else format)
     if format == "csv":
         assert zipfile.is_zipfile(dest)
     assert result.meta.request["collectionId"] == system.collection_id
@@ -603,6 +635,7 @@ async def test_download_persons_as_vcards(
         )
         assert cards > 0
         assert media_type(result.data.content_type) == "text/vcard"
+        assert_first_bytes(dest, "vcf")
         assert result.meta.endpoint == "person/list.vcf"
     finally:
         dest.unlink(missing_ok=True)
@@ -618,6 +651,7 @@ async def test_download_annual_report(
     )
     assert result.data.bytes == dest.stat().st_size > 0
     assert media_type(result.data.content_type) == "application/pdf"
+    assert_first_bytes(dest, "pdf")
     assert result.meta.request == {"org": demo_org, "fiscalPeriodId": period, "lang": "en"}
     assert result.meta.notes == [], "2025 is a period list_fiscal_periods lists"
 
