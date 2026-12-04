@@ -190,16 +190,19 @@ write server only: never by the read server, never as an HTTP route.
   the rest taken from the record. A parameter left out keeps its value: an order's
   items, too, are sent back as stored, each under the keys the items table documents
   (`account_id`, `name`, `unit_price`, `quantity`, `tax_id`, ...), and `items` given
-  replace them whole; upstream stores the items it is sent anew, so their ids change. `clear` names parameters to send empty (`clear=["tax_id", "notes"]`; a
+  replace them whole; upstream stores the items it is sent anew, so their ids change. A
+  person's bank accounts and the allocations of an entry, of a collective entry's lines
+  and of an order's items go back as stored too, under the keys their tables document,
+  each `iban` shown as `REDACTED`. `clear` names parameters to send empty (`clear=["tax_id", "notes"]`; a
   flag such as `is_vendor` or `is_display_item_gross` is sent `false`),
   and a parameter both given and cleared is refused, as is `sequence_number_id`, which
   an update sends only when given. Refused with `InvalidRequestError` before anything is
   written, unless the call gives or clears what is missing: a record that gives no value
   for a mandatory parameter; one holding a list whose shape was never observed
-  (attachments, allocations, bank accounts, children, service periods, insurance
-  contracts, certificate values, an order item's allocations), an address with a
-  `titleId`, a contact with a `purpose` or an order item with attachments or marked
-  optional (keys the tables do not document); an insurance whose read shows no
+  (attachments, children, service periods, insurance contracts, certificate values), a
+  bank account or an allocation outside the keys and value sets its table documents, an
+  address with a `titleId`, a contact with a `purpose` or an order item with attachments
+  or marked optional (keys the tables do not document); an insurance whose read shows no
   insurance numbers or an employee whose read shows no `user_id` (the read leaves empty
   fields out, and these were never seen come back); a journal entry an order or a
   salary run booked; and a book entry not booked by hand (`type` other than

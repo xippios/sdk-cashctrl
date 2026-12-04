@@ -46,16 +46,18 @@ record, maps every parameter the update table documents from it (`_journal_value
 `_person_values`, `_order_values`, `_book_entry_values`), applies the arguments given (those
 not `None`) and sends all of them. An order's items go back under the keys the items table
 documents (`_order_items`, in their `pos`), the computed ones left out; upstream stores the
-items an update sends anew, with new ids. `person/read.json` returns every stored documented
-field and leaves the empty ones out.
+items an update sends anew, with new ids. A person's bank accounts and the allocations of an
+entry, of a collective entry's lines and of an order's items go back the same way, each item
+under the keys its table documents (`_carried`, from the list's input model);
+`person/read.json` returns every stored documented field and leaves the empty ones out.
 
 Before any write, the task refuses with `InvalidRequestError`, unless the call gives or clears
 what is missing:
 
 - a mandatory parameter that neither the record nor the call gives;
-- a stored list whose shape was never observed: attachments, allocations, bank accounts,
-  children, service periods, insurance contracts, certificate values, an order item's
-  allocations;
+- a stored list whose shape was never observed: attachments, children, service periods,
+  insurance contracts, certificate values;
+- a bank account or an allocation outside the keys and value sets its table documents;
 - a stored key the input table does not document: an address's `titleId`, a contact's
   `purpose`, an order item's `attachments` or `isOptional`;
 - a field whose absence from the read is unknown rather than empty: an insurance's
