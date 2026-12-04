@@ -2,6 +2,7 @@
 
 import gzip
 import json
+import logging
 from collections.abc import Callable
 from pathlib import Path
 
@@ -528,6 +529,70 @@ async def test_a_transport_error_does_not_name_the_subdomain(
     for text in (str(error), repr(error), *map(str, error.args)):
         assert TENANT not in text.lower()
     assert "<host>" in str(error)
+
+
+# The logs of httpx and httpcore (https://github.com/xippios/sdk-cashctrl/issues/86): a client
+# rewrites any host under cashctrl.com in their records, as classify does in an error body, so
+# an application that logs at INFO, or httpcore's DEBUG, names no organisation's subdomain.
+
+HTTPCORE_LOGGERS = sorted(
+    name for name in logging.root.manager.loggerDict if name.startswith("httpcore.")
+)
+"""httpcore's loggers, which httpx imports: ``httpcore.connection``, ``httpcore.http11``, ..."""
+
+
+def test_a_router_that_logs_at_info_names_no_host(
+    tenant: str,
+    replay_fixture: Callable[..., respx.Route],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """httpx's request line names ``cashctrl.com`` where it named the organisation's host.
+
+    The recorded currency list served at the tenant's host, a request of the same operation
+    that upstream answers alike (conventions §10, kind 3).
+    """
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from xippios.cashctrl.http import router
+
+    replay_fixture("currency_list", "default", url=f"{tenant}/currency/list.json")
+    app = FastAPI()
+    app.include_router(router)
+    caplog.set_level(logging.INFO, logger="httpx")
+    response = TestClient(app).get("/cashctrl/list_currencies", params={"org": DEMO})
+    assert response.status_code == 200
+    (line,) = [record.getMessage() for record in caplog.records if record.name == "httpx"]
+    assert line.startswith("HTTP Request: GET https://cashctrl.com/api/v1/currency/list.json")
+    assert TENANT not in caplog.text.lower()
+
+
+@pytest.mark.parametrize("name", ["httpx", *HTTPCORE_LOGGERS])
+def test_every_record_of_httpx_and_httpcore_names_no_host(
+    tenant: str, caplog: pytest.LogCaptureFixture, name: str
+) -> None:
+    """A message built before it is logged, as httpcore's are, or from its arguments.
+
+    The host in any letter case and with more labels; ``cashctrl.com`` itself, and a host
+    under another domain, stay as they were. A client of the organisation is built first.
+    """
+    client_for(DEMO)
+    caplog.set_level(logging.DEBUG, logger=name)
+    logger = logging.getLogger(name)
+    logger.debug(f"connect_tcp.started host='{TENANT.upper()}.CashCtrl.com' port=443")
+    logger.debug("start_tls.started server_hostname=%r", f"www.{TENANT}.cashctrl.com")
+    logger.debug("HTTP Request: GET %s", httpx.URL(f"{tenant}/account/list.json"))
+    logger.debug("cashctrl.com and %s stay", f"{TENANT}.example.org")
+    assert [record.getMessage() for record in caplog.records] == [
+        "connect_tcp.started host='cashctrl.com' port=443",
+        "start_tls.started server_hostname='cashctrl.com'",
+        "HTTP Request: GET https://cashctrl.com/api/v1/account/list.json",
+        f"cashctrl.com and {TENANT}.example.org stay",
+    ]
+
+
+def test_httpx_imports_the_httpcore_loggers_it_logs_through() -> None:
+    assert {"httpcore.connection", "httpcore.http11"} <= set(HTTPCORE_LOGGERS)
 
 
 async def test_a_429_is_a_rate_limit_error_with_retry_after(

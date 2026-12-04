@@ -193,6 +193,33 @@ def test_a_missing_or_malformed_subdomain_fails_at_startup(
     assert runs == []
 
 
+@pytest.mark.parametrize("module", [mcp, mcp_write], ids=["mcp", "mcp_write"])
+def test_an_organisation_without_its_key_fails_at_startup(
+    module: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    runs: list[tuple[MCPServer, str, dict[str, Any]]],
+) -> None:
+    """A bound server stops at startup, exit status 2, where it answered each call refused.
+
+    Before, ``check_org`` read the subdomain alone, so such a server started and refused
+    every call with the same ``ConfigError``, sending nothing
+    (https://github.com/xippios/sdk-cashctrl/issues/114). The message names the variable.
+    """
+    monkeypatch.setenv(TENANTS.list_var, "xa")
+    monkeypatch.setenv(TENANTS.var("xa", "SUBDOMAIN"), "xa-tenant")
+    monkeypatch.delenv(TENANTS.var("xa", "API_KEY"), raising=False)
+    monkeypatch.setattr("sys.argv", [f"/opt/venv/bin/{ENTRY_POINT}", "--org", "xa"])
+    monkeypatch.setattr(sys.modules["__main__"], "__spec__", None)
+    with pytest.raises(SystemExit) as info:
+        module.run()
+    assert info.value.code == 2
+    err = capsys.readouterr().err
+    assert "CASHCTRL_XA_API_KEY is not set" in err
+    assert "xa-tenant" not in err
+    assert runs == []
+
+
 @pytest.mark.parametrize(
     "argv",
     [["--http", "--host", "0.0.0.0"], ["--org", DEMO, "--http", "--host", "0.0.0.0"]],
