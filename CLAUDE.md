@@ -337,7 +337,8 @@ its docstring holds the recorder's use and policies in full: one request sent by
 (sdk-core ADR-0042, decision 4), the final check before the one write, and the delete it
 asks for after a write. The demo-only rule above names what it scrubs and refuses.
 On `FILE_PATHS` it writes a 4xx or 5xx with a text body or a 2xx refusal alone. Before committing, run the grep block at the end of that docstring; its last two greps
-print `0`. Fixtures are never typed in by hand.
+print `0`. Fixtures are never typed in by hand. `tests/test_hosts.py` fails on a tracked file
+that names a host under `cashctrl.com` outside the allowed set it holds, in the four forms its docstring names.
 
 ### Never
 
