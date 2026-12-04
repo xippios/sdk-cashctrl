@@ -613,8 +613,11 @@ def test_every_record_of_httpx_and_httpcore_names_no_host(
 ) -> None:
     """A message built before it is logged, as httpcore's are, or from its arguments.
 
-    The host in any letter case and with more labels; ``cashctrl.com`` itself, and a host
-    under another domain, stay as they were. A client of the organisation is built first.
+    The host in any letter case and with more labels, after a dot as a cookie's domain,
+    after a wildcard as a certificate's name, and before a hyphen; ``cashctrl.com`` itself,
+    and a host under another domain, stay as they were. The headers' record is httpcore's
+    ``receive_response_headers.complete`` with a cookie made up here, since upstream's
+    recorded cookies are redacted. A client of the organisation is built first.
     """
     client_for(DEMO)
     caplog.set_level(logging.DEBUG, logger=name)
@@ -623,11 +626,18 @@ def test_every_record_of_httpx_and_httpcore_names_no_host(
     logger.debug("start_tls.started server_hostname=%r", f"www.{TENANT}.cashctrl.com")
     logger.debug("HTTP Request: GET %s", httpx.URL(f"{tenant}/account/list.json"))
     logger.debug("cashctrl.com and %s stay", f"{TENANT}.example.org")
+    cookie = f"s=1; Domain=.{TENANT}.cashctrl.com".encode()
+    headers = (b"HTTP/1.1", 200, b"OK", [(b"Set-Cookie", cookie)])
+    logger.debug("receive_response_headers.complete return_value=%r", headers)
+    logger.debug("CN=*.%s, then %s-x", f"{TENANT}.cashctrl.com", f"{TENANT}.cashctrl.com")
     assert [record.getMessage() for record in caplog.records] == [
         "connect_tcp.started host='cashctrl.com' port=443",
         "start_tls.started server_hostname='cashctrl.com'",
         "HTTP Request: GET https://cashctrl.com/api/v1/account/list.json",
         f"cashctrl.com and {TENANT}.example.org stay",
+        "receive_response_headers.complete return_value=(b'HTTP/1.1', 200, b'OK', "
+        "[(b'Set-Cookie', b's=1; Domain=.cashctrl.com')])",
+        "CN=*.cashctrl.com, then cashctrl.com-x",
     ]
 
 
