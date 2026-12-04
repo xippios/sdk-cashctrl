@@ -295,20 +295,26 @@ part 4): 2,400 records for at most 24 requests, 96 with the client's four attemp
 
 NO_PERIOD_NOTE = (
     "No fiscal_period_id was sent, so upstream answered for the API user's current fiscal "
-    "period, which get_fiscal_period without an id names."
+    "period, which get_fiscal_period (over MCP, the tool cashctrl_get_fiscal_period) names "
+    "when called without an id."
 )
 """The note of a task that takes ``fiscal_period_id`` and was called without it.
 
 Upstream then answers for the API user's current period, server-side state that
 ``fiscalperiod/switch.json`` changes and ``meta.request`` does not show; the note names it
-without a second request (https://github.com/xippios/sdk-cashctrl/issues/82).
+without a second request (https://github.com/xippios/sdk-cashctrl/issues/82). It reaches the
+tools' answers, so it names the MCP tool of the task it points to, as a refusal does
+(https://github.com/xippios/sdk-cashctrl/issues/189).
 """
 NO_PERIOD_ASSUMED_NOTE = (
-    "No fiscal_period_id was sent. Upstream documents no default for this list: the API "
-    "user's current fiscal period, which get_fiscal_period without an id names, is assumed."
+    "Upstream documents no default fiscal period for this list, so the answer is assumed to "
+    "be for the API user's current one, which get_fiscal_period (over MCP, the tool "
+    "cashctrl_get_fiscal_period) names when called without an id."
 )
 """``NO_PERIOD_NOTE`` for ``list_cost_centers``, whose default period upstream documents nowhere.
 
+One sentence for its one fact, the assumed period; that no period was sent stands in
+``meta.request`` (https://github.com/xippios/sdk-cashctrl/issues/191).
 ``docs/upstream/OBSERVED.md`` holds the current period for the journal, order and account
 lists, and ``docs/upstream/order.md`` for the order categories.
 """
@@ -1828,8 +1834,8 @@ _ORDER_DOCUMENTS: Mapping[str, Callable[..., Awaitable[Downloaded]]] = {
 async def download_order_document_async(
     org: str,
     ids: list[int],
-    format: OrderDocumentFormat = "pdf",
     *,
+    format: OrderDocumentFormat = "pdf",
     dest: str | os.PathLike[str],
     lang: Lang | None = None,
 ) -> Result[Downloaded]:
@@ -2591,6 +2597,8 @@ async def download_annual_report_async(
 
 _TREE_AND_PERIODS_READ = "Only the report tree and the fiscal periods were read."
 _PERIODS_READ = "Only the fiscal periods were read."
+LISTED = 20
+"""The most ids of one list a refusal names before how many more (conventions §5)."""
 
 
 async def _check_fiscal_period(
@@ -2602,15 +2610,21 @@ async def _check_fiscal_period(
     with the current period's under HTTP 200, not with a refusal, so the id is looked up
     first (https://github.com/xippios/sdk-cashctrl/issues/82,
     https://github.com/xippios/sdk-cashctrl/issues/148). ``sent`` says what was read before
-    the refusal: the annual report reads the report tree first.
+    the refusal: the annual report reads the report tree first. The refusal names the list
+    task's MCP tool and at most ``LISTED`` ids, then how many more, since an organisation's
+    periods are not the package's to count
+    (https://github.com/xippios/sdk-cashctrl/issues/189,
+    https://github.com/xippios/sdk-cashctrl/issues/190).
     """
     answer = await api.fiscalperiod_list(org)
     ids = sorted(period.id for period in answer.payload.data)
     if fiscal_period_id not in ids:
-        listed = ", ".join(str(known) for known in ids) or "none"
+        listed = ", ".join(str(known) for known in ids[:LISTED]) or "none"
+        if len(ids) > LISTED:
+            listed = f"{listed} and {len(ids) - LISTED} more"
         raise refused(
-            f"fiscal_period_id {fiscal_period_id} names no fiscal period: "
-            f"list_fiscal_periods lists {listed}",
+            f"fiscal_period_id {fiscal_period_id} names no fiscal period: list_fiscal_periods "
+            f"(over MCP, the tool cashctrl_list_fiscal_periods) lists {listed}",
             sent=sent,
         )
 
