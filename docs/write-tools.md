@@ -51,7 +51,8 @@ entry, of a collective entry's lines and of an order's items go back the same wa
 under the keys its table documents (`_carried`, from the list's input model), what the read
 adds beside them (an item's `id`, its owner's id, `pos`, a cost center's `full_name`) left
 out. A collective entry lists each line's allocation under the entry as well, naming its
-line: that copy goes back with its line alone, as a create sends it.
+line: that copy goes back at both levels, with its line and under the entry, as the
+recorded update sent it.
 `person/read.json` returns every stored documented field and leaves the empty ones out.
 
 Before any write, the task refuses with `InvalidRequestError`, unless the call gives or clears

@@ -1003,13 +1003,16 @@ class PersonDetail(_PersonDetailFields):
     ``full_name`` (empty for a company), ``company_or_full_name``, ``abbreviated_name``,
     ``title_name``, ``language_code`` (``de``), ``canton_code``, ``country_code2``
     (``CH``), ``country_code3`` (``CHE``), ``number_of_children`` and ``icon_cls``.
+    ``iban``, which no table documents for a person, was seen beside ``bankAccounts`` on
+    the read of a person with a bank account, and on no read of a person without one.
 
     The endpoint wrapper's read model, faithful to upstream (sdk-core ADR-0028, decision 1): it
-    carries ``ssn`` and, in each of ``bank_accounts``, ``iban``, which ``PersonDetailProjection``,
-    what the tasks return, leaves out (sdk-core ADR-0017).
+    carries ``ssn``, ``iban`` and, in each of ``bank_accounts``, ``iban``, which
+    ``PersonDetailProjection``, what the tasks return, leaves out (sdk-core ADR-0017).
     """
 
     ssn: str | None = None
+    iban: str | None = None
     bank_accounts: list[BankAccount] = Field(default_factory=list, validation_alias="bankAccounts")
 
 
@@ -1017,9 +1020,9 @@ class PersonDetailProjection(_PersonDetailFields):
     """One person as ``get_person`` returns it: ``PersonDetail`` without ``ssn`` and ``iban``.
 
     Documented personal identifiers stay out of the projections tasks return (sdk-core ADR-0017,
-    conventions §3): ``ssn`` is left out, and so is the ``iban`` of each of
-    ``bank_accounts``. The type enforces both: it has no ``ssn`` field, and its bank
-    accounts are ``BankAccountProjection``, which has no ``iban`` field, however it is
+    conventions §3): ``ssn`` and ``iban`` are left out, and so is the ``iban`` of each of
+    ``bank_accounts``. The type enforces all three: it has no ``ssn`` or ``iban`` field,
+    and its bank accounts are ``BankAccountProjection``, which has no ``iban`` field, however it is
     validated (a ``BankAccount`` is taken by its fields, ``iban`` ignored), so
     ``PersonDetailProjection.project`` needs no help from the caller. Every other field
     is ``PersonDetail``'s, under the

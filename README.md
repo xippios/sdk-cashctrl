@@ -194,7 +194,7 @@ write server only: never by the read server, never as an HTTP route.
   person's bank accounts and the allocations of an entry, of a collective entry's lines
   and of an order's items go back as stored too, under the keys their tables document,
   each `iban` shown as `REDACTED`; a collective entry's allocations go back with their
-  lines alone, as a create sends them. `clear` names parameters to send empty (`clear=["tax_id", "notes"]`; a
+  lines and under the entry, as the recorded update sent them. `clear` names parameters to send empty (`clear=["tax_id", "notes"]`; a
   flag such as `is_vendor` or `is_display_item_gross` is sent `false`),
   and a parameter both given and cleared is refused, as is `sequence_number_id`, which
   an update sends only when given. Refused with `InvalidRequestError` before anything is

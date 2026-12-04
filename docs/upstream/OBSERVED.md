@@ -417,7 +417,9 @@ create among them, kept no answer. The read the update tests start from is
 
 A bank account a create sent with `iban` and `type` is read back by `person/read.json` with
 `id`, `personId`, `currencyId` (`null`), `type`, `iban`, `bic` and `notes` (`null`, not
-sent) and `pos`. An allocation sent with `share` and `toCostCenterId` is read back with `id`,
+sent) and `pos`, and the person with an `iban` of its own beside `bankAccounts`, a key
+that no person table documents and that no read of a person without a bank account held.
+An allocation sent with `share` and `toCostCenterId` is read back with `id`,
 `toCostCenterId`, `share`, `dimension` (`1`), `pos`, `fullName` (the cost center's number and
 name) and the record it belongs to: `fromJournalId` for an entry's, `fromJournalId` and
 `fromJournalItemId` for a collective entry's line's, `fromOrderItemId` for an order item's.
@@ -427,7 +429,7 @@ the keys its table documents is answered `Person saved`, `Book entry saved` and
 `Rechnung saved`; the live tests of the same day read the bank account, its IBAN as created,
 and the entry's and the order item's allocation back after their updates. Whether an entry's
 `allocations` sent beside its lines' adds an allocation of the whole entry was not read back:
-the recorded update of the collective entry sent both, which the update tasks no longer do.
+the recorded update of the collective entry sent both, as the update tasks do.
 
 Probe: 2026-12-04, `POST person/create.json`, `GET person/read.json`,
 `POST person/update.json`, `POST journal/create.json`, `GET journal/read.json`,

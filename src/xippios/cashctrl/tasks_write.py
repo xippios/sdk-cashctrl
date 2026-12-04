@@ -561,12 +561,15 @@ def _journal_items(entry: JournalEntryDetail) -> tuple[list[JournalItemInput] | 
 
 
 def _entry_allocations(entry: JournalEntryDetail) -> list[AllocationInput] | None:
-    """The entry's own allocations, its lines' copies left to the lines; ``None`` if not carried."""
+    """The entry's allocations, its lines' copies included; ``None`` if not carried.
+
+    A copy whose id no line lists was never seen, so it is not carried.
+    """
     of_lines = {allocation.id for line in entry.items for allocation in line.allocations}
     copies = [item for item in entry.allocations if item.from_journal_item_id is not None]
     if any(copy.id is None or copy.id not in of_lines for copy in copies):
         return None
-    return _allocations([item for item in entry.allocations if item.from_journal_item_id is None])
+    return _allocations(entry.allocations)
 
 
 def _journal_values(entry: JournalEntryDetail) -> tuple[dict[str, Any], dict[str, str | None]]:
@@ -578,8 +581,9 @@ def _journal_values(entry: JournalEntryDetail) -> tuple[dict[str, Any], dict[str
     be carried over. ``allocations``, the record's and each line's, go back under the keys
     the allocations table documents (``_allocations``); one outside them cannot be carried.
     A collective entry lists each line's allocation under the entry as well, naming its
-    line (``from_journal_item_id``): that copy goes back with its line alone, as a create
-    sends it, and one whose id no line lists cannot be carried.
+    line (``from_journal_item_id``): that copy goes back at both levels, with its line and
+    under the entry, the form the recorded update sent (``docs/upstream/OBSERVED.md``), and
+    one whose id no line lists cannot be carried.
     """
     items, items_blocked = _journal_items(entry)
     allocations = _entry_allocations(entry)
