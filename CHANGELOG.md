@@ -5,6 +5,96 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/) (pre-1.0: breaking changes bump the minor).
 A released section stands as its tag carries it, since it is that tag's message.
 
+## [0.7.0] - 2026-12-05
+
+### Added
+
+- `download_report` takes `csv` and `xml`, `download_report_collection` `csv`, a ZIP of one
+  CSV file per report, `download_persons` `vcf`, the persons' vCards, and
+  `download_order_document` a `format` of `pdf` or `zip`. A vCard is served whatever it
+  holds, the IBAN of a person's bank account among it, and the ZIP of an id that names no
+  order is served too, where the PDF raises `NotFoundError`.
+  (https://github.com/xippios/sdk-cashctrl/issues/75)
+- The fourteen write tools, the four list files, `download_order_document` and
+  `download_annual_report` take `lang`, `de`, `fr`, `it` or `en`: upstream answers in that
+  language, a refusal's messages and a file's labels among it. Left out, nothing is sent
+  and upstream answers in its default, as before.
+  (https://github.com/xippios/sdk-cashctrl/issues/74)
+- `get_report_data` returns `summary`, the totals row that a balance list and the result by
+  article send beside their rows, as upstream sends it and without the identifier keys
+  dropped from the rows. It was left out before.
+  (https://github.com/xippios/sdk-cashctrl/issues/79)
+- A task that takes `fiscal_period_id` and is called without it says so in `meta.notes`,
+  since upstream then answers for the API user's current fiscal period, which
+  `meta.request` does not show. The cost centers' note says that the period is assumed,
+  since upstream documents no default for their list. The note costs no request.
+  (https://github.com/xippios/sdk-cashctrl/issues/82)
+
+### Changed
+
+- `update_person` sends a person's stored bank accounts back, and `update_journal_entry` and
+  `update_order` the stored allocations of an entry, of a collective entry's lines and of an
+  order's items, where each update refused the record before. Each item goes back under the
+  keys its table documents, a collective entry's allocations with their lines and under the
+  entry as well, and one the table cannot send as stored is still refused, as attachments
+  are. (https://github.com/xippios/sdk-cashctrl/issues/77)
+- `list_orders` and `list_journal_entries` say what an id no record has answers in each id
+  filter tried: no record, a refusal for the journal's `account_id`, and the current period
+  for its `fiscal_period_id`, which `list_journal_entries` now refuses. Every task that takes
+  `fiscal_period_id` and refuses no unknown one says that it sends an id no fiscal period has
+  unchecked, since its answer was observed for the journal's list and the annual report's
+  download alone. (https://github.com/xippios/sdk-cashctrl/issues/148)
+- The list tools say that a filter's `field`, `sort` and a list file's `columns` name fields
+  of the list's own `list.json` as upstream spells them, and that upstream ignores a name it
+  does not know. (https://github.com/xippios/sdk-cashctrl/issues/80)
+- A server bound with `--org` stops at startup, exit status 2, when the organisation's
+  `CASHCTRL_<NAME>_API_KEY` is not set, where it started and refused every call with the
+  same `ConfigError`. (https://github.com/xippios/sdk-cashctrl/issues/114)
+- The records of the `httpx` and `httpcore` loggers name `cashctrl.com` in place of an
+  organisation's host, so an application that mounts the router and logs at INFO logs no
+  subdomain, and the README no longer asks it to raise the `httpx` logger to WARNING.
+  (https://github.com/xippios/sdk-cashctrl/issues/86)
+
+### Fixed
+
+- `download_persons` and `download_orders` no longer say that their file holds at most
+  `limit` records, 100 when it is left out: upstream's files held twelve persons and six
+  orders with `limit` 2 sent. `limit` is still sent as given.
+  (https://github.com/xippios/sdk-cashctrl/issues/183)
+- `download_journal_entries` no longer says that its file holds at most `limit` entries,
+  since upstream's CSV file held every entry of 2025 with `limit` 5 sent. `limit` is still
+  sent as given. (https://github.com/xippios/sdk-cashctrl/issues/183)
+
+### Breaking
+
+- `get_person`, `get_journal_entry` and `get_order` return a person's bank accounts and the
+  allocations of an entry, of its lines and of an order's items with snake_case keys, where
+  they returned them as upstream sent them, under its camelCase keys. The reads type these
+  lists as recorded, and `PersonDetail` carries the `iban` of each bank account and the one
+  that a person's read sends beside them, both of which `get_person` leaves out.
+  (https://github.com/xippios/sdk-cashctrl/issues/77)
+- `list_journal_entries` refuses a `fiscal_period_id` that `list_fiscal_periods` lacks with
+  `InvalidRequestError`, where upstream answered with the current period's entries. It reads
+  the fiscal periods first, one request more for each call that gives a `fiscal_period_id`.
+  (https://github.com/xippios/sdk-cashctrl/issues/148)
+- `get_report_data`, `download_report` and `download_report_collection` refuse `start_date`
+  or `end_date` given alone with `InvalidRequestError` before anything is sent, where
+  upstream answered one date alone for that one day. The same date twice asks for one day.
+  (https://github.com/xippios/sdk-cashctrl/issues/149)
+- `list_order_book_entries` raises `NotFoundError` for an order that does not exist, as
+  `get_order` does, where it raised `RequestRejected`, so an `except RequestRejected` or
+  `except InvalidRequestError` no longer catches it.
+  (https://github.com/xippios/sdk-cashctrl/issues/84)
+- `download_annual_report` refuses a `fiscal_period_id` that `list_fiscal_periods` lacks
+  with `InvalidRequestError` and writes nothing, where upstream wrote the current period's
+  report under HTTP 200. The id is looked up after the report tree, one request more, three
+  in all. (https://github.com/xippios/sdk-cashctrl/issues/82)
+- `get_report_data` reads the report tree before each report, one request more per call, so
+  a report retyped to a payroll or people type since an earlier call is refused, where the
+  tree kept from that call let it through. Each such refusal says that the report tree was
+  read, and `get_report_tree` keeps no types for a later report.
+  (https://github.com/xippios/sdk-cashctrl/issues/83)
+
 ## [0.6.0] - 2026-11-26
 
 ### Added
