@@ -87,8 +87,9 @@ as in the fixtures, and one that sent or downloaded an order or imported a journ
 in `sent_by`, `downloaded_by` and `imported_by`; CashCtrl writes `API:` and the first four
 characters of its key there. An order's `sent`, `downloaded` and `date_received`, an order
 document's `date_received` and a journal entry's `imported`, which no recording shows
-filled, come as a naive `datetime` where upstream's value reads as a time, sent in ISO 8601
-by a tool and a route, and as upstream sent it where it does not.
+filled, come as a naive `datetime` where upstream's text reads as a time, sent in ISO 8601
+by a tool and a route, and as upstream sent it where it does not, a number or a text of one
+included.
 
 ## MCP
 

@@ -57,7 +57,7 @@ synthetic one only. What those answers showed:
   they are kept as naive ``datetime``, a type that also reads ISO 8601 with a ``T``
   (``YYYY-MM-DDTHH:MM:SS``) as an input it accepts, never as text of one pattern. The five
   times that no recording shows filled are ``TimeOrAsSent``, which keeps a value that
-  ``datetime`` cannot read as upstream sent it.
+  ``datetime`` cannot read, and a number, as upstream sent it.
 - Dates come in the same form (``2025-12-31 23:59:59.0`` for the end of a fiscal period)
   and are kept whole, as naive ``datetime`` too, with no text beside them: the type that
   keeps everything upstream sends, naive since upstream names no zone
@@ -205,20 +205,55 @@ AuditUser = Annotated[str | None, BeforeValidator(_mask_api_user)]
 order's ``sent_by`` and ``downloaded_by`` and a journal entry's ``imported_by``. An API user's
 tag is masked, so a live answer has a fixture's shape and no key prefix reaches a result."""
 
-TimeOrAsSent = Annotated[datetime | JsonValue, Field(union_mode="left_to_right")]
-"""A time that no recording shows filled: a ``datetime`` where upstream's value reads as one,
+
+def _reads_as_number(text: str) -> bool:
+    """Whether Python's ``float`` reads ``text`` as a number.
+
+    It reads digits alone, with a sign, a decimal point or an exponent, ``inf`` and ``nan``,
+    with blanks around them or not.
+    """
+    try:
+        float(text)
+    except ValueError:
+        return False
+    return True
+
+
+def _no_number(value: object) -> object:
+    """Refuse a number, or a text that reads as one, before ``datetime`` reads it as Unix time.
+
+    Pydantic's ``datetime`` reads ``0`` and ``"0"`` as ``1970-01-01T00:00:00Z`` and
+    ``"20261123"`` as ``1970-08-23T12:05:23Z``: Unix time, an aware value among naive ones, of
+    a number that upstream never printed as a time. Refused here, ``TimeOrAsSent`` keeps it as
+    sent. A boolean is a number to Python and is refused alike; a ``datetime``, the text of a
+    time and anything else pass on to the ``datetime`` reading.
+    """
+    if isinstance(value, int | float) or (isinstance(value, str) and _reads_as_number(value)):
+        raise ValueError("a number is no time")
+    return value
+
+
+TimeOrAsSent = Annotated[
+    Annotated[datetime, BeforeValidator(_no_number)] | JsonValue,
+    Field(union_mode="left_to_right"),
+]
+"""A time that no recording shows filled: a ``datetime`` where upstream's text reads as one,
 and the value as upstream sent it where it does not, so that no such value fails its record.
 
 An order's ``sent``, ``downloaded`` and ``date_received``, an order document's
 ``date_received`` and a journal entry's ``imported`` were only ever recorded ``null``, so the
 form upstream prints them in is an assumption, not an observation
-(https://github.com/xippios/sdk-cashctrl/issues/214). A value that ``datetime`` reads,
-upstream's printed ``2026-11-23 00:00:00.0`` and ISO 8601 among them, comes back a naive
-``datetime``, as every other time does, and a tool and a route send it in ISO 8601. Any other
-value, such as ``0000-00-00 00:00:00.0``, comes back as upstream sent it, in Python, from a
-tool and from a route alike, as a field only ever seen ``null`` is kept as sent. The union is
-read left to right, since pydantic's default would keep a readable text as text. A time that a
-recording shows filled, such as an order's ``date_due``, is a plain ``datetime``.
+(https://github.com/xippios/sdk-cashctrl/issues/214). A text that ``datetime`` reads,
+upstream's printed ``2026-11-23 00:00:00.0``, ISO 8601 and a date alone among them, comes back
+a ``datetime``, naive unless the text names a zone, as every other time does, and a tool and a
+route send it in ISO 8601. Any other value comes back as upstream sent it, in Python, from a
+tool and from a route alike, as a field only ever seen ``null`` is kept as sent: a text that
+``datetime`` cannot read, such as ``0000-00-00 00:00:00.0``, and a number or a text that
+Python's ``float`` reads as one, such as ``0``, ``"20261123"``, ``"-1"`` or ``"1.5"``, which
+``_no_number`` keeps from the ``datetime`` reading. So nothing that pydantic would read as Unix
+time becomes a ``datetime``. The union is read left to right, since pydantic's default would
+keep a readable text as text. A time that a recording shows filled, such as an order's
+``date_due``, is a plain ``datetime``.
 """
 
 Comparison = Literal["eq", "like", "gt", "lt"]
@@ -733,7 +768,7 @@ class JournalEntry(_JournalEntryFields):
     ``imported`` and ``imported_by``, ``null`` on every recorded entry, are typed as the
     time and the user they are (https://github.com/xippios/sdk-cashctrl/issues/201): when
     an import made the entry, a ``TimeOrAsSent``, a naive ``datetime`` as the entry's other
-    times are where upstream's value reads as one and the value as sent where it does not
+    times are where upstream's text reads as one and the value as sent where it does not
     (https://github.com/xippios/sdk-cashctrl/issues/214), and who ran it, an ``AuditUser``
     as ``created_by`` is.
     """
@@ -1229,7 +1264,7 @@ class _OrderFields(UpstreamModel):
     and ``sent_by`` and ``downloaded_by`` who did it, an ``AuditUser`` as ``created_by`` is
     (https://github.com/xippios/sdk-cashctrl/issues/201). No recording shows either time
     filled, so each is a ``TimeOrAsSent``: a naive ``datetime`` as the order's ``date`` is
-    where upstream's value reads as one, and the value as sent where it does not
+    where upstream's text reads as one, and the value as sent where it does not
     (https://github.com/xippios/sdk-cashctrl/issues/214).
     """
 
@@ -1342,7 +1377,7 @@ class Order(_OrderFields):
     ``2026-11-23 00:00:00.0``, and ISO 8601 with a ``T``, ``2026-11-23T00:00:00``, reads
     alike as an input. Its ``date_received``, which no recording shows filled, is a
     ``TimeOrAsSent``, as ``sent`` and ``downloaded`` are: a ``datetime`` where upstream's
-    value reads as one, and the value as sent where it does not
+    text reads as one, and the value as sent where it does not
     (https://github.com/xippios/sdk-cashctrl/issues/214). The read sends neither.
     """
 
@@ -1479,7 +1514,7 @@ class OrderDocument(_OrderDocumentFields):
     ``recipient_iban``, the organisation's and the recipient's bank account numbers.
     ``date_received``, only seen ``null`` too, is the order's own, a ``TimeOrAsSent`` as
     ``Order`` reads it (https://github.com/xippios/sdk-cashctrl/issues/209): a ``datetime``
-    where upstream's value reads as one, and the value as sent where it does not
+    where upstream's text reads as one, and the value as sent where it does not
     (https://github.com/xippios/sdk-cashctrl/issues/214).
 
     This read model stays faithful; ``get_order_document`` returns
