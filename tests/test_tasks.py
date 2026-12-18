@@ -1837,9 +1837,12 @@ PRINTED_TIMES: dict[type[UpstreamModel], tuple[str, dict[str, str]]] = {
     models.OrderDetail: ("order_read/by_id", {"sent": "sent", "downloaded": "downloaded"}),
     models.JournalEntry: ("journal_list/fp2025_start_0_limit_5", {"imported": "imported"}),
     models.JournalEntryDetail: ("journal_read/by_id", {"imported": "imported"}),
+    models.OrderDocument: ("order_document_read/by_id", {"dateReceived": "date_received"}),
 }
 """The five times of https://github.com/xippios/sdk-cashctrl/issues/201 on each model that has
-them: a recording of its record, and each time by upstream's name and by the field's."""
+them, and an order document's ``date_received``, the order's own
+(https://github.com/xippios/sdk-cashctrl/issues/209): a recording of its record, and each time
+by upstream's name and by the field's."""
 
 
 def recorded_record(fixtures_dir: Path, fixture: str) -> dict[str, typing.Any]:
@@ -2028,6 +2031,22 @@ async def test_get_order_document_as_a_tool(
     )
     assert payload["meta"]["endpoint"] == "order/document/read.json"
     assert [key for key in payload["data"] if "iban" in key] == []
+
+
+@pytest.mark.anyio
+async def test_an_order_document_s_date_received_reaches_the_tool_in_iso_8601(
+    respx_mock: respx.MockRouter, fixtures_dir: Path
+) -> None:
+    """The recorded document, its ``dateReceived`` set in memory as the order's list prints it
+    (conventions §10, kind 4): a ``datetime``, as ``get_order`` gives the order's own
+    (https://github.com/xippios/sdk-cashctrl/issues/209), and ISO 8601 from the tool."""
+    body = recorded_body(fixtures_dir, "order_document_read", "by_id")
+    body["data"]["dateReceived"] = "2026-11-23 00:00:00.0"
+    serve_changed(respx_mock, fixtures_dir, "order_document_read/by_id", body)
+    document = (await tasks.get_order_document_async(DEMO, 3)).data
+    assert document.date_received == datetime(2026, 11, 23)
+    payload = await mcp_call(server, "cashctrl_get_order_document", {"org": DEMO, "id": 3})
+    assert payload["data"]["date_received"] == "2026-11-23T00:00:00"
 
 
 # The book entries of an order and the history, recorded on 2026-10-27: the entry the
