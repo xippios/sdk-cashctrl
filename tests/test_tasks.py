@@ -1734,9 +1734,8 @@ async def test_get_order_says_that_its_read_sends_no_currency_code() -> None:
 # What an organisation's own books send beside the demo organisation's
 # (https://github.com/xippios/sdk-cashctrl/issues/200 and
 # https://github.com/xippios/sdk-cashctrl/issues/201): a count sent as null or left out, an
-# order's and a journal entry's times in each form upstream prints, and who sent, downloaded
-# or imported a record. No recording holds one, so each test changes a recorded answer in
-# memory and says so.
+# order's and a journal entry's times filled, and who sent, downloaded or imported a record.
+# No recording holds one, so each test changes a recorded answer in memory and says so.
 
 COUNTS = {"attachmentCount": "attachment_count", "allocationCount": "allocation_count"}
 """The counts a record sends, by upstream's name and by the field's."""
@@ -1822,8 +1821,9 @@ TIME_FORMS: dict[str, datetime] = {
     "2026-11-23 00:00:00.0": datetime(2026, 11, 23),
     "2026-10-24 09:15:00.0": datetime(2026, 10, 24, 9, 15),
 }
-"""Three forms upstream prints a time in, invented values each, and the naive ``datetime`` each
-reads into, since upstream names no zone (conventions §3)."""
+"""Three forms a time is read from, invented values each, and the naive ``datetime`` each reads
+into, since upstream names no zone (conventions §3): ISO 8601 with a ``T``, an input the type
+also reads, and upstream's one printed form, at midnight and at a time of day."""
 PRINTED_TIMES: dict[type[UpstreamModel], tuple[str, dict[str, str]]] = {
     models.Order: (
         "order_list/fp2026_sales",
@@ -1856,8 +1856,9 @@ def recorded_record(fixtures_dir: Path, fixture: str) -> dict[str, typing.Any]:
 def test_a_time_reads_into_a_naive_datetime_in_each_printed_form(
     fixtures_dir: Path, model: type[UpstreamModel]
 ) -> None:
-    """Each time in each form, on its recorded record changed in memory, and ``null`` as
-    recorded. The changed record is an input of the test, not an answer from CashCtrl."""
+    """Each time in each form of ``TIME_FORMS``, on its recorded record changed in memory, and
+    ``null`` as recorded. The changed record is an input of the test, not an answer from
+    CashCtrl."""
     fixture, times = PRINTED_TIMES[model]
     record = recorded_record(fixtures_dir, fixture)
     for name, field in times.items():
@@ -1874,7 +1875,8 @@ async def test_an_order_s_times_reach_the_tool_in_iso_8601(
     respx_mock: respx.MockRouter, fixtures_dir: Path
 ) -> None:
     """The recorded sales orders, the first one's four times set in memory to the three forms
-    (conventions §10, kind 4): the task reads ``datetime`` values, the tool sends ISO 8601."""
+    of ``TIME_FORMS`` (conventions §10, kind 4): the task reads ``datetime`` values, the tool
+    sends ISO 8601."""
     body = recorded_body(fixtures_dir, "order_list", "fp2026_sales")
     printed = ["2026-10-24 09:15:00.0", "2026-11-23 00:00:00.0", "2026-10-24T00:00:00"]
     body["data"][0].update(

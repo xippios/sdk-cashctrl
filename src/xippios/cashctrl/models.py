@@ -54,9 +54,8 @@ synthetic one seeded by ``scripts/seed_demo.py``; the committed fixtures come fr
 synthetic one only. What those answers showed:
 
 - Timestamps come as ``YYYY-MM-DD HH:MM:SS.f`` (``2026-10-23 07:06:39.0``) without a zone;
-  they are kept as naive ``datetime``. Upstream prints a time in more than one form, so a
-  time is a ``datetime``, which reads ``YYYY-MM-DDTHH:MM:SS`` as well, never a pattern of
-  one form.
+  they are kept as naive ``datetime``, a type that also reads ISO 8601 with a ``T``
+  (``YYYY-MM-DDTHH:MM:SS``) as an input it accepts, never as text of one pattern.
 - Dates come in the same form (``2025-12-31 23:59:59.0`` for the end of a fiscal period)
   and are kept whole, as naive ``datetime`` too, with no text beside them: the type that
   keeps everything upstream sends, naive since upstream names no zone
@@ -715,8 +714,8 @@ class JournalEntry(_JournalEntryFields):
 
     ``imported`` and ``imported_by``, ``null`` on every recorded entry, are typed as the
     time and the user they are (https://github.com/xippios/sdk-cashctrl/issues/201): when
-    an import made the entry, a naive ``datetime`` in whichever form upstream prints it,
-    and who ran it, an ``AuditUser`` as ``created_by`` is.
+    an import made the entry, a naive ``datetime`` as the entry's other times are, and who
+    ran it, an ``AuditUser`` as ``created_by`` is.
     """
 
     debit_name: str | None = Field(default=None, validation_alias="debitName")
@@ -1207,7 +1206,7 @@ class _OrderFields(UpstreamModel):
     ``attachment_count`` is ``None`` where a list sends it ``null`` or a read leaves it out,
     as an organisation's own books may (https://github.com/xippios/sdk-cashctrl/issues/200).
     ``sent`` and ``downloaded`` are the times the order was sent and its document downloaded,
-    each a naive ``datetime`` in whichever form upstream prints it, and ``sent_by`` and
+    each a naive ``datetime`` as the order's ``date`` is, and ``sent_by`` and
     ``downloaded_by`` who did it, an ``AuditUser`` as ``created_by`` is
     (https://github.com/xippios/sdk-cashctrl/issues/201).
     """
@@ -1317,9 +1316,10 @@ class Order(_OrderFields):
     ``cost_center_ids`` and ``cost_center_numbers``.
 
     The list's ``date_due``, when the order is due, and ``date_received`` are naive
-    ``datetime`` values, as ``sent`` and ``downloaded`` are, in whichever form upstream
-    prints them: ``2026-11-23 00:00:00.0`` and ``2026-10-24T00:00:00`` read alike
-    (https://github.com/xippios/sdk-cashctrl/issues/201). The read sends neither.
+    ``datetime`` values, as ``sent`` and ``downloaded`` are
+    (https://github.com/xippios/sdk-cashctrl/issues/201): upstream prints a time as
+    ``2026-11-23 00:00:00.0``, and ISO 8601 with a ``T``, ``2026-11-23T00:00:00``, reads
+    alike as an input. The read sends neither.
     """
 
     account: str | None = None
@@ -1453,9 +1453,8 @@ class OrderDocument(_OrderDocumentFields):
     ``is_switch_recipient``. Only seen ``null`` and kept as sent: ``org_bic``,
     ``recipient_bic``, ``user_id``, and ``org_iban``, ``org_qr_iban`` and
     ``recipient_iban``, the organisation's and the recipient's bank account numbers.
-    ``date_received``, only seen ``null`` too, is the order's own, a naive ``datetime`` in
-    whichever form upstream prints it, as ``Order`` reads it
-    (https://github.com/xippios/sdk-cashctrl/issues/209).
+    ``date_received``, only seen ``null`` too, is the order's own, a naive ``datetime`` as
+    ``Order`` reads it (https://github.com/xippios/sdk-cashctrl/issues/209).
 
     This read model stays faithful; ``get_order_document`` returns
     ``OrderDocumentProjection``, which leaves out the three bank account numbers

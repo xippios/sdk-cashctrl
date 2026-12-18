@@ -64,21 +64,16 @@ An order created on `2026-10-24` with `dueDays` 30 lists `dateDue` as
 `order/read.json` sends the order's `dueDays` and neither `dateDue` nor `dateReceived`. A
 seeded order, created without `dueDays`, lists `dueDays` and `dateDue` as `null` and
 `hasDueDays` as `true`. Each of these answers sends `sent`, `downloaded` and their users as
-`null`, and the list `dateReceived` too. On an organisation's own books one answer of the
-order list printed a time without its fraction and with a `T`, such as
-`2026-10-24T00:00:00`, beside the form above
-(https://github.com/xippios/sdk-cashctrl/issues/201); no recording of the demo
-organisation holds that form.
+`null`, and the list `dateReceived` too. Every time they send, `date`, `dateDue`,
+`dateLastBooked`, `created` and `lastUpdated`, comes in the one form
+`YYYY-MM-DD HH:MM:SS.f`.
 
 Probe: 2026-12-18, `POST order/create.json`, `GET order/list.json`, `GET order/read.json`
 and `POST order/delete.json` of a marked order, and `GET order/list.json` of the seeded
 sales orders of 2026; samples `tests/fixtures/order_create/due_days.json`,
 `tests/fixtures/order_list/due_days.json`, `tests/fixtures/order_read/due_days.json`,
 `tests/fixtures/order_delete/due_days.json` and
-`tests/fixtures/order_list/fp2026_sales_again.json`. The other form, of `GET order/list.json`
-on an organisation's own books, reported on 2026-12-18 in
-https://github.com/xippios/sdk-cashctrl/issues/201, kept no answer, since every recording is
-the demo organisation's.
+`tests/fixtures/order_list/fp2026_sales_again.json`.
 
 ### An API user signs its records with its key's first characters
 
