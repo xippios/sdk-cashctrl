@@ -4566,6 +4566,80 @@ def test_a_read_refuses_a_period_that_is_no_whole_number_before_anything_is_sent
     assert not respx_mock.calls
 
 
+UNKNOWN_PERIOD_ANSWERS: dict[
+    str, tuple[Callable[..., typing.Any], tuple[typing.Any, ...], dict[str, typing.Any], str | None]
+] = {
+    "account_list/unknown_fiscal_period_id": (
+        api.account_list,
+        (),
+        {"fiscal_period_id": UNKNOWN_PERIOD_ID, "filter": [NUMBER_1020]},
+        "account_list/filter_number_eq",
+    ),
+    "order_list/unknown_fiscal_period_id": (
+        api.order_list,
+        (),
+        {"fiscal_period_id": UNKNOWN_PERIOD_ID, "start": 0, "limit": 5},
+        None,
+    ),
+    "order_category_list/unknown_fiscal_period_id": (
+        api.order_category_list,
+        (),
+        {"fiscal_period_id": UNKNOWN_PERIOD_ID},
+        "order_category_list/default",
+    ),
+    "account_costcenter_list/unknown_fiscal_period_id": (
+        api.account_costcenter_list,
+        (),
+        {"fiscal_period_id": UNKNOWN_PERIOD_ID},
+        "account_costcenter_list/default",
+    ),
+    "report_element_data/unknown_fiscal_period": (
+        api.report_element_data,
+        (1,),
+        {"fiscal_period": UNKNOWN_PERIOD_ID},
+        "report_element_data/balance_no_period",
+    ),
+}
+"""Each recording of an operation sent ``UNKNOWN_PERIOD_ID``: its wrapper, the arguments it
+sent and the recording of the same request without a period, which the answer equals; the
+order list's has none, and 2025, the current period, holds no order."""
+
+
+@pytest.mark.parametrize("case", UNKNOWN_PERIOD_ANSWERS, ids=UNKNOWN_PERIOD_ANSWERS)
+def test_an_operation_answers_an_unknown_period_for_the_current_one(
+    replay_fixture: ReplayFixture, fixtures_dir: Path, case: str
+) -> None:
+    """The recordings behind every task's refusal of a period that no period has: upstream
+    refuses none of them, and answers each for the API user's current period, 2025, as
+    without a period, so that only the task's check tells the caller
+    (https://github.com/xippios/sdk-cashctrl/issues/185,
+    https://github.com/xippios/sdk-cashctrl/issues/204). Each is replayed through its wrapper,
+    which sends what the recording sent and reads its answer."""
+    wrapper, positional, arguments, without = UNKNOWN_PERIOD_ANSWERS[case]
+    endpoint, name = case.split("/")
+    route = replay_fixture(endpoint, name)
+    answer = sync(wrapper)(DEMO, *positional, **arguments)
+    assert sent_query(route) == recorded_query(recorded(fixtures_dir, endpoint, name))
+    body = recorded_body(fixtures_dir, endpoint, name)
+    assert "success" not in body, "no refusal"
+    if without is None:
+        assert (body["total"], body["data"]) == (0, [])
+        assert answer.payload.total == 0
+    else:
+        assert body == recorded_body(fixtures_dir, *without.split("/")), "as without a period"
+
+
+def test_an_account_s_name_is_the_same_with_lang(fixtures_dir: Path) -> None:
+    """``lang=fr`` leaves account 1020 as stored: its ``name`` is the XML of every language,
+    as without ``lang``, not the French one
+    (https://github.com/xippios/sdk-cashctrl/issues/188)."""
+    body = recorded_body(fixtures_dir, "account_list", "lang_fr")
+    assert recorded_query(recorded(fixtures_dir, "account_list", "lang_fr"))["lang"] == "fr"
+    assert body == recorded_body(fixtures_dir, "account_list", "filter_number_eq")
+    (account,) = body["data"]
+    assert account["name"].startswith("<values><de>Bank</de><en>Bank account</en><fr>")
+
+
 def test_list_journal_entries_reads_the_fiscal_periods_first_and_only_for_a_period(
     respx_mock: respx.MockRouter, replay_fixture: ReplayFixture
 ) -> None:
