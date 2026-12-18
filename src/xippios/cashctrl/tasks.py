@@ -60,7 +60,9 @@ deliberately, or else upstream's default columns, which name neither, and an inv
 QR-bill may carry the organisation's IBAN or QR-IBAN (sdk-core ADR-0017). A report file is
 refused by ``get_report_data``'s type rule on the tree read right before its download
 (``_tree_now``), but no key is dropped from a file. A task without ``fiscal_period_id``
-says so in ``meta.notes`` (``NO_PERIOD_NOTE``, ``NO_PERIOD_ASSUMED_NOTE``); a list file
+says so in ``meta.notes`` (``NO_PERIOD_NOTE``, ``NO_PERIOD_ASSUMED_NOTE``), and so does
+``get_fiscal_period`` without ``id``, whose period is the current one
+(``CURRENT_PERIOD_NOTE``); a list file
 says nothing of ``limit``, since upstream's files held more records than the ``limit``
 sent (``docs/upstream/OBSERVED.md``).
 """
@@ -193,6 +195,11 @@ MCP_CAPS: Mapping[str, ResultCap] = {
             "smaller report of get_report_tree to see the rest"
         ),
     ),
+    "list_accounts": ResultCap(
+        max_rows=400,
+        max_bytes=393_216,
+        note="narrow the chart with query, filter, category_id or only_active to see the rest",
+    ),
     "list_cost_centers": ResultCap(
         note="narrow the list with query, filter, category_id or only_active to see the rest"
     ),
@@ -213,7 +220,13 @@ MCP_CAPS: Mapping[str, ResultCap] = {
 
 Every other tool keeps the family default, 200 rows or 64 KB. ``list_custom_fields`` has
 no filter or paging beyond its ``type`` and a write needs a type's custom fields whole
-(``customField<id>``), so its bound is raised to 500 rows or 128 KB. A report is read
+(``customField<id>``), so its bound is raised to 500 rows or 128 KB. ``list_accounts`` is
+the one place that gives an account's id, which every write names, and an agent that read
+part of the chart took it for the whole, so its bound is raised to a chart of 300 accounts
+(https://github.com/xippios/sdk-cashctrl/issues/202): a recorded account is 900 to 1,100
+bytes as the tool sends it, the largest, its name in four languages, 1,092, so 384 KB holds
+300 of the largest with a fifth to spare, and 400 rows leave the bytes to decide for accounts
+of that size; a larger chart is cut, and the note names the list's filters. A report is read
 whole: ``get_report_data``'s result is a model whose one list is its top-level rows, so
 the cap cuts those rows of one over its bound, keeps ``total`` and ``properties`` whole
 and adds the note. The demo organisation's balance sheet of 2025, 25 rows with
@@ -317,6 +330,19 @@ One sentence for its one fact, the assumed period; that no period was sent stand
 ``meta.request`` (https://github.com/xippios/sdk-cashctrl/issues/191).
 ``docs/upstream/OBSERVED.md`` holds the current period for the journal, order and account
 lists, and ``docs/upstream/order.md`` for the order categories.
+"""
+
+
+CURRENT_PERIOD_NOTE = (
+    "No id was sent, so this is the API user's current fiscal period, the one the tasks "
+    "answer for when given no fiscal_period_id, though the read sends its is_current as false."
+)
+"""The note of ``get_fiscal_period`` called without ``id``.
+
+Upstream then reads the API user's current period and sends its ``is_current`` as false
+(``docs/upstream/OBSERVED.md``), which stays as sent: the task knows the period is the current
+one, and the note says so beside it without a second request
+(https://github.com/xippios/sdk-cashctrl/issues/203).
 """
 
 
@@ -568,9 +594,9 @@ async def get_fiscal_period_async(org: str, id: int | None = None) -> Result[Fis
     closed and the months still open or closed (``open_month_ids``, ``closed_month_ids``,
     as ``YYYY-MM``). Without ``id`` upstream reads the API user's current fiscal period,
     the one the lists and balances answer for when given no ``fiscal_period_id``: its
-    ``id`` names it. The read itself sends ``is_current`` false and no
-    ``last_entry_date``, the current period's too; ``list_fiscal_periods`` has both. An id
-    no fiscal period has raises
+    ``id`` names it, and ``meta.notes`` says that it is the current one. The read itself
+    sends ``is_current`` false and no ``last_entry_date``, the current period's too;
+    ``list_fiscal_periods`` has both. An id no fiscal period has raises
     ``NotFoundError``.
 
     Args:
@@ -580,9 +606,16 @@ async def get_fiscal_period_async(org: str, id: int | None = None) -> Result[Fis
     """
     answer = await api.fiscalperiod_read(org, id)
     period = answer.payload
+    notes = [CURRENT_PERIOD_NOTE] if id is None else []
     return Result(
         data=period,
-        meta=_meta(org, "fiscalperiod/read.json", {"id": id}, retrieved_at=answer.retrieved_at),
+        meta=_meta(
+            org,
+            "fiscalperiod/read.json",
+            {"id": id},
+            retrieved_at=answer.retrieved_at,
+            notes=notes,
+        ),
     )
 
 
@@ -649,7 +682,9 @@ async def list_accounts_async(
     period: ``opening_amount`` and ``end_amount`` in the account's currency,
     ``default_currency_opening_amount`` and ``default_currency_end_amount`` in the default
     currency. Without parameters every account is listed; narrow a large chart of
-    accounts with ``query``, ``filter`` or ``only_active``.
+    accounts with ``query``, ``filter`` or ``only_active``. Over MCP a chart of up to 400
+    accounts or 384 KB comes back whole, 300 accounts with names in four languages, and a
+    larger one is cut with a note that names these filters.
     Upstream ignores values it does not understand, so ``dir`` and the filters'
     ``comparison`` are checked first and a wrong one is refused.
 
@@ -1116,8 +1151,9 @@ async def get_order_async(org: str, id: int) -> Result[OrderDetailProjection]:
     amounts ``sub_total``, ``tax``, ``total``, ``total_to_pay`` and ``paid``, and its
     ``items``, each with ``name``, ``description``, ``quantity``, ``unit_price``,
     ``account_id``, ``tax_code``, and the computed ``net_total``, ``tax_total`` and
-    ``gross_total``. The read's undocumented ``hash``, which may be the token of a public
-    link to the order's document, is left out. An id no order has raises
+    ``gross_total``. The read sends ``currency_code`` as null; ``list_orders`` names the
+    order's currency code. The read's undocumented ``hash``, which may be the token of a
+    public link to the order's document, is left out. An id no order has raises
     ``NotFoundError``.
 
     Args:

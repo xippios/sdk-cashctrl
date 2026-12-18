@@ -114,7 +114,9 @@ nineteen (https://github.com/xippios/sdk-cashctrl/issues/78): the ten list files
 and the system collection's CSV, two requests each with the tree read before, the VAT
 settlement's XML, two likewise, the persons' vCards and the order's ZIP; twenty-two while
 upstream answers the VAT settlement's XML with the server error it answered before
-(``docs/upstream/OBSERVED.md``), which the client tries four times.
+(``docs/upstream/OBSERVED.md``), which the client tries four times. The order test lists its
+marked order once more after the create, created with ``due_days``, for the due date its row
+holds, which adds one (https://github.com/xippios/sdk-cashctrl/issues/201).
 """
 
 import csv
@@ -122,7 +124,7 @@ import io
 import json
 import zipfile
 from collections.abc import Callable, Sequence
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -157,6 +159,9 @@ MARK = "xippios-live"
 """The marker every record a live test creates carries, and the query its sweep lists."""
 DAY = date(2026, 10, 24)
 """The date of every record a live test creates: in 2026, a fiscal period the seed holds."""
+DUE_DAYS = 30
+"""The days to payment of the order the live test creates, whose list row then holds its due
+date (https://github.com/xippios/sdk-cashctrl/issues/201)."""
 EXAMPLE_IBAN = "CH9300762011623852957"
 """The IBAN the person test stores: the example for Switzerland that SWIFT's IBAN Registry
 publishes, no account's, and an input of the test, not an answer from CashCtrl."""
@@ -199,8 +204,10 @@ async def test_get_fiscal_period(demo_org: str, fiscal_periods: dict[str, int]) 
         "2026",
         {"org": demo_org, "id": period},
     )
+    assert by_id.meta.notes == []
     current = await tasks.get_fiscal_period_async(demo_org)
     assert (current.data.id, current.meta.request) == (fiscal_periods["2025"], {"org": demo_org})
+    assert current.meta.notes == [tasks.CURRENT_PERIOD_NOTE]
 
 
 async def test_list_currencies(demo_org: str) -> None:
@@ -1082,6 +1089,7 @@ async def test_order_create_update_delete(
             nr=MARK,
             description=f"{MARK} test",
             status_id=invoice.status[0].id,
+            due_days=DUE_DAYS,
             items=[
                 {  # type: ignore[list-item]
                     "account_id": revenue,
@@ -1103,6 +1111,12 @@ async def test_order_create_update_delete(
         )
         created = performed(result).insert_id
         assert isinstance(created, int)
+        listed = await tasks.list_orders_async(
+            demo_org, query=MARK, fiscal_period_id=write_ids["fp2026"], limit=50
+        )
+        (due,) = [order for order in listed.data if order.id == created]
+        assert due.due_days == DUE_DAYS
+        assert isinstance(due.date_due, datetime), "the list reads its due date as a datetime"
         description = f"{MARK} test updated"
         planned = await tasks_write.update_order_async(demo_org, created, description=description)
         assert isinstance(planned.data, WritePreview)

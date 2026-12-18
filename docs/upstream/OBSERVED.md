@@ -57,6 +57,24 @@ Probe: 2026-10-23, `GET fiscalperiod/list.json` and `GET journal/list.json`; sam
 `tests/fixtures/fiscalperiod_list/default.json` and
 `tests/fixtures/journal_list/fp2025_start_0_limit_5.json`.
 
+### An order's due date is its date and its `dueDays`
+
+An order created on `2026-10-24` with `dueDays` 30 lists `dateDue` as
+`2026-11-23 00:00:00.0`: the date and the days, in the form of every other time recorded.
+`order/read.json` sends the order's `dueDays` and neither `dateDue` nor `dateReceived`. A
+seeded order, created without `dueDays`, lists `dueDays` and `dateDue` as `null` and
+`hasDueDays` as `true`. Each of these answers sends `sent`, `downloaded` and their users as
+`null`, and the list `dateReceived` too. Every time they send, `date`, `dateDue`,
+`dateLastBooked`, `created` and `lastUpdated`, comes in the one form
+`YYYY-MM-DD HH:MM:SS.f`.
+
+Probe: 2026-12-18, `POST order/create.json`, `GET order/list.json`, `GET order/read.json`
+and `POST order/delete.json` of a marked order, and `GET order/list.json` of the seeded
+sales orders of 2026; samples `tests/fixtures/order_create/due_days.json`,
+`tests/fixtures/order_list/due_days.json`, `tests/fixtures/order_read/due_days.json`,
+`tests/fixtures/order_delete/due_days.json` and
+`tests/fixtures/order_list/fp2026_sales_again.json`.
+
 ### An API user signs its records with its key's first characters
 
 A record an API user wrote names it in `createdBy` and `lastUpdatedBy` as `API:` and the
@@ -137,6 +155,21 @@ of a public link to the order's document; that was not verified. The recorder wr
 
 Probe: 2026-10-23, `GET order/read.json?id=3`; sample `tests/fixtures/order_read/by_id.json`,
 its `hash` scrubbed.
+
+### A download of an order's document leaves `downloaded` empty
+
+The live tests download the document of the newest sales order of 2026 each night, as a PDF
+and as a ZIP (`test_download_order_document` in `tests/test_live.py`). That order still lists
+and reads `downloaded` and `downloadedBy` as `null`, and `sent` and `sentBy` as well: a
+download through the API fills neither, and what fills them was not found, so no recording
+shows their form. Its list answers as it did when it was first recorded, field for field.
+
+Probe: 2026-12-18, `GET order/list.json` of the seeded sales orders of 2026 and
+`GET order/read.json?id=4`, after that night's live run had sent `GET order/document/read.pdf`
+and `GET order/document/read.zip` for the order; samples
+`tests/fixtures/order_list/fp2026_sales_again.json` and
+`tests/fixtures/order_read/downloaded.json`, and `tests/fixtures/order_list/fp2026_sales.json`,
+recorded 2026-10-23, which the first answers alike.
 
 ### A book entry is `MANUAL` or `GENERATED`
 
