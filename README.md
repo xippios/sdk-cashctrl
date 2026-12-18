@@ -83,8 +83,9 @@ recorder treats as a token (`get_order` and an order's write preview), and repor
 without any key named `ssn` or ending in `iban`
 (`get_report_data`, which refuses payroll and people reports outright). An API user that
 wrote or changed a record shows as `API:REDACTED` in `created_by` and `last_updated_by`,
-as in the fixtures; CashCtrl writes `API:` and the first four characters of its key
-there.
+as in the fixtures, and one that sent or downloaded an order or imported a journal entry
+in `sent_by`, `downloaded_by` and `imported_by`; CashCtrl writes `API:` and the first four
+characters of its key there.
 
 ## MCP
 
@@ -117,8 +118,8 @@ after `cashctrl_list_organisations` has named them. Its tools are read-only and 
 `cashctrl_<verb>_<noun>`. Results are capped at 200 rows or 64 KB with a note on how to
 narrow the query (`cashctrl_list_cost_centers` and `cashctrl_list_history` name their
 filters, and a paged list says where to resume); `cashctrl_list_custom_fields` at 500
-rows or 128 KB and `cashctrl_get_report_data` at 128 KB, since an agent needs them
-whole. `--http` serves
+rows or 128 KB, `cashctrl_get_report_data` at 128 KB and `cashctrl_list_accounts` at 400
+rows or 384 KB, a chart of 300 accounts, since an agent needs them whole. `--http` serves
 streamable HTTP instead of stdio.
 
 Write tools run in a separate server, `xippios-cashctrl-mcp-write` (see Write tools
@@ -491,8 +492,8 @@ reproducible answer. `list_journal_entries` looks a given `fiscal_period_id` up 
 answers it for the current period (`docs/upstream/OBSERVED.md`). Every task that takes
 `fiscal_period_id`, called without it, says so in `meta.notes`. `list_accounts` and `list_cost_centers` take `fiscal_period_id` for
 their balances likewise. `get_fiscal_period` without an `id` reads that current period, and
-its `id` names the period an answer without `fiscal_period_id` came from. The read itself
-sends `is_current` false, the current period's too;
+its `id` names the period an answer without `fiscal_period_id` came from, as its
+`meta.notes` says. The read itself sends `is_current` false, the current period's too;
 `list_fiscal_periods` marks the current one. Without `type` (`SALES`, `PURCHASE`), `list_orders` returns both;
 `list_order_categories` lists `SALES` (upstream's default) unless given `PURCHASE`.
 

@@ -271,8 +271,9 @@ above its status table); steps 2 to 4 and 6 read here:
 2. `models.py`: an `UpstreamModel` per payload object; dates, numbers and enums typed.
    Upstream's camelCase spellings are accepted with `Field(validation_alias=...)`, never
    `Field(alias=...)`: the adapters serialise by alias, and results stay snake_case.
-   `created_by` and `last_updated_by` are `AuditUser`, which masks CashCtrl's API user
-   tag to `API:REDACTED`, the fixtures' value.
+   `created_by`, `last_updated_by` and every other field that names a user (`sent_by`,
+   `imported_by`) are `AuditUser`, which masks CashCtrl's API user tag to `API:REDACTED`,
+   the fixtures' value.
 3. `api/<operation>.py`: one async wrapper that takes `org` first, reads through
    `_client.client_for(org).get_answer` with `parse=` and returns core's `Answer` of its
    models, the payload with the time it was retrieved.

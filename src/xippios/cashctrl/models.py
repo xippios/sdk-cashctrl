@@ -34,10 +34,11 @@ upstream's words, so ``meta.names`` takes no entry for these codes and an answer
 An id names a record of the organisation's own books and no code, and a name only ever seen
 ``null`` and kept as sent holds no text (a person's ``gender_name``), so neither is marked.
 
-``created_by`` and ``last_updated_by`` are ``AuditUser`` on every model that has them:
-CashCtrl writes an API user there as ``API:`` and the first four characters of its key,
-which every model masks to ``API:REDACTED``, the value the fixture recorder writes, so
-a live answer and a fixture have one shape.
+``created_by`` and ``last_updated_by`` are ``AuditUser`` on every model that has them, and so
+is every other field that names a user, an order's ``sent_by`` and ``downloaded_by`` and a
+journal entry's ``imported_by``: CashCtrl writes an API user as ``API:`` and the first four
+characters of its key, which every model masks to ``API:REDACTED``, the value the fixture
+recorder writes, so a live answer and a fixture have one shape.
 ``SYSTEM`` and a user's name pass as sent. ``HistoryEntry.message`` is upstream's text
 as sent: no recorded message carries a tag.
 
@@ -53,7 +54,9 @@ synthetic one seeded by ``scripts/seed_demo.py``; the committed fixtures come fr
 synthetic one only. What those answers showed:
 
 - Timestamps come as ``YYYY-MM-DD HH:MM:SS.f`` (``2026-10-23 07:06:39.0``) without a zone;
-  they are kept as naive ``datetime``.
+  they are kept as naive ``datetime``. Upstream prints a time in more than one form, so a
+  time is a ``datetime``, which reads ``YYYY-MM-DDTHH:MM:SS`` as well, never a pattern of
+  one form.
 - Dates come in the same form (``2025-12-31 23:59:59.0`` for the end of a fiscal period)
   and are kept whole, as naive ``datetime`` too, with no text beside them: the type that
   keeps everything upstream sends, naive since upstream names no zone
@@ -179,7 +182,7 @@ def is_identifier_key(name: str) -> bool:
 
 
 API_USER_MASK = "API:REDACTED"
-"""What an API user tag in ``created_by`` or ``last_updated_by`` becomes (``AuditUser``)."""
+"""What an API user tag in a field that names a user becomes (``AuditUser``)."""
 
 
 def _mask_api_user(value: object) -> object:
@@ -197,8 +200,9 @@ def _mask_api_user(value: object) -> object:
 
 
 AuditUser = Annotated[str | None, BeforeValidator(_mask_api_user)]
-"""``created_by`` and ``last_updated_by`` of every model: who wrote the record, an API user's
-tag masked, so a live answer has a fixture's shape and no key prefix reaches a result."""
+"""Each field that names a user: ``created_by`` and ``last_updated_by`` of every model, an
+order's ``sent_by`` and ``downloaded_by`` and a journal entry's ``imported_by``. An API user's
+tag is masked, so a live answer has a fixture's shape and no key prefix reaches a result."""
 
 Comparison = Literal["eq", "like", "gt", "lt"]
 """The values of ``comparison`` in a ``filter`` item: "Possible values: eq, like, gt, lt"."""
@@ -441,7 +445,12 @@ class Filter(UpstreamModel):
 
 
 class _AccountFields(UpstreamModel):
-    """The fields ``account/list.json`` and ``account/read.json`` both send."""
+    """The fields ``account/list.json`` and ``account/read.json`` both send.
+
+    ``attachment_count`` and ``allocation_count`` are ``None`` where a list sends them
+    ``null`` or a read leaves them out, as an organisation's own books may
+    (https://github.com/xippios/sdk-cashctrl/issues/200); the recorded accounts send ``0``.
+    """
 
     id: int
     number: str
@@ -457,8 +466,8 @@ class _AccountFields(UpstreamModel):
     target_max: Decimal | None = Field(default=None, validation_alias="targetMax")
     inactive: bool
     is_inactive: bool = Field(validation_alias="isInactive")
-    attachment_count: int = Field(validation_alias="attachmentCount")
-    allocation_count: int = Field(validation_alias="allocationCount")
+    attachment_count: int | None = Field(default=None, validation_alias="attachmentCount")
+    allocation_count: int | None = Field(default=None, validation_alias="allocationCount")
     cost_center_ids: JsonValue = Field(default=None, validation_alias="costCenterIds")
     cost_center_numbers: JsonValue = Field(default=None, validation_alias="costCenterNumbers")
     created: datetime | None = None
@@ -659,8 +668,8 @@ class _JournalEntryFields(UpstreamModel):
     statement_id: JsonValue = Field(default=None, validation_alias="statementId")
     inventory_id: JsonValue = Field(default=None, validation_alias="inventoryId")
     import_entry_id: JsonValue = Field(default=None, validation_alias="importEntryId")
-    imported: JsonValue = None
-    imported_by: JsonValue = Field(default=None, validation_alias="importedBy")
+    imported: datetime | None = None
+    imported_by: AuditUser = Field(default=None, validation_alias="importedBy")
     recurrence: str | None = None
     start_date: datetime | None = Field(default=None, validation_alias="startDate")
     end_date: datetime | None = Field(default=None, validation_alias="endDate")
@@ -700,9 +709,14 @@ class JournalEntry(_JournalEntryFields):
     ``order_type`` (``PURCHASE``); ``order_id``, ``name_singular`` and ``order_type`` are
     filled on such an entry and ``null`` on a manual one; only seen
     as ``null``: ``order_book_entry_id``, ``salary_book_entry_id``, ``statement_id``,
-    ``inventory_id``, ``import_entry_id``, ``imported``, ``imported_by``,
+    ``inventory_id``, ``import_entry_id``,
     ``cost_center_ids``, ``cost_center_numbers``, and the list's ``account_id``,
     ``account_currency_id``, ``account_class`` and ``balance``.
+
+    ``imported`` and ``imported_by``, ``null`` on every recorded entry, are typed as the
+    time and the user they are (https://github.com/xippios/sdk-cashctrl/issues/201): when
+    an import made the entry, a naive ``datetime`` in whichever form upstream prints it,
+    and who ran it, an ``AuditUser`` as ``created_by`` is.
     """
 
     debit_name: str | None = Field(default=None, validation_alias="debitName")
@@ -790,7 +804,9 @@ class _PersonFields(UpstreamModel):
 
     ``read.json`` leaves out every field whose value is ``null``
     (``docs/upstream/OBSERVED.md``; the list sends them as ``null``), so everything that may
-    be empty defaults to ``None``.
+    be empty defaults to ``None``, ``attachment_count`` among them: the recorded persons send
+    ``0``, and an organisation's own books may send it ``null``
+    (https://github.com/xippios/sdk-cashctrl/issues/200).
     ``ssn``, which both send, is declared on the read models (``Person``,
     ``PersonDetail``) alone, so that the projections tasks return can leave it out
     (sdk-core ADR-0017).
@@ -832,7 +848,7 @@ class _PersonFields(UpstreamModel):
     insurance_member_nr: str | None = Field(default=None, validation_alias="insuranceMemberNr")
     custom: str | None = None
     notes: str | None = None
-    attachment_count: int = Field(validation_alias="attachmentCount")
+    attachment_count: int | None = Field(default=None, validation_alias="attachmentCount")
     customer: bool
     is_customer: bool = Field(validation_alias="isCustomer")
     vendor: bool
@@ -1186,7 +1202,15 @@ class OrderItem(UpstreamModel):
 
 
 class _OrderFields(UpstreamModel):
-    """The fields ``order/list.json`` and ``order/read.json`` both send."""
+    """The fields ``order/list.json`` and ``order/read.json`` both send.
+
+    ``attachment_count`` is ``None`` where a list sends it ``null`` or a read leaves it out,
+    as an organisation's own books may (https://github.com/xippios/sdk-cashctrl/issues/200).
+    ``sent`` and ``downloaded`` are the times the order was sent and its document downloaded,
+    each a naive ``datetime`` in whichever form upstream prints it, and ``sent_by`` and
+    ``downloaded_by`` who did it, an ``AuditUser`` as ``created_by`` is
+    (https://github.com/xippios/sdk-cashctrl/issues/201).
+    """
 
     id: int
     type: str
@@ -1230,14 +1254,14 @@ class _OrderFields(UpstreamModel):
     custom_reference: JsonValue = Field(default=None, validation_alias="customReference")
     custom: str | None = None
     notes: str | None = None
-    attachment_count: int = Field(validation_alias="attachmentCount")
+    attachment_count: int | None = Field(default=None, validation_alias="attachmentCount")
     allocation_count: int | None = Field(default=None, validation_alias="allocationCount")
     cost_center_ids: JsonValue = Field(default=None, validation_alias="costCenterIds")
     cost_center_numbers: JsonValue = Field(default=None, validation_alias="costCenterNumbers")
-    sent: JsonValue = None
-    sent_by: JsonValue = Field(default=None, validation_alias="sentBy")
-    downloaded: JsonValue = None
-    downloaded_by: JsonValue = Field(default=None, validation_alias="downloadedBy")
+    sent: datetime | None = None
+    sent_by: AuditUser = Field(default=None, validation_alias="sentBy")
+    downloaded: datetime | None = None
+    downloaded_by: AuditUser = Field(default=None, validation_alias="downloadedBy")
     recurrence: str | None = None
     start_date: datetime | None = Field(default=None, validation_alias="startDate")
     end_date: datetime | None = Field(default=None, validation_alias="endDate")
@@ -1290,13 +1314,17 @@ class Order(_OrderFields):
     ``display_item_gross`` with their ``is_*`` twins, ``has_due_days``,
     ``is_credit_note``, and the ``created*``/``last_updated*`` bookkeeping fields. Only
     seen as ``null`` and kept as sent: ``responsible_person_name``, ``custom_reference``,
-    ``sent``, ``sent_by``, ``downloaded``, ``downloaded_by``, ``cost_center_ids``,
-    ``cost_center_numbers``, ``date_due`` and ``date_received``.
+    ``cost_center_ids`` and ``cost_center_numbers``.
+
+    The list's ``date_due``, when the order is due, and ``date_received`` are naive
+    ``datetime`` values, as ``sent`` and ``downloaded`` are, in whichever form upstream
+    prints them: ``2026-11-23 00:00:00.0`` and ``2026-10-24T00:00:00`` read alike
+    (https://github.com/xippios/sdk-cashctrl/issues/201). The read sends neither.
     """
 
     account: str | None = None
-    date_due: JsonValue = Field(default=None, validation_alias="dateDue")
-    date_received: JsonValue = Field(default=None, validation_alias="dateReceived")
+    date_due: datetime | None = Field(default=None, validation_alias="dateDue")
+    date_received: datetime | None = Field(default=None, validation_alias="dateReceived")
     received: bool
     is_received: bool = Field(validation_alias="isReceived")
     recurring: bool
