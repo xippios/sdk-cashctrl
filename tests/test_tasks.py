@@ -1990,15 +1990,25 @@ printed, so each stays as sent, on the line that ``TimeOrAsSent`` draws where Py
 AS_SENT_VALUES = {"zero date": UNREADABLE_TIME, "digits": "20261123", "number": 0}
 """One value of each kind that a time of ``KEPT_AS_SENT`` keeps as sent, through a task, a tool
 and a route: a text ``datetime`` cannot read, a text of digits and a number."""
-UNREADABLE_CASES: dict[str, tuple[str, tuple[str, ...]]] = {
-    "list_orders": ("order_list/fp2026_sales", ("sent", "downloaded", "dateReceived")),
-    "get_order": ("order_read/by_id", ("sent", "downloaded")),
-    "get_order_document": ("order_document_read/by_id", ("dateReceived",)),
-    "list_journal_entries": ("journal_list/fp2025_start_0_limit_5", ("imported",)),
-    "get_journal_entry": ("journal_read/by_id", ("imported",)),
+UNREADABLE_CASES: dict[str, tuple[str, dict[str, int | str], tuple[str, ...]]] = {
+    "list_orders": (
+        "order_list/fp2026_sales",
+        {"type": "SALES", "fiscal_period_id": FP2026},
+        ("sent", "downloaded", "dateReceived"),
+    ),
+    "get_order": ("order_read/by_id", {"id": 3}, ("sent", "downloaded")),
+    "get_order_document": ("order_document_read/by_id", {"id": 3}, ("dateReceived",)),
+    "list_journal_entries": (
+        "journal_list/fp2025_start_0_limit_5",
+        {"fiscal_period_id": FP2025, "limit": 5},
+        ("imported",),
+    ),
+    "get_journal_entry": ("journal_read/by_id", {"id": 11}, ("imported",)),
 }
 """Each task whose record holds a time of ``KEPT_AS_SENT``: the recording it is served, changed
-in memory, and those times by upstream's name."""
+in memory, the arguments the recording was made with, and those times by upstream's name. The
+sales orders of 2026 were recorded as the one page of 100 that a list without ``limit`` asks
+for, the journal of 2025 as its first page of five."""
 FIELD_OF = {
     "sent": "sent",
     "downloaded": "downloaded",
@@ -2057,6 +2067,7 @@ def test_a_time_no_recording_shows_filled_keeps_a_value_datetime_cannot_read(
 
 
 @pytest.mark.anyio
+@pytest.mark.usefixtures("periods")
 @pytest.mark.parametrize("value", AS_SENT_VALUES.values(), ids=AS_SENT_VALUES.keys())
 @pytest.mark.parametrize("task", UNREADABLE_CASES)
 async def test_a_time_kept_as_sent_reaches_the_task_and_the_tool_unchanged(
@@ -2064,23 +2075,25 @@ async def test_a_time_kept_as_sent_reaches_the_task_and_the_tool_unchanged(
 ) -> None:
     """The recorded answer, the times of ``UNREADABLE_CASES`` of its first record set in memory
     to a value of ``AS_SENT_VALUES`` (conventions §10, kind 4): the task returns every record,
-    those times as upstream sent them, and the tool sends them unchanged. A list is asked for
-    the one page it was recorded with, a read for the id it was recorded with."""
-    fixture, names = UNREADABLE_CASES[task]
+    those times as upstream sent them, and the tool sends them unchanged. The task and the tool
+    are each called with the arguments of ``UNREADABLE_CASES``, a list's fiscal period read
+    first from the recorded fiscal periods, and each sends the query of the recording."""
+    fixture, arguments, names = UNREADABLE_CASES[task]
     body = recorded_body(fixtures_dir, *fixture.split("/"))
     listed = isinstance(body["data"], list)
     record = body["data"][0] if listed else body["data"]
     record.update(dict.fromkeys(names, value))
-    serve_changed(respx_mock, fixtures_dir, fixture, body)
+    route = serve_changed(respx_mock, fixtures_dir, fixture, body)
     asked = recorded_query(recorded(fixtures_dir, *fixture.split("/")))
-    arguments = {"limit": len(body["data"])} if listed else {"id": int(asked["id"])}
     fields = [FIELD_OF[name] for name in names]
     result = (await getattr(tasks, f"{task}_async")(DEMO, **arguments)).data
+    assert sent_query(route) == asked
     if listed:
         assert [row.id for row in result] == [row["id"] for row in body["data"]]
     first = result[0] if listed else result
     assert [getattr(first, field) for field in fields] == [value] * len(fields)
     payload = await mcp_call(server, f"cashctrl_{task}", {"org": DEMO, **arguments})
+    assert (route.call_count, sent_query(route)) == (2, asked)
     sent = payload["data"][0] if listed else payload["data"]
     assert [sent[field] for field in fields] == [value] * len(fields)
 
