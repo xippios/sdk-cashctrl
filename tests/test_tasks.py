@@ -318,12 +318,23 @@ def test_get_fiscal_period_replays_the_recorded_read(
     )
     assert period.is_current is False
     assert period.last_entry_date is None, "the list sends 2026-09-30; the read sends none"
+    assert result.meta.notes == [], "an id names its period: no note"
+
+
+CURRENT_PERIOD = (
+    "No id was sent, so this is the API user's current fiscal period, the one the tasks "
+    "answer for when given no fiscal_period_id, though the read sends its is_current as false."
+)
+"""The note of ``get_fiscal_period`` without an id: one sentence for its one fact, the period
+it names, beside the ``is_current`` that the read sends as upstream sends it
+(https://github.com/xippios/sdk-cashctrl/issues/203)."""
 
 
 def test_get_fiscal_period_without_an_id_reads_the_current_period(
     replay_fixture: ReplayFixture, fixtures_dir: Path
 ) -> None:
-    """The read names the current period by its id; its own ``is_current`` is ``False``."""
+    """The read names the current period by its id; its own ``is_current`` is ``False``, kept
+    as upstream sends it, and ``meta.notes`` names the period as the current one."""
     assert recorded_query(recorded(fixtures_dir, "fiscalperiod_read", "current")) == {}
     route = replay_fixture("fiscalperiod_read", "current")
     result = tasks.get_fiscal_period(DEMO)
@@ -335,6 +346,8 @@ def test_get_fiscal_period_without_an_id_reads_the_current_period(
     }
     assert listed[FP2025]["isCurrent"] is True, "the list marks it current"
     assert (result.data.is_current, result.data.current) == (False, False), "as OBSERVED.md notes"
+    assert result.meta.notes == [CURRENT_PERIOD]
+    assert route.call_count == 1, "the note costs no request"
 
 
 def test_get_fiscal_period_raises_not_found_for_an_unknown_id(
@@ -351,6 +364,7 @@ async def test_get_fiscal_period_as_a_tool(replay_fixture: ReplayFixture) -> Non
     payload = await mcp_call(server, "cashctrl_get_fiscal_period", {"org": DEMO, "id": FP2026})
     assert (payload["data"]["id"], payload["data"]["start"]) == (FP2026, "2026-01-01T00:00:00")
     assert payload["meta"]["request"] == {"org": DEMO, "id": FP2026}
+    assert payload["meta"].get("notes", []) == [], "an id names its period: no note"
 
 
 @pytest.mark.anyio
@@ -359,6 +373,7 @@ async def test_get_fiscal_period_as_a_tool_without_an_id(replay_fixture: ReplayF
     payload = await mcp_call(server, "cashctrl_get_fiscal_period", {"org": DEMO})
     assert (payload["data"]["id"], payload["data"]["name"]) == (FP2025, "2025")
     assert payload["meta"]["request"] == {"org": DEMO}
+    assert (payload["data"]["is_current"], payload["meta"]["notes"]) == (False, [CURRENT_PERIOD])
 
 
 def test_list_currencies_replays_the_recorded_list(
@@ -656,6 +671,56 @@ async def test_list_accounts_as_a_tool(
     assert payload["meta"]["request"]["filter"] == (
         '[{"comparison":"eq","field":"number","value":"1020"}]'
     )
+
+
+ACCOUNTS_NOTE = "narrow the chart with query, filter, category_id or only_active to see the rest"
+"""What a chart of accounts cut by its cap tells the agent: the filters of ``list_accounts``."""
+
+
+def chart_of(fixtures_dir: Path, accounts: int) -> dict[str, typing.Any]:
+    """The recorded list lengthened in memory to ``accounts`` accounts (conventions §10, kind 4).
+
+    Each is a copy of the recorded account that the tool sends in the most bytes, its name in
+    four languages, with an id and a number of its own: a chart of such accounts is the
+    largest the recorded ones make.
+    """
+    body = recorded_body(fixtures_dir, "account_list", "only_active_finanz")
+    largest = max(body["data"], key=lambda entry: len(json.dumps(entry, ensure_ascii=False)))
+    body["data"] = [
+        {**largest, "id": 1000 + index, "number": str(10000 + index)} for index in range(accounts)
+    ]
+    body["total"] = accounts
+    return body
+
+
+@pytest.mark.anyio
+async def test_a_chart_of_300_accounts_reaches_the_tool_whole(
+    respx_mock: respx.MockRouter, fixtures_dir: Path
+) -> None:
+    """https://github.com/xippios/sdk-cashctrl/issues/202: the list is the one place that gives
+    an account's id, so the tool returns a chart of 300 accounts whole, without a note. The
+    chart is the recorded list lengthened in memory (conventions §10, kind 4)."""
+    chart = chart_of(fixtures_dir, 300)
+    respx_mock.get(f"{BASE}/account/list.json").mock(return_value=answer_with(chart))
+    payload = await mcp_call(server, "cashctrl_list_accounts", {"org": DEMO})
+    assert len(payload["data"]) == payload["meta"]["total"] == 300
+    assert "note" not in payload
+    assert [row["id"] for row in payload["data"]] == list(range(1000, 1300))
+
+
+@pytest.mark.anyio
+async def test_a_chart_over_its_cap_names_the_filters_of_list_accounts(
+    respx_mock: respx.MockRouter, fixtures_dir: Path
+) -> None:
+    """A chart of 600 of the largest recorded account passes the cap: cut, with the note. The
+    chart is the recorded list lengthened in memory (conventions §10, kind 4)."""
+    chart = chart_of(fixtures_dir, 600)
+    respx_mock.get(f"{BASE}/account/list.json").mock(return_value=answer_with(chart))
+    payload = await mcp_call(server, "cashctrl_list_accounts", {"org": DEMO})
+    assert 300 < len(payload["data"]) < 600
+    assert payload["meta"]["total"] == 600
+    assert payload["note"].startswith(f"showing {len(payload['data'])} of 600 rows")
+    assert payload["note"].endswith(ACCOUNTS_NOTE)
 
 
 def test_list_accounts_is_a_post_route(
@@ -1654,6 +1719,218 @@ async def test_the_order_wrapper_stays_faithful(
     order = (await api.order_read(DEMO, 3)).payload
     assert isinstance(order, models.OrderDetail)
     assert order.hash == "REDACTED", "scrubbed by the recorder, by its field name"
+
+
+@pytest.mark.anyio
+async def test_get_order_says_that_its_read_sends_no_currency_code() -> None:
+    """https://github.com/xippios/sdk-cashctrl/issues/203: the read's ``currency_code`` is null
+    where the order's row in ``list_orders`` names the code, and the tool's description says so."""
+    (tool,) = [tool for tool in await server.list_tools() if tool.name == "cashctrl_get_order"]
+    description = " ".join((tool.description or "").split())
+    assert "The read sends ``currency_code`` as null" in description
+    assert "``list_orders`` names the order's currency code" in description
+
+
+# What an organisation's own books send beside the demo organisation's
+# (https://github.com/xippios/sdk-cashctrl/issues/200 and
+# https://github.com/xippios/sdk-cashctrl/issues/201): a count sent as null or left out, an
+# order's and a journal entry's times in each form upstream prints, and who sent, downloaded
+# or imported a record. No recording holds one, so each test changes a recorded answer in
+# memory and says so.
+
+COUNTS = {"attachmentCount": "attachment_count", "allocationCount": "allocation_count"}
+"""The counts a record sends, by upstream's name and by the field's."""
+COUNTED: dict[str, tuple[str, str, tuple[str, ...]]] = {
+    "person": ("person_list/default", "person_read/by_id", ("attachmentCount",)),
+    "account": (
+        "account_list/only_active_finanz",
+        "account_read/by_id",
+        ("attachmentCount", "allocationCount"),
+    ),
+    "order": ("order_list/fp2026_sales", "order_read/by_id", ("attachmentCount",)),
+}
+"""Each record that sends a count no table documents: its list, its read and its counts."""
+
+
+def serve_changed(
+    respx_mock: respx.MockRouter, fixtures_dir: Path, fixture: str, body: dict[str, typing.Any]
+) -> respx.Route:
+    """Answer the operation ``fixture`` recorded with ``body``, its recorded answer changed in
+    memory (conventions §10, kind 4)."""
+    url = httpx.URL(recorded(fixtures_dir, *fixture.split("/")).request.url)
+    return respx_mock.get(str(url.copy_with(query=None))).respond(200, json=body)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("resource", COUNTED)
+async def test_a_list_takes_a_count_sent_as_null(
+    respx_mock: respx.MockRouter, fixtures_dir: Path, resource: str
+) -> None:
+    """The recorded list, its first record's counts made ``null`` in memory, as a list of an
+    organisation's own books sends them: the page parses whole, those counts ``None``."""
+    listed, _, counts = COUNTED[resource]
+    body = recorded_body(fixtures_dir, *listed.split("/"))
+    body["data"][0].update(dict.fromkeys(counts, None))
+    serve_changed(respx_mock, fixtures_dir, listed, body)
+    result = await getattr(tasks, f"list_{resource}s_async")(DEMO)
+    assert len(result.data) == len(body["data"])
+    first = result.data[0]
+    assert [getattr(first, COUNTS[name]) for name in counts] == [None] * len(counts)
+    assert all(row.attachment_count == 0 for row in result.data[1:])
+    payload = await mcp_call(server, f"cashctrl_list_{resource}s", {"org": DEMO})
+    assert [payload["data"][0][COUNTS[name]] for name in counts] == [None] * len(counts)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("resource", COUNTED)
+async def test_a_read_takes_a_count_left_out(
+    respx_mock: respx.MockRouter, fixtures_dir: Path, resource: str
+) -> None:
+    """The recorded read, its counts taken out in memory, as a read leaves out a ``null``: the
+    record parses, those counts ``None``."""
+    _, read, counts = COUNTED[resource]
+    body = recorded_body(fixtures_dir, *read.split("/"))
+    for name in counts:
+        del body["data"][name]
+    serve_changed(respx_mock, fixtures_dir, read, body)
+    record_id = body["data"]["id"]
+    result = await getattr(tasks, f"get_{resource}_async")(DEMO, record_id)
+    assert result.data.id == record_id
+    assert [getattr(result.data, COUNTS[name]) for name in counts] == [None] * len(counts)
+    payload = await mcp_call(server, f"cashctrl_get_{resource}", {"org": DEMO, "id": record_id})
+    assert [payload["data"][COUNTS[name]] for name in counts] == [None] * len(counts)
+
+
+def test_a_journal_entry_names_a_person_whose_count_is_left_out(
+    respx_mock: respx.MockRouter, fixtures_dir: Path
+) -> None:
+    """The recorded collective entry, its persons' ``attachmentCount`` taken out in memory, as a
+    person's read leaves out a ``null`` (conventions §10, kind 4): the entry is read whole."""
+    body = recorded_body(fixtures_dir, "journal_read", "collective")
+    for associate in body["data"]["associates"]:
+        del associate["attachmentCount"]
+    respx_mock.get(f"{BASE}/journal/read.json").respond(200, json=body)
+    entry = tasks.get_journal_entry(DEMO, 47).data
+    assert [(person.id, person.attachment_count) for person in entry.associates] == [
+        (3, None),
+        (4, None),
+    ]
+
+
+TIME_FORMS: dict[str, datetime] = {
+    "2026-10-24T00:00:00": datetime(2026, 10, 24),
+    "2026-11-23 00:00:00.0": datetime(2026, 11, 23),
+    "2026-10-24 09:15:00.0": datetime(2026, 10, 24, 9, 15),
+}
+"""Three forms upstream prints a time in, invented values each, and the naive ``datetime`` each
+reads into, since upstream names no zone (conventions §3)."""
+PRINTED_TIMES: dict[type[UpstreamModel], tuple[str, dict[str, str]]] = {
+    models.Order: (
+        "order_list/fp2026_sales",
+        {
+            "sent": "sent",
+            "dateDue": "date_due",
+            "dateReceived": "date_received",
+            "downloaded": "downloaded",
+        },
+    ),
+    models.OrderDetail: ("order_read/by_id", {"sent": "sent", "downloaded": "downloaded"}),
+    models.JournalEntry: ("journal_list/fp2025_start_0_limit_5", {"imported": "imported"}),
+    models.JournalEntryDetail: ("journal_read/by_id", {"imported": "imported"}),
+}
+"""The five times of https://github.com/xippios/sdk-cashctrl/issues/201 on each model that has
+them: a recording of its record, and each time by upstream's name and by the field's."""
+
+
+def recorded_record(fixtures_dir: Path, fixture: str) -> dict[str, typing.Any]:
+    """The first record of a recorded list, or the record of a recorded read."""
+    data = recorded_body(fixtures_dir, *fixture.split("/"))["data"]
+    record: dict[str, typing.Any] = data[0] if isinstance(data, list) else data
+    return record
+
+
+@pytest.mark.parametrize("model", PRINTED_TIMES, ids=lambda model: model.__name__)
+def test_a_time_reads_into_a_naive_datetime_in_each_printed_form(
+    fixtures_dir: Path, model: type[UpstreamModel]
+) -> None:
+    """Each time in each form, on its recorded record changed in memory, and ``null`` as
+    recorded. The changed record is an input of the test, not an answer from CashCtrl."""
+    fixture, times = PRINTED_TIMES[model]
+    record = recorded_record(fixtures_dir, fixture)
+    for name, field in times.items():
+        assert record[name] is None
+        assert getattr(model.model_validate(record), field) is None
+        assert model.model_fields[field].annotation == datetime | None, field
+        for printed, read in TIME_FORMS.items():
+            value = getattr(model.model_validate({**record, name: printed}), field)
+            assert (type(value), value, value.tzinfo) == (datetime, read, None), (field, printed)
+
+
+@pytest.mark.anyio
+async def test_an_order_s_times_reach_the_tool_in_iso_8601(
+    respx_mock: respx.MockRouter, fixtures_dir: Path
+) -> None:
+    """The recorded sales orders, the first one's four times set in memory to the three forms
+    (conventions §10, kind 4): the task reads ``datetime`` values, the tool sends ISO 8601."""
+    body = recorded_body(fixtures_dir, "order_list", "fp2026_sales")
+    printed = ["2026-10-24 09:15:00.0", "2026-11-23 00:00:00.0", "2026-10-24T00:00:00"]
+    body["data"][0].update(
+        sent=printed[2], dateDue=printed[1], dateReceived=printed[0], downloaded=printed[0]
+    )
+    serve_changed(respx_mock, fixtures_dir, "order_list/fp2026_sales", body)
+    order = (await tasks.list_orders_async(DEMO)).data[0]
+    assert (order.sent, order.date_due, order.date_received, order.downloaded) == (
+        datetime(2026, 10, 24),
+        datetime(2026, 11, 23),
+        datetime(2026, 10, 24, 9, 15),
+        datetime(2026, 10, 24, 9, 15),
+    )
+    payload = await mcp_call(server, "cashctrl_list_orders", {"org": DEMO})
+    first = payload["data"][0]
+    assert [first[name] for name in ("sent", "date_due", "date_received", "downloaded")] == [
+        "2026-10-24T00:00:00",
+        "2026-11-23T00:00:00",
+        "2026-10-24T09:15:00",
+        "2026-10-24T09:15:00",
+    ]
+
+
+@pytest.mark.anyio
+async def test_a_journal_entry_s_import_reaches_the_tool_in_iso_8601(
+    respx_mock: respx.MockRouter, fixtures_dir: Path
+) -> None:
+    """The recorded entry, ``imported`` and ``importedBy`` set in memory as an imported entry
+    holds them (conventions §10, kind 4): a ``datetime``, and the importer masked as an author."""
+    body = recorded_body(fixtures_dir, "journal_read", "by_id")
+    body["data"].update(imported="2026-10-24 09:15:00.0", importedBy=LIVE_TAG)
+    serve_changed(respx_mock, fixtures_dir, "journal_read/by_id", body)
+    entry_id = body["data"]["id"]
+    entry = (await tasks.get_journal_entry_async(DEMO, entry_id)).data
+    assert (entry.imported, entry.imported_by) == (
+        datetime(2026, 10, 24, 9, 15),
+        models.API_USER_MASK,
+    )
+    payload = await mcp_call(server, "cashctrl_get_journal_entry", {"org": DEMO, "id": entry_id})
+    assert (payload["data"]["imported"], payload["data"]["imported_by"]) == (
+        "2026-10-24T09:15:00",
+        models.API_USER_MASK,
+    )
+
+
+def test_who_sent_or_downloaded_an_order_shows_as_its_author_does(fixtures_dir: Path) -> None:
+    """The recorded order read, its author, sender and downloader set in memory to one user,
+    an API user's tag, an address and ``SYSTEM`` in turn. The changed read is an input of the
+    test, not an answer from CashCtrl."""
+    record = recorded_record(fixtures_dir, "order_read/by_id")
+    for user, shown in (
+        (LIVE_TAG, models.API_USER_MASK),
+        ("user@example.com", "user@example.com"),
+        ("SYSTEM", "SYSTEM"),
+    ):
+        order = models.OrderDetail.model_validate(
+            {**record, "createdBy": user, "sentBy": user, "downloadedBy": user}
+        )
+        assert (order.created_by, order.sent_by, order.downloaded_by) == (shown, shown, shown)
 
 
 # The document of the seeded invoice RE-2026-103 (order 3), recorded on 2026-10-29: its
@@ -3375,6 +3652,7 @@ def test_every_cap_names_a_task_and_only_parameters_it_takes() -> None:
     assert {"order_id", "person_id", "statement_id", "query", "filter", "limit"} <= set(
         re.findall(r"[a-z]+(?:_[a-z]+)*", tasks.MCP_CAPS["list_history"].note or "")
     )
+    assert tasks.MCP_CAPS["list_accounts"].note == ACCOUNTS_NOTE
 
 
 @pytest.mark.anyio
@@ -3738,13 +4016,18 @@ async def test_every_tool_names_its_organisation_as_the_tenant(
 # The API user tag (https://github.com/xippios/sdk-cashctrl/pull/19). CashCtrl names the
 # API user that wrote a record ``API:`` and the first four characters of its key in
 # ``createdBy`` and ``lastUpdatedBy``; the recorder writes ``API:REDACTED``, and every
-# model masks a live tag to the same, so a live answer has a fixture's shape.
+# model masks a live tag to the same, so a live answer has a fixture's shape. The fields
+# that name who sent, downloaded or imported a record name the same users
+# (https://github.com/xippios/sdk-cashctrl/issues/201).
 
 LIVE_TAG = "API:Zq7k"
 """A tag shaped as upstream writes it, four made-up characters: tests only."""
-AUDIT_KEYS = frozenset({"createdBy", "lastUpdatedBy"})
-"""Where upstream writes who made or last changed a record, at any depth."""
-AUDIT_FIELDS = frozenset({"created_by", "last_updated_by"})
+AUDIT_KEYS = frozenset({"createdBy", "lastUpdatedBy", "sentBy", "downloadedBy", "importedBy"})
+"""Where upstream writes who made, last changed, sent, downloaded or imported a record, at any
+depth."""
+AUDIT_FIELDS = frozenset(
+    {"created_by", "last_updated_by", "sent_by", "downloaded_by", "imported_by"}
+)
 """The same fields as every model and every result names them."""
 
 
@@ -3871,7 +4154,9 @@ def test_the_mask_rewrites_an_api_user_tag_and_nothing_else(sent: str | None, ke
 
 
 def test_every_model_with_an_author_field_masks_it() -> None:
-    """``created_by`` and ``last_updated_by`` are ``AuditUser`` wherever a model has them."""
+    """Each field that names a user, ``created_by`` and ``last_updated_by``, an order's
+    ``sent_by`` and ``downloaded_by`` and a journal entry's ``imported_by``, is ``AuditUser``
+    wherever a model has it."""
     found: list[tuple[str, str]] = []
     for name in dir(models):
         model = getattr(models, name)
@@ -3890,6 +4175,14 @@ def test_every_model_with_an_author_field_masks_it() -> None:
         name for name, _ in found
     }
     assert ("HistoryEntry", "created_by") in found
+    assert {
+        ("Order", "sent_by"),
+        ("Order", "downloaded_by"),
+        ("OrderDetailProjection", "sent_by"),
+        ("OrderDetailProjection", "downloaded_by"),
+        ("JournalEntry", "imported_by"),
+        ("JournalEntryDetailProjection", "imported_by"),
+    } <= set(found)
 
 
 def test_no_fixture_carries_an_api_user_tag_but_the_mask(fixtures_dir: Path) -> None:

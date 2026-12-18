@@ -1213,6 +1213,25 @@ def test_delete_person_previews_then_deletes(
     assert result.data.message == "1 person deleted"
 
 
+def test_update_and_delete_person_read_a_person_whose_count_is_left_out(
+    respx_mock: respx.MockRouter, fixtures_dir: Path
+) -> None:
+    """The recorded read without ``attachmentCount``, changed in memory, as a person's read
+    leaves out a ``null`` (https://github.com/xippios/sdk-cashctrl/issues/200): both previews
+    read the person, and the update's payload is the one recorded, since the count is no
+    parameter of the update."""
+    body = recorded_read(fixtures_dir, "person_read", "for_update")
+    del body["data"]["attachmentCount"]
+    serve_read(respx_mock, "person/read.json", body)
+    update = preview_of(tasks_write.update_person(DEMO, PERSON, company="xippios-live Fixture AG"))
+    assert list(update.payload.items()) == recorded_body(fixtures_dir, "person_update", "ok")
+    assert isinstance(update.before, PersonDetailProjection)
+    assert update.before.attachment_count is None
+    delete = preview_of(tasks_write.delete_person(DEMO, PERSON))
+    assert isinstance(delete.before, PersonDetailProjection)
+    assert (delete.before.id, delete.before.attachment_count) == (PERSON, None)
+
+
 SSN = "756.0000.0000.00"
 """A made-up social security number: tests only, never sent anywhere."""
 IBAN = "CH00 TEST 0000 0000 0000 0"
