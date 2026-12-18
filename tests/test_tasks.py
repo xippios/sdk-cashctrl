@@ -825,8 +825,8 @@ FP2025_PAGES = {
 
 @pytest.fixture
 def periods(replay_fixture: ReplayFixture) -> respx.Route:
-    """The recorded fiscal periods, 2025 and 2026, which ``list_journal_entries`` reads first
-    when it is given a ``fiscal_period_id``, to refuse one that no period has."""
+    """The recorded fiscal periods, 2025 and 2026, which every task given a fiscal period
+    reads first, to refuse one that no period has."""
     return replay_fixture("fiscalperiod_list", "default")
 
 
@@ -1585,6 +1585,7 @@ async def test_get_person_as_a_tool(
     assert payload["data"]["contacts"][0]["type"] == "EMAIL_WORK"
 
 
+@pytest.mark.usefixtures("periods")
 def test_list_orders_replays_the_sales_orders(
     replay_fixture: Callable[[str, str], respx.Route], fixtures_dir: Path
 ) -> None:
@@ -1618,6 +1619,7 @@ def test_list_orders_replays_the_sales_orders(
     assert order.date_last_booked == datetime(2026, 9, 7)
 
 
+@pytest.mark.usefixtures("periods")
 def test_list_orders_replays_the_purchase_orders(
     replay_fixture: Callable[[str, str], respx.Route],
 ) -> None:
@@ -1631,6 +1633,7 @@ def test_list_orders_replays_the_purchase_orders(
 
 
 @pytest.mark.anyio
+@pytest.mark.usefixtures("periods")
 async def test_list_orders_as_a_tool(
     replay_fixture: Callable[[str, str], respx.Route],
 ) -> None:
@@ -1947,11 +1950,12 @@ DUE_ORDER = 190
 
 
 @pytest.mark.anyio
+@pytest.mark.usefixtures("periods")
 async def test_list_orders_reads_the_due_date_of_an_order_created_with_due_days(
     replay_fixture: Callable[[str, str], respx.Route], fixtures_dir: Path
 ) -> None:
     """``date_due`` is the order's ``date`` and its ``due_days``, a naive ``datetime``, and the
-    tool sends it in ISO 8601."""
+    tool sends it in ISO 8601. The period is read first from the recorded fiscal periods."""
     route = replay_fixture("order_list", "due_days")
     result = await tasks.list_orders_async(DEMO, query="xippios-live", fiscal_period_id=FP2026)
     assert sent_query(route) == recorded_query(recorded(fixtures_dir, "order_list", "due_days"))
@@ -1995,13 +1999,15 @@ async def test_get_order_reads_an_order_created_with_due_days_without_its_due_da
 
 
 @pytest.mark.anyio
+@pytest.mark.usefixtures("periods")
 async def test_the_order_whose_document_the_live_run_downloads_reads_no_download(
     replay_fixture: Callable[[str, str], respx.Route], fixtures_dir: Path
 ) -> None:
     """The seeded sales orders listed again and the newest of them read: the order whose
     document ``test_download_order_document`` in ``tests/test_live.py`` downloads as a PDF and
     as a ZIP each night. Its ``downloaded`` and ``downloaded_by`` stay ``None``, as ``sent``
-    and ``sent_by`` do, and the list answers as its first recording, field for field."""
+    and ``sent_by`` do, and the list answers as its first recording, field for field. The
+    period is read first from the recorded fiscal periods."""
     again = replay_fixture("order_list", "fp2026_sales_again")
     listed = (await tasks.list_orders_async(DEMO, type="SALES", fiscal_period_id=FP2026)).data
     recorded_again = recorded(fixtures_dir, "order_list", "fp2026_sales_again")
@@ -2372,10 +2378,11 @@ def test_list_order_categories_replays_the_purchase_categories(
     ], "Open, then Payment ordered with an action the documentation does not list"
 
 
+@pytest.mark.usefixtures("periods")
 def test_list_order_categories_sends_type_and_period(replay_fixture: ReplayFixture) -> None:
     """The recorded purchase categories, served for a request with a fiscal period too: a
     request of the same operation, in a test that asserts only what was sent (conventions
-    §10, kind 3)."""
+    §10, kind 3). The period is read first from the recorded fiscal periods."""
     route = replay_fixture("order_category_list", "purchase")
     result = tasks.list_order_categories(DEMO, type="PURCHASE", fiscal_period_id=1)
     assert sent_query(route) == {"fiscalPeriodId": "1", "type": "PURCHASE"}
@@ -2610,6 +2617,7 @@ def test_list_cost_centers_replays_the_recorded_list(
     assert centre.created_by == centre.last_updated_by == "API:REDACTED"
 
 
+@pytest.mark.usefixtures("periods")
 def test_list_cost_centers_sends_its_parameters_as_upstream_reads_them(
     replay_fixture: Callable[[str, str], respx.Route],
 ) -> None:
@@ -2649,6 +2657,7 @@ def test_list_cost_centers_sends_its_parameters_as_upstream_reads_them(
     }
 
 
+@pytest.mark.usefixtures("periods")
 def test_list_cost_centers_names_the_fiscal_period_of_its_balances(
     replay_fixture: ReplayFixture, fixtures_dir: Path
 ) -> None:
@@ -2666,6 +2675,7 @@ def test_list_cost_centers_names_the_fiscal_period_of_its_balances(
 
 
 @pytest.mark.anyio
+@pytest.mark.usefixtures("periods")
 async def test_list_cost_centers_as_a_tool_takes_the_fiscal_period(
     replay_fixture: ReplayFixture,
 ) -> None:
@@ -2845,24 +2855,22 @@ def test_a_task_without_fiscal_period_id_says_so_in_its_notes(
     """Without ``fiscal_period_id`` the note, with it none, and the note costs no request.
 
     The operation's recorded answer answers both calls, the test asserting only what was
-    sent and the notes (conventions §10, kind 3). Given a period, ``list_journal_entries``
-    reads the recorded fiscal periods first, to refuse one that no period has.
+    sent and the notes (conventions §10, kind 3). Given a period, each task reads the
+    recorded fiscal periods first, to refuse one that no period has.
     """
     endpoint, recording, paging, note = case
-    periods = (
-        replay_fixture("fiscalperiod_list", "default") if name == "list_journal_entries" else None
-    )
+    periods = replay_fixture("fiscalperiod_list", "default")
     route = replay_fixture(endpoint, recording)
     task = getattr(tasks, name)
     bare = task(DEMO, **paging)
     assert "fiscalPeriodId" not in sent_query(route)
     assert bare.meta.notes == [note]
+    assert periods.call_count == 0, "no period given, none read"
     given = task(DEMO, fiscal_period_id=FP2025, **paging)
     assert sent_query(route)["fiscalPeriodId"] == str(FP2025)
     assert given.meta.notes == []
     assert route.call_count == 2, "the note costs no request"
-    if periods is not None:
-        assert periods.call_count == 1, "read for the period given, not for the note"
+    assert periods.call_count == 1, "read for the period given, not for the note"
 
 
 @pytest.mark.anyio
@@ -2924,6 +2932,7 @@ def test_get_report_tree_replays_the_default_reports(
     assert (statements.type, statements.collection_id, statements.data) == ("STATEMENTS", None, [])
 
 
+@pytest.mark.usefixtures("periods")
 def test_get_report_data_replays_the_balance_sheet_of_2025(
     replay_fixture: Callable[[str, str], respx.Route], fixtures_dir: Path
 ) -> None:
@@ -2962,6 +2971,7 @@ def test_get_report_data_replays_the_balance_sheet_of_2025(
     ]
 
 
+@pytest.mark.usefixtures("periods")
 def test_get_report_data_drops_identifier_keys_at_any_depth(
     replay_fixture: Callable[[str, str], respx.Route],
     respx_mock: respx.MockRouter,
@@ -2995,6 +3005,7 @@ def test_get_report_data_drops_identifier_keys_at_any_depth(
     assert typing.cast(dict[str, typing.Any], faithful.data[0])["ssn"] == SSN
 
 
+@pytest.mark.usefixtures("periods")
 def test_get_report_data_drops_every_key_ending_in_iban(
     replay_fixture: Callable[[str, str], respx.Route],
     respx_mock: respx.MockRouter,
@@ -3111,6 +3122,7 @@ ENVELOPES = {
 
 
 @pytest.mark.parametrize("case", ENVELOPES, ids=ENVELOPES)
+@pytest.mark.usefixtures("periods")
 def test_get_report_data_returns_every_key_of_each_envelope_as_sent(
     replay_fixture: ReplayFixture, fixtures_dir: Path, case: str
 ) -> None:
@@ -3126,6 +3138,7 @@ def test_get_report_data_returns_every_key_of_each_envelope_as_sent(
     assert (result.meta.total, result.data.total) == (body["total"], len(body["data"]))
 
 
+@pytest.mark.usefixtures("periods")
 def test_get_report_data_keeps_a_balance_list_s_summary_row(
     replay_fixture: ReplayFixture, fixtures_dir: Path
 ) -> None:
@@ -3139,6 +3152,7 @@ def test_get_report_data_keeps_a_balance_list_s_summary_row(
     assert [row["text"] for row in rows] == ["1100 Accounts receivable", "2000 Accounts payable"]
 
 
+@pytest.mark.usefixtures("periods")
 def test_get_report_data_drops_identifier_keys_from_the_summary(
     replay_fixture: ReplayFixture, respx_mock: respx.MockRouter, fixtures_dir: Path
 ) -> None:
@@ -3242,6 +3256,10 @@ RULE = (
     "and SETTLEMENT, WITHHOLDING_TAX_SETTLEMENT, PEOPLE and ORG_CHART "
     "(personal data, sdk-core ADR-0017). Only the report tree was read."
 )
+RULE_GIVEN_A_PERIOD = RULE.replace(
+    "Only the report tree was read.", "Only the fiscal periods and the report tree were read."
+)
+"""The rule's refusal of a call given a ``fiscal_period``, which reads the periods first."""
 REFUSED_DOCUMENTED_TYPES = {
     "SALARY_BOOK_ENTRIES",
     "SALARY_LIST",
@@ -3463,26 +3481,33 @@ def test_every_value_set_written_by_hand_is_held() -> None:
 )
 def test_a_payroll_or_people_report_is_refused_before_any_data_request(
     replay_fixture: Callable[[str, str], respx.Route],
+    periods: respx.Route,
     element_id: int,
     report_type: str,
 ) -> None:
-    """On the recorded tree: the message names the element, its type and the rule, no row."""
+    """On the recorded tree: the message names the element, its type and the rule, no row.
+
+    The period given is read first from the recorded fiscal periods.
+    """
     tree = replay_fixture("report_tree", "default")
     data = replay_fixture("report_element_data", "balance_fp2025")
     with pytest.raises(InvalidRequestError) as refused:
         tasks.get_report_data(DEMO, element_id, fiscal_period=FP2025)
     assert refused.value.message == (
-        f"report element {element_id} is of type {report_type}: get_report_data refuses {RULE}"
+        f"report element {element_id} is of type {report_type}: get_report_data refuses "
+        f"{RULE_GIVEN_A_PERIOD}"
     )
-    assert (tree.call_count, data.call_count) == (1, 0)
+    assert (periods.call_count, tree.call_count, data.call_count) == (1, 1, 0)
 
 
 def test_each_refusal_reads_the_tree_and_says_so(
     replay_fixture: Callable[[str, str], respx.Route],
+    periods: respx.Route,
 ) -> None:
     """Each call reads the tree before the report, so each refusal follows that read.
 
-    A refusal after a request says what was sent (conventions §5): the tree, every time.
+    A refusal after a request says what was sent (conventions §5): the tree, every time, and
+    the fiscal periods before it where a period is given.
     """
     tree = replay_fixture("report_tree", "default")
     data = replay_fixture("report_element_data", "balance_fp2025")
@@ -3490,12 +3515,20 @@ def test_each_refusal_reads_the_tree_and_says_so(
     subject = f"report element {element_id} is of type {report_type}: get_report_data refuses"
     for call in (1, 2):
         with pytest.raises(InvalidRequestError) as refused:
-            tasks.get_report_data(DEMO, element_id, fiscal_period=FP2025)
+            tasks.get_report_data(DEMO, element_id)
         assert refused.value.message == f"{subject} {RULE}"
         assert refused.value.message.endswith(". Only the report tree was read.")
-        assert (tree.call_count, data.call_count) == (call, 0)
+        assert (periods.call_count, tree.call_count, data.call_count) == (0, call, 0)
+    with pytest.raises(InvalidRequestError) as refused:
+        tasks.get_report_data(DEMO, element_id, fiscal_period=FP2025)
+    assert refused.value.message == f"{subject} {RULE_GIVEN_A_PERIOD}"
+    assert refused.value.message.endswith(
+        ". Only the fiscal periods and the report tree were read."
+    )
+    assert (periods.call_count, tree.call_count, data.call_count) == (1, 3, 0)
 
 
+@pytest.mark.usefixtures("periods")
 def test_a_report_retyped_to_a_payroll_type_since_the_last_call_is_refused(
     replay_fixture: Callable[[str, str], respx.Route],
     respx_mock: respx.MockRouter,
@@ -3535,6 +3568,7 @@ def test_a_report_retyped_to_a_payroll_type_since_the_last_call_is_refused(
         (12, "RESULT_BY_ARTICLE_PER_PERSON"),
     ],
 )
+@pytest.mark.usefixtures("periods")
 def test_the_refusal_reads_the_type_from_the_tree_by_pattern(
     replay_fixture: ReplayFixture,
     respx_mock: respx.MockRouter,
@@ -3553,6 +3587,7 @@ def test_the_refusal_reads_the_type_from_the_tree_by_pattern(
 
 
 @pytest.mark.parametrize("report_type", ["BALANCE", "WITHHOLDING_TAX_RATES"])
+@pytest.mark.usefixtures("periods")
 def test_a_payroll_element_retyped_in_the_tree_is_read(
     replay_fixture: Callable[[str, str], respx.Route],
     respx_mock: respx.MockRouter,
@@ -3576,6 +3611,7 @@ def test_a_payroll_element_retyped_in_the_tree_is_read(
     assert result.meta.request["elementId"] == 24
 
 
+@pytest.mark.usefixtures("periods")
 def test_every_other_report_is_read_each_after_its_own_tree(
     replay_fixture: Callable[[str, str], respx.Route],
 ) -> None:
@@ -3606,19 +3642,24 @@ def test_each_organisation_reads_its_own_tree_before_each_report(
     xa's host, a request of the same operation that upstream answers alike (kind 3).
 
     Demo's requests for other elements are answered by the recorded balance sheet in the same
-    way, the test asserting only what was sent (conventions §10, kind 3).
+    way, the test asserting only what was sent (conventions §10, kind 3). xa's fiscal periods
+    are the recorded ones served at xa's host, the period given read first there (kind 3).
     """
+    periods = replay_fixture("fiscalperiod_list", "default")
     tree = replay_fixture("report_tree", "default")
     data = replay_fixture("report_element_data", "balance_fp2025")
     tasks.get_report_data(DEMO, 1, fiscal_period=FP2025)
     tasks.get_report_data(DEMO, 2, fiscal_period=FP2025)
     with pytest.raises(InvalidRequestError, match="is of type SALARY_LIST"):
         tasks.get_report_data(DEMO, 24, fiscal_period=FP2025)
-    assert (tree.call_count, data.call_count) == (3, 2)
+    assert (periods.call_count, tree.call_count, data.call_count) == (3, 3, 2)
 
     monkeypatch.setenv(TENANTS.list_var, "xa")
     monkeypatch.setenv(TENANTS.var("xa", "SUBDOMAIN"), "xa-books")
     other_host = "https://xa-books.cashctrl.com/api/v1"
+    other_periods = replay_fixture(
+        "fiscalperiod_list", "default", url=f"{other_host}/fiscalperiod/list.json"
+    )
     other = respx_mock.get(f"{other_host}/report/tree.json").respond(
         200, json={"total": 0, "data": []}
     )
@@ -3627,9 +3668,11 @@ def test_each_organisation_reads_its_own_tree_before_each_report(
     )
     tasks.get_report_data("xa", 24, fiscal_period=FP2025)
     assert other.call_count == 1, "xa's own tree, which lists no element 24: upstream answers"
-    assert tree.call_count == 3, "demo's tree is not read for xa"
+    assert other_periods.call_count == 1, "xa's own fiscal periods"
+    assert (periods.call_count, tree.call_count) == (3, 3), "demo's are not read for xa"
 
 
+@pytest.mark.usefixtures("periods")
 def test_a_report_read_after_get_report_tree_reads_the_tree_again(
     replay_fixture: Callable[[str, str], respx.Route],
 ) -> None:
@@ -3642,6 +3685,7 @@ def test_a_report_read_after_get_report_tree_reads_the_tree_again(
     assert (tree.call_count, data.call_count) == (2, 0)
 
 
+@pytest.mark.usefixtures("periods")
 def test_an_element_the_tree_lacks_is_asked_of_upstream(
     replay_fixture: Callable[[str, str], respx.Route],
     respx_mock: respx.MockRouter,
@@ -3675,6 +3719,7 @@ def test_an_element_the_tree_lacks_is_asked_of_upstream(
 
 
 @pytest.mark.anyio
+@pytest.mark.usefixtures("periods")
 async def test_a_refused_report_is_an_error_text_for_the_tool(
     replay_fixture: Callable[[str, str], respx.Route],
 ) -> None:
@@ -3684,12 +3729,13 @@ async def test_a_refused_report_is_an_error_text_for_the_tool(
     text = await mcp_call_text(server, "cashctrl_get_report_data", arguments)
     assert text == (
         "error: InvalidRequestError: report element 35 is of type WITHHOLDING_TAX_SETTLEMENT: "
-        f"get_report_data refuses {RULE}"
+        f"get_report_data refuses {RULE_GIVEN_A_PERIOD}"
     )
     assert not data.called
 
 
 @pytest.mark.anyio
+@pytest.mark.usefixtures("periods")
 async def test_get_report_data_as_a_tool(
     replay_fixture: Callable[[str, str], respx.Route],
 ) -> None:
@@ -3706,6 +3752,7 @@ async def test_get_report_data_as_a_tool(
 
 
 @pytest.mark.anyio
+@pytest.mark.usefixtures("periods")
 async def test_a_report_over_its_cap_is_cut_by_its_rows_with_a_note_naming_the_period(
     replay_fixture: Callable[[str, str], respx.Route],
 ) -> None:
@@ -3873,7 +3920,7 @@ def test_the_paged_lists_are_post_routes_with_upstreams_total(
     app.include_router(router)
     client = TestClient(app)
     fixture, arguments, total = case
-    if task == "list_journal_entries":
+    if "fiscal_period_id" in arguments:
         replay_fixture("fiscalperiod_list", "default")
     replay_fixture(*fixture.split("/"))
     response = client.post(f"/cashctrl/{task}", json={"org": DEMO, **arguments})
@@ -3987,12 +4034,15 @@ https://github.com/xippios/sdk-cashctrl/pull/15 decided): their own names are sn
 the keys inside them upstream's."""
 SNAKE_CASES = {tool: case for tool, case in TOOL_CASES.items() if tool not in UNOBSERVED}
 READ_FIRST: dict[str, tuple[str, ...]] = {
-    "report_element_data": ("report_tree/default",),
+    "report_element_data": ("fiscalperiod_list/default", "report_tree/default"),
     "journal_list": ("fiscalperiod_list/default",),
+    "order_list": ("fiscalperiod_list/default",),
 }
 """Fixtures a task reads before the one its case names: ``get_report_data`` reads the report
 tree first, for the report's type (https://github.com/xippios/sdk-cashctrl/pull/19), and
-``list_journal_entries`` the fiscal periods, for the ``fiscal_period_id`` its case gives."""
+``list_journal_entries``, ``list_orders`` and ``get_report_data`` the fiscal periods, for the
+period their cases give (https://github.com/xippios/sdk-cashctrl/issues/185,
+https://github.com/xippios/sdk-cashctrl/issues/204)."""
 
 
 def replay_case(replay_fixture: Callable[[str, str], respx.Route], fixture: str) -> respx.Route:
@@ -4403,26 +4453,117 @@ def test_the_unknown_fiscal_period_s_refusal_lists_20_ids_and_the_count_of_the_r
     ]
 
 
-PERIOD_CHECKED = {"list_journal_entries", "download_annual_report"}
-"""The tasks that refuse a ``fiscal_period_id`` that no period has, after reading the periods."""
+UNKNOWN_PERIOD_ID = 999999999
+"""The id no fiscal period has, as ``journal_list/unknown_fiscal_period_id`` sent it."""
+PERIOD_CHECKED = {
+    "download_accounts",
+    "download_annual_report",
+    "download_journal_entries",
+    "download_orders",
+    "download_report",
+    "download_report_collection",
+    "get_report_data",
+    "list_accounts",
+    "list_cost_centers",
+    "list_journal_entries",
+    "list_order_categories",
+    "list_orders",
+}
+"""The tasks that refuse a fiscal period that no period has, after reading the periods
+(https://github.com/xippios/sdk-cashctrl/issues/185,
+https://github.com/xippios/sdk-cashctrl/issues/204); ``tests/test_downloads.py`` holds the
+file tasks' refusals."""
+UPSTREAM_REFUSES: dict[str, str] = {}
+"""The tasks whose operation refuses an unknown period itself, so that they keep their one
+request, each with the words of its docstring that say what upstream answers."""
+PERIOD_REFUSALS: dict[str, tuple[str, dict[str, typing.Any]]] = {
+    "list_accounts": ("fiscal_period_id", {}),
+    "list_orders": ("fiscal_period_id", {"limit": 5}),
+    "list_order_categories": ("fiscal_period_id", {}),
+    "list_cost_centers": ("fiscal_period_id", {}),
+    "get_report_data": ("fiscal_period", {"element_id": 1}),
+}
+"""Each read task with a tool, beside ``list_journal_entries``: the argument that names its
+period, as the task takes it, and the others the call needs."""
 
 
-def test_a_task_that_sends_a_period_unchecked_says_so() -> None:
-    """https://github.com/xippios/sdk-cashctrl/issues/148: an unknown period's answer was
-    observed for the journal's list and the annual report's download alone, whose tasks refuse
-    one, so every task that takes ``fiscal_period_id`` and refuses no unknown one says that it
-    is sent unchecked."""
-    takers = {
-        name
-        for name in tasks.__all__
-        if not name.endswith("_async")
-        and callable(task := getattr(tasks, name))
-        and "fiscal_period_id" in inspect.signature(task).parameters
-    }
-    assert takers > PERIOD_CHECKED
-    for name in sorted(takers - PERIOD_CHECKED):
+def unknown_period(parameter: str) -> str:
+    """The refusal of ``UNKNOWN_PERIOD_ID`` as ``parameter``, after the recorded periods."""
+    return (
+        f"{parameter} {UNKNOWN_PERIOD_ID} names no fiscal period: list_fiscal_periods (over "
+        "MCP, the tool cashctrl_list_fiscal_periods) lists 1, 2. Only the fiscal periods were "
+        "read."
+    )
+
+
+def takes_a_period(name: str) -> bool:
+    """Whether a task takes a fiscal period, ``fiscal_period_id`` or ``fiscal_period``."""
+    parameters = inspect.signature(getattr(tasks, name)).parameters
+    return bool({"fiscal_period_id", "fiscal_period"} & set(parameters))
+
+
+def test_every_task_that_takes_a_period_refuses_an_unknown_one_or_says_what_upstream_does() -> None:
+    """A task whose operation answers an unknown period for another or with nothing reads the
+    periods first and refuses it, and its docstring says so and what the read costs; one
+    whose operation refuses it itself says what upstream answers
+    (https://github.com/xippios/sdk-cashctrl/issues/185,
+    https://github.com/xippios/sdk-cashctrl/issues/204)."""
+    takers = {name for name in ORG_TASK_NAMES if takes_a_period(name)}
+    assert takers == PERIOD_CHECKED | UPSTREAM_REFUSES.keys()
+    assert not PERIOD_CHECKED & UPSTREAM_REFUSES.keys()
+    for name in sorted(PERIOD_CHECKED):
         doc = " ".join((inspect.getdoc(getattr(tasks, name)) or "").split())
-        assert "An id that no fiscal period has is sent unchecked" in doc, name
+        assert re.search(r"refused\b[^.]*``InvalidRequestError``", doc), name
+        assert "the fiscal periods" in doc, name
+    for name, words in UPSTREAM_REFUSES.items():
+        doc = " ".join((inspect.getdoc(getattr(tasks, name)) or "").split())
+        assert words in doc, name
+
+
+@pytest.mark.parametrize(("name", "case"), PERIOD_REFUSALS.items(), ids=PERIOD_REFUSALS)
+def test_a_read_refuses_an_unknown_period_after_reading_the_periods_alone(
+    respx_mock: respx.MockRouter,
+    periods: respx.Route,
+    name: str,
+    case: tuple[str, dict[str, typing.Any]],
+) -> None:
+    """The recorded fiscal periods, 1 and 2, refuse the id, and the task's own operation,
+    and for the report the report tree, are never sent."""
+    parameter, arguments = case
+    with pytest.raises(InvalidRequestError) as refused:
+        getattr(tasks, name)(DEMO, **arguments, **{parameter: UNKNOWN_PERIOD_ID})
+    assert str(refused.value) == unknown_period(parameter)
+    assert periods.call_count == 1
+    assert [call.request.url.path for call in respx_mock.calls] == [
+        "/api/v1/fiscalperiod/list.json"
+    ]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(("name", "case"), PERIOD_REFUSALS.items(), ids=PERIOD_REFUSALS)
+async def test_an_unknown_period_s_refusal_reaches_each_tool(
+    periods: respx.Route, name: str, case: tuple[str, dict[str, typing.Any]]
+) -> None:
+    parameter, arguments = case
+    tool = tool_name(SOURCE, getattr(tasks, name))
+    text = await mcp_call_text(
+        server, tool, {"org": DEMO, **arguments, parameter: UNKNOWN_PERIOD_ID}
+    )
+    assert unknown_period(parameter) in text
+    assert periods.call_count == 1
+
+
+@pytest.mark.parametrize("name", sorted(PERIOD_REFUSALS))
+@pytest.mark.parametrize("value", ["2", 2.0, True])
+def test_a_read_refuses_a_period_that_is_no_whole_number_before_anything_is_sent(
+    respx_mock: respx.MockRouter, name: str, value: typing.Any
+) -> None:
+    """From Python, whose arguments no adapter checks: ``"2"`` would otherwise be looked up
+    and refused as an id that no period has, which names the wrong problem."""
+    parameter, arguments = PERIOD_REFUSALS[name]
+    with pytest.raises(InvalidRequestError, match=f"{parameter} must be a whole number"):
+        getattr(tasks, name)(DEMO, **arguments, **{parameter: value})
+    assert not respx_mock.calls
 
 
 def test_list_journal_entries_reads_the_fiscal_periods_first_and_only_for_a_period(
@@ -4481,6 +4622,7 @@ def test_an_unknown_account_id_of_the_journal_is_refused(
         ("list_orders", "unknown_group_id", {"group_id": 999999999}),
     ],
 )
+@pytest.mark.usefixtures("periods")
 def test_an_unknown_id_filter_answers_an_empty_list(
     replay_fixture: ReplayFixture,
     fixtures_dir: Path,
@@ -4491,8 +4633,6 @@ def test_an_unknown_id_filter_answers_an_empty_list(
     """The journal of 2025 and the orders of 2026, where the seed books them: no record matches."""
     wrapper = "journal_list" if task == "list_journal_entries" else "order_list"
     period = FP2025 if task == "list_journal_entries" else FP2026
-    if task == "list_journal_entries":
-        replay_fixture("fiscalperiod_list", "default")
     route = replay_fixture(wrapper, case)
     result = getattr(tasks, task)(DEMO, fiscal_period_id=period, start=0, limit=5, **arguments)
     assert sent_query(route) == recorded_query(recorded(fixtures_dir, wrapper, case))
