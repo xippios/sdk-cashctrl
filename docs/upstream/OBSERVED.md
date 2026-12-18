@@ -117,7 +117,10 @@ tax code's components and rates, a journal entry's `rows` with their `fc*`, `ac*
 amounts, an order's items with `baseValue` and `taxCalcType`, a person's derived names, the
 order categories with their statuses and book templates, the discovery lists' records and an
 order document's fields. A field only ever seen as `null` or `[]` is kept as upstream sends
-it.
+it, but for five times, only seen `null` too: an order's `sent`, `downloaded` and
+`dateReceived`, an order document's `dateReceived` and a journal entry's `imported` are read
+as a time where upstream's text reads as one, and kept as sent where it does not, a number
+or a text of one included.
 
 Probe: 2026-10-23, 2026-10-24, 2026-10-27, 2026-10-28 and 2026-10-29, `GET account/list.json`,
 `GET tax/list.json`, `GET journal/read.json`, `GET order/read.json`,

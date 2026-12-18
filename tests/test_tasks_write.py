@@ -1835,6 +1835,65 @@ def test_delete_order_previews_the_order_then_deletes(
     assert result.data.message == "1 document deleted"
 
 
+# A time that no recording shows filled ------------------------------------------------
+
+UNREADABLE_TIME = "0000-00-00 00:00:00.0"
+"""A zero date in upstream's printed form, which ``datetime`` cannot read: invented, since no
+recording shows an order's ``sent`` and ``downloaded`` or a journal entry's ``imported`` filled
+(https://github.com/xippios/sdk-cashctrl/issues/214)."""
+
+
+@pytest.mark.anyio
+async def test_an_order_whose_times_datetime_cannot_read_is_updated_and_previewed(
+    respx_mock: respx.MockRouter, replay_fixture: ReplayFixture, fixtures_dir: Path
+) -> None:
+    """The recorded read, its ``sent`` and ``downloaded`` set in memory to ``UNREADABLE_TIME``
+    (conventions §10, kind 4): the update's preview shows them as sent in ``before``, from the
+    task and from the tool, and its ``payload`` is the recorded update's, which the confirmed
+    call sends; the delete's preview reads the order alike. The confirmed call is answered by
+    the recorded ``order_update/ok`` (conventions §10, kind 3)."""
+    body = recorded_read(fixtures_dir, "order_read", "for_update")
+    body["data"].update(sent=UNREADABLE_TIME, downloaded=UNREADABLE_TIME)
+    serve_read(respx_mock, "order/read.json", body)
+    preview = preview_of(update_the_recorded_order())
+    assert isinstance(preview.before, OrderDetailProjection)
+    assert (preview.before.sent, preview.before.downloaded) == (UNREADABLE_TIME, UNREADABLE_TIME)
+    assert list(preview.payload.items()) == recorded_body(fixtures_dir, "order_update", "ok")
+    arguments = {"org": DEMO, "id": ORDER, "description": "xippios-live fixture updated"}
+    payload = await mcp_call(write_server, "cashctrl_update_order", arguments)
+    assert payload["data"]["before"]["sent"] == UNREADABLE_TIME
+    write = replay_fixture("order_update", "ok")
+    update_the_recorded_order(confirm=True)
+    assert sent_bodies(write)[-1] == dict(recorded_body(fixtures_dir, "order_update", "ok"))
+    deleting = preview_of(tasks_write.delete_order(DEMO, ORDER))
+    assert isinstance(deleting.before, OrderDetailProjection)
+    assert deleting.before.downloaded == UNREADABLE_TIME
+
+
+def test_a_journal_entry_whose_import_datetime_cannot_read_is_updated_and_previewed(
+    respx_mock: respx.MockRouter, replay_fixture: ReplayFixture, fixtures_dir: Path
+) -> None:
+    """The recorded read, its ``imported`` set in memory to ``UNREADABLE_TIME`` (conventions
+    §10, kind 4): the update's preview shows it as sent in ``before`` and its ``payload`` is the
+    recorded update's, which the confirmed call sends; the delete's preview reads the entry
+    alike. The confirmed call is answered by the recorded ``journal_update/ok`` (conventions
+    §10, kind 3)."""
+    body = recorded_read(fixtures_dir, "journal_read", "for_update")
+    body["data"]["imported"] = UNREADABLE_TIME
+    serve_read(respx_mock, "journal/read.json", body)
+    title = "xippios-live fixture updated"
+    preview = preview_of(tasks_write.update_journal_entry(DEMO, JOURNAL_ENTRY, title=title))
+    assert isinstance(preview.before, JournalEntryDetailProjection)
+    assert preview.before.imported == UNREADABLE_TIME
+    assert list(preview.payload.items()) == recorded_body(fixtures_dir, "journal_update", "ok")
+    write = replay_fixture("journal_update", "ok")
+    tasks_write.update_journal_entry(DEMO, JOURNAL_ENTRY, title=title, confirm=True)
+    assert sent_bodies(write)[-1] == dict(recorded_body(fixtures_dir, "journal_update", "ok"))
+    deleting = preview_of(tasks_write.delete_journal_entry(DEMO, JOURNAL_ENTRY))
+    assert isinstance(deleting.before, JournalEntryDetailProjection)
+    assert deleting.before.imported == UNREADABLE_TIME
+
+
 # Stored lists, recorded --------------------------------------------------------------
 
 EXAMPLE_IBAN = "CH9300762011623852957"
