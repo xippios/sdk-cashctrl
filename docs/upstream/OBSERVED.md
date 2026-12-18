@@ -307,8 +307,9 @@ and `message` "This account does not exist.", and answers a `fiscalPeriodId` no 
 for the current period, `total` 12 and the first page as for 2025. `list_journal_entries`
 reads the fiscal periods first and refuses such an id, as `download_annual_report` does for
 `report/collection/download_annualreport.pdf`, which answers one alike (the annual report's
-note below). No other operation that takes `fiscalPeriodId` was sent one no period has, so
-the tasks over them send it unchecked.
+note below). No other operation that takes `fiscalPeriodId` or `fiscalPeriod` was sent one
+no period has, so every other task that takes a fiscal period reads the fiscal periods first
+and refuses such an id alike.
 
 Probe: 2026-12-04, `GET order/list.json` with `fiscalPeriodId=1` and each of the four ids
 `999999999`, `GET journal/list.json` with `fiscalPeriodId=2` and `accountId` or

@@ -343,7 +343,8 @@ so the ids come from `list_orders` (`docs/upstream/OBSERVED.md`).
   is the caller's choice.
 - **Reports.** A report file that holds a payroll or people report is refused before
   its download, by `get_report_data`'s rule (Status below) on the types the report tree
-  shows right then, one request; a collection holding one is refused whole. Anything
+  shows right then, one request, after the fiscal periods' read where a `fiscal_period` is
+  given; a collection holding one is refused whole. Anything
   else in the file is upstream's rendering: no key is dropped from a file. The annual
   report is the PDF of the collection the tree marks `is_system` (`Jahresbericht`, the
   balance sheet and the profit and loss by default), refused when none is marked. Its
@@ -487,9 +488,10 @@ The journal and order lists answer for the API user's current fiscal period unle
 `fiscal_period_id` is given; that period is server-side state that
 `fiscalperiod/switch.json` changes, and `meta.request` does not show which period
 answered, so pass `fiscal_period_id` (an id from `list_fiscal_periods`) for a
-reproducible answer. `list_journal_entries` looks a given `fiscal_period_id` up in
-`list_fiscal_periods` first, one request, and refuses an id the list lacks, since upstream
-answers it for the current period (`docs/upstream/OBSERVED.md`). Every task that takes
+reproducible answer. Every task that takes a fiscal period, `fiscal_period_id` or a
+report's `fiscal_period`, looks a given one up in `list_fiscal_periods` first, one request,
+and refuses an id the list lacks, since upstream answered the journal's for the current
+period (`docs/upstream/OBSERVED.md`). Every task that takes
 `fiscal_period_id`, called without it, says so in `meta.notes`. `list_accounts` and `list_cost_centers` take `fiscal_period_id` for
 their balances likewise. `get_fiscal_period` without an `id` reads that current period, and
 its `id` names the period an answer without `fiscal_period_id` came from, as its
