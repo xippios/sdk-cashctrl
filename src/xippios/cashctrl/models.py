@@ -55,7 +55,9 @@ synthetic one only. What those answers showed:
 
 - Timestamps come as ``YYYY-MM-DD HH:MM:SS.f`` (``2026-10-23 07:06:39.0``) without a zone;
   they are kept as naive ``datetime``, a type that also reads ISO 8601 with a ``T``
-  (``YYYY-MM-DDTHH:MM:SS``) as an input it accepts, never as text of one pattern.
+  (``YYYY-MM-DDTHH:MM:SS``) as an input it accepts, never as text of one pattern. The five
+  times that no recording shows filled are ``TimeOrAsSent``, which keeps a value that
+  ``datetime`` cannot read as upstream sent it.
 - Dates come in the same form (``2025-12-31 23:59:59.0`` for the end of a fiscal period)
   and are kept whole, as naive ``datetime`` too, with no text beside them: the type that
   keeps everything upstream sends, naive since upstream names no zone
@@ -202,6 +204,22 @@ AuditUser = Annotated[str | None, BeforeValidator(_mask_api_user)]
 """Each field that names a user: ``created_by`` and ``last_updated_by`` of every model, an
 order's ``sent_by`` and ``downloaded_by`` and a journal entry's ``imported_by``. An API user's
 tag is masked, so a live answer has a fixture's shape and no key prefix reaches a result."""
+
+TimeOrAsSent = Annotated[datetime | JsonValue, Field(union_mode="left_to_right")]
+"""A time that no recording shows filled: a ``datetime`` where upstream's value reads as one,
+and the value as upstream sent it where it does not, so that no such value fails its record.
+
+An order's ``sent``, ``downloaded`` and ``date_received``, an order document's
+``date_received`` and a journal entry's ``imported`` were only ever recorded ``null``, so the
+form upstream prints them in is an assumption, not an observation
+(https://github.com/xippios/sdk-cashctrl/issues/214). A value that ``datetime`` reads,
+upstream's printed ``2026-11-23 00:00:00.0`` and ISO 8601 among them, comes back a naive
+``datetime``, as every other time does, and a tool and a route send it in ISO 8601. Any other
+value, such as ``0000-00-00 00:00:00.0``, comes back as upstream sent it, in Python, from a
+tool and from a route alike, as a field only ever seen ``null`` is kept as sent. The union is
+read left to right, since pydantic's default would keep a readable text as text. A time that a
+recording shows filled, such as an order's ``date_due``, is a plain ``datetime``.
+"""
 
 Comparison = Literal["eq", "like", "gt", "lt"]
 """The values of ``comparison`` in a ``filter`` item: "Possible values: eq, like, gt, lt"."""
@@ -667,7 +685,7 @@ class _JournalEntryFields(UpstreamModel):
     statement_id: JsonValue = Field(default=None, validation_alias="statementId")
     inventory_id: JsonValue = Field(default=None, validation_alias="inventoryId")
     import_entry_id: JsonValue = Field(default=None, validation_alias="importEntryId")
-    imported: datetime | None = None
+    imported: TimeOrAsSent = None
     imported_by: AuditUser = Field(default=None, validation_alias="importedBy")
     recurrence: str | None = None
     start_date: datetime | None = Field(default=None, validation_alias="startDate")
@@ -714,8 +732,10 @@ class JournalEntry(_JournalEntryFields):
 
     ``imported`` and ``imported_by``, ``null`` on every recorded entry, are typed as the
     time and the user they are (https://github.com/xippios/sdk-cashctrl/issues/201): when
-    an import made the entry, a naive ``datetime`` as the entry's other times are, and who
-    ran it, an ``AuditUser`` as ``created_by`` is.
+    an import made the entry, a ``TimeOrAsSent``, a naive ``datetime`` as the entry's other
+    times are where upstream's value reads as one and the value as sent where it does not
+    (https://github.com/xippios/sdk-cashctrl/issues/214), and who ran it, an ``AuditUser``
+    as ``created_by`` is.
     """
 
     debit_name: str | None = Field(default=None, validation_alias="debitName")
@@ -1206,9 +1226,11 @@ class _OrderFields(UpstreamModel):
     ``attachment_count`` is ``None`` where a list sends it ``null`` or a read leaves it out,
     as an organisation's own books may (https://github.com/xippios/sdk-cashctrl/issues/200).
     ``sent`` and ``downloaded`` are the times the order was sent and its document downloaded,
-    each a naive ``datetime`` as the order's ``date`` is, and ``sent_by`` and
-    ``downloaded_by`` who did it, an ``AuditUser`` as ``created_by`` is
-    (https://github.com/xippios/sdk-cashctrl/issues/201).
+    and ``sent_by`` and ``downloaded_by`` who did it, an ``AuditUser`` as ``created_by`` is
+    (https://github.com/xippios/sdk-cashctrl/issues/201). No recording shows either time
+    filled, so each is a ``TimeOrAsSent``: a naive ``datetime`` as the order's ``date`` is
+    where upstream's value reads as one, and the value as sent where it does not
+    (https://github.com/xippios/sdk-cashctrl/issues/214).
     """
 
     id: int
@@ -1257,9 +1279,9 @@ class _OrderFields(UpstreamModel):
     allocation_count: int | None = Field(default=None, validation_alias="allocationCount")
     cost_center_ids: JsonValue = Field(default=None, validation_alias="costCenterIds")
     cost_center_numbers: JsonValue = Field(default=None, validation_alias="costCenterNumbers")
-    sent: datetime | None = None
+    sent: TimeOrAsSent = None
     sent_by: AuditUser = Field(default=None, validation_alias="sentBy")
-    downloaded: datetime | None = None
+    downloaded: TimeOrAsSent = None
     downloaded_by: AuditUser = Field(default=None, validation_alias="downloadedBy")
     recurrence: str | None = None
     start_date: datetime | None = Field(default=None, validation_alias="startDate")
@@ -1315,16 +1337,18 @@ class Order(_OrderFields):
     seen as ``null`` and kept as sent: ``responsible_person_name``, ``custom_reference``,
     ``cost_center_ids`` and ``cost_center_numbers``.
 
-    The list's ``date_due``, when the order is due, and ``date_received`` are naive
-    ``datetime`` values, as ``sent`` and ``downloaded`` are
-    (https://github.com/xippios/sdk-cashctrl/issues/201): upstream prints a time as
+    The list's ``date_due``, when the order is due, is a naive ``datetime``
+    (https://github.com/xippios/sdk-cashctrl/issues/201): upstream prints it as
     ``2026-11-23 00:00:00.0``, and ISO 8601 with a ``T``, ``2026-11-23T00:00:00``, reads
-    alike as an input. The read sends neither.
+    alike as an input. Its ``date_received``, which no recording shows filled, is a
+    ``TimeOrAsSent``, as ``sent`` and ``downloaded`` are: a ``datetime`` where upstream's
+    value reads as one, and the value as sent where it does not
+    (https://github.com/xippios/sdk-cashctrl/issues/214). The read sends neither.
     """
 
     account: str | None = None
     date_due: datetime | None = Field(default=None, validation_alias="dateDue")
-    date_received: datetime | None = Field(default=None, validation_alias="dateReceived")
+    date_received: TimeOrAsSent = Field(default=None, validation_alias="dateReceived")
     received: bool
     is_received: bool = Field(validation_alias="isReceived")
     recurring: bool
@@ -1426,7 +1450,7 @@ class _OrderDocumentFields(UpstreamModel):
     sent_status_id: int | None = Field(default=None, validation_alias="sentStatusId")
     file_id: int | None = Field(default=None, validation_alias="fileId")
     user_id: JsonValue = Field(default=None, validation_alias="userId")
-    date_received: datetime | None = Field(default=None, validation_alias="dateReceived")
+    date_received: TimeOrAsSent = Field(default=None, validation_alias="dateReceived")
     is_display_item_gross: bool = Field(validation_alias="isDisplayItemGross")
     is_display_prices: bool = Field(validation_alias="isDisplayPrices")
     is_file_replacement: bool = Field(validation_alias="isFileReplacement")
@@ -1453,8 +1477,10 @@ class OrderDocument(_OrderDocumentFields):
     ``is_switch_recipient``. Only seen ``null`` and kept as sent: ``org_bic``,
     ``recipient_bic``, ``user_id``, and ``org_iban``, ``org_qr_iban`` and
     ``recipient_iban``, the organisation's and the recipient's bank account numbers.
-    ``date_received``, only seen ``null`` too, is the order's own, a naive ``datetime`` as
-    ``Order`` reads it (https://github.com/xippios/sdk-cashctrl/issues/209).
+    ``date_received``, only seen ``null`` too, is the order's own, a ``TimeOrAsSent`` as
+    ``Order`` reads it (https://github.com/xippios/sdk-cashctrl/issues/209): a ``datetime``
+    where upstream's value reads as one, and the value as sent where it does not
+    (https://github.com/xippios/sdk-cashctrl/issues/214).
 
     This read model stays faithful; ``get_order_document`` returns
     ``OrderDocumentProjection``, which leaves out the three bank account numbers
