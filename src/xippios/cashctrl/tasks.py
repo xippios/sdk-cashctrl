@@ -2701,11 +2701,11 @@ async def _check_fiscal_period(
     Without an id nothing is read. Every task that takes a fiscal period looks a given one
     up here before its own request (https://github.com/xippios/sdk-cashctrl/issues/185,
     https://github.com/xippios/sdk-cashctrl/issues/204): each operation sent an id that no
-    fiscal period has answers it for the current period under HTTP 200, as it answers no
-    period, not with a refusal (``docs/upstream/OBSERVED.md``,
-    https://github.com/xippios/sdk-cashctrl/issues/82,
-    https://github.com/xippios/sdk-cashctrl/issues/148), and the list files, whose own answer
-    no probe showed, are checked as their lists are. ``name`` is the argument as the
+    fiscal period has answers it under HTTP 200, not with a refusal, the lists and a report's
+    data as they answer no period, for the current one, and a report's files with a file
+    (``docs/upstream/OBSERVED.md``, https://github.com/xippios/sdk-cashctrl/issues/82,
+    https://github.com/xippios/sdk-cashctrl/issues/148); the list files, whose own answer no
+    probe showed, are checked as their lists are. ``name`` is the argument as the
     task takes it, ``fiscal_period`` for a report's data and files, which read the periods
     before the report tree, so that an unknown one is refused after one request. ``sent``
     says what was read before the refusal: the annual report reads the tree first, to find
