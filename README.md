@@ -490,8 +490,8 @@ The journal and order lists answer for the API user's current fiscal period unle
 answered, so pass `fiscal_period_id` (an id from `list_fiscal_periods`) for a
 reproducible answer. Every task that takes a fiscal period, `fiscal_period_id` or a
 report's `fiscal_period`, looks a given one up in `list_fiscal_periods` first, one request,
-and refuses an id the list lacks, since upstream answered the journal's for the current
-period (`docs/upstream/OBSERVED.md`). Every task that takes
+and refuses an id the list lacks, since upstream answers one as it answers no period, for the
+current one (`docs/upstream/OBSERVED.md`). Every task that takes
 `fiscal_period_id`, called without it, says so in `meta.notes`. `list_accounts` and `list_cost_centers` take `fiscal_period_id` for
 their balances likewise. `get_fiscal_period` without an `id` reads that current period, and
 its `id` names the period an answer without `fiscal_period_id` came from, as its
