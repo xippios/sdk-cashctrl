@@ -307,8 +307,9 @@ and `message` "This account does not exist.", and answers a `fiscalPeriodId` no 
 for the current period, `total` 12 and the first page as for 2025. `list_journal_entries`
 reads the fiscal periods first and refuses such an id, as `download_annual_report` does for
 `report/collection/download_annualreport.pdf`, which answers one alike (the annual report's
-note below). No other operation that takes `fiscalPeriodId` was sent one no period has, so
-the tasks over them send it unchecked.
+note below). The other lists and a report's data answer one for the current period too, and
+a report's files serve a file for one (the next note); every other task that takes a fiscal
+period refuses it alike.
 
 Probe: 2026-12-04, `GET order/list.json` with `fiscalPeriodId=1` and each of the four ids
 `999999999`, `GET journal/list.json` with `fiscalPeriodId=2` and `accountId` or
@@ -320,6 +321,52 @@ Probe: 2026-12-04, `GET order/list.json` with `fiscalPeriodId=1` and each of the
 `tests/fixtures/journal_list/unknown_account_id.json`,
 `tests/fixtures/journal_list/unknown_associate_id.json` and
 `tests/fixtures/journal_list/unknown_fiscal_period_id.json`.
+
+### The other lists and a report's data answer an unknown period for the current one
+
+`account/list.json`, `order/list.json`, `order/category/list.json` and
+`account/costcenter/list.json` answer a `fiscalPeriodId` no period has, and
+`report/element/data.json` a `fiscalPeriod` no period has, without a refusal, each as without
+a period, for the API user's current one: account 1020 with `endAmount` 101230, its balance
+at the end of 2025; no order, as 2025 holds none; the categories and the cost centre as
+listed without a period; the balance sheet with its columns titled `01/01/2025` and
+`31/12/2025 (II)`. `report/element/download.pdf` and `report/collection/download.pdf` serve
+one a PDF at HTTP 200, with no error, which does not show its period. So every task that
+takes a fiscal period reads the fiscal periods first and refuses an id they lack. The list
+files, `journal/list.csv`, `account/list.csv` and `order/list.csv`, were not sent one, since
+the recorder records no list file: no probe showed the files' own answer, and their tasks
+refuse such an id as their lists do.
+
+Probe: 2026-12-18, `GET account/list.json?fiscalPeriodId=999999999` with `filter` on number
+1020, `GET order/list.json?fiscalPeriodId=999999999&start=0&limit=5`,
+`GET order/category/list.json?fiscalPeriodId=999999999`,
+`GET account/costcenter/list.json?fiscalPeriodId=999999999` and
+`GET report/element/data.json?elementId=1&fiscalPeriod=999999999`; samples
+`tests/fixtures/account_list/unknown_fiscal_period_id.json`,
+`tests/fixtures/order_list/unknown_fiscal_period_id.json`,
+`tests/fixtures/order_category_list/unknown_fiscal_period_id.json`,
+`tests/fixtures/account_costcenter_list/unknown_fiscal_period_id.json` and
+`tests/fixtures/report_element_data/unknown_fiscal_period.json`, beside the recordings without
+a period, `tests/fixtures/account_list/filter_number_eq.json` of 2026-10-23,
+`tests/fixtures/order_category_list/default.json` of 2026-10-24,
+`tests/fixtures/account_costcenter_list/default.json` of 2026-10-28 and
+`tests/fixtures/report_element_data/balance_no_period.json` of 2026-12-04. The files, of
+`GET report/element/download.pdf?elementId=1&fiscalPeriod=999999999` and
+`GET report/collection/download.pdf?collectionId=1&fiscalPeriod=999999999` on 2026-12-18,
+each served at HTTP 200 as `application/pdf;charset=UTF-8`, kept no answer: the recorder
+writes no file.
+
+### `lang` leaves an account's name as stored
+
+`account/list.json` with `lang=fr` answers account 1020 as without `lang`, field for field:
+its `name` and its `categoryDisplay` are the XML of every language,
+`<values><de>Bank</de><en>Bank account</en><fr>Compte courant</fr><it>Conto corrente</it></values>`
+for the name, not the French text alone. `lang` names the language of a refusal's messages
+(the note on them below), not of a record's names.
+
+Probe: 2026-12-18, `GET account/list.json?lang=fr` with `filter` on number 1020; sample
+`tests/fixtures/account_list/lang_fr.json`, beside
+`tests/fixtures/account_list/filter_number_eq.json`, recorded 2026-10-23 without `lang`.
 
 ### The discovery lists
 

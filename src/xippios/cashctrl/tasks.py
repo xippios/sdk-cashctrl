@@ -65,6 +65,10 @@ says so in ``meta.notes`` (``NO_PERIOD_NOTE``, ``NO_PERIOD_ASSUMED_NOTE``), and 
 (``CURRENT_PERIOD_NOTE``); a list file
 says nothing of ``limit``, since upstream's files held more records than the ``limit``
 sent (``docs/upstream/OBSERVED.md``).
+
+A task given a fiscal period, ``fiscal_period_id`` or a report's ``fiscal_period``, looks
+it up in the fiscal periods before its own request and refuses one they lack
+(``_check_fiscal_period``).
 """
 
 import os
@@ -492,6 +496,19 @@ def _check_lang(lang: object) -> None:
         raise refused(f"lang must be one of {', '.join(LANGS)}, not {lang!r}")
 
 
+def _check_period_id(value: object, name: str = "fiscal_period_id") -> None:
+    """Refuse a fiscal period's id that is no whole number, before anything is sent.
+
+    ``name`` is the argument as the task takes it. A text such as ``"2"`` would otherwise
+    be looked up in the fiscal periods and refused as an id no period has
+    (``_check_fiscal_period``), which names the wrong problem. The type says the same, so
+    the MCP and HTTP adapters refuse it before the task runs; this check is for Python
+    callers.
+    """
+    if value is not None and not _whole(value):
+        raise refused(f"{name} must be a whole number, not {value!r}")
+
+
 def _check_columns(columns: object) -> None:
     """Refuse ``columns`` unless it is the list of names, comma-free, that a list file takes."""
     if isinstance(columns, str | bytes) or not isinstance(columns, Sequence):
@@ -686,7 +703,8 @@ async def list_accounts_async(
     accounts or 384 KB comes back whole, 300 accounts with names in four languages, and a
     larger one is cut with a note that names these filters.
     Upstream ignores values it does not understand, so ``dir`` and the filters'
-    ``comparison`` are checked first and a wrong one is refused.
+    ``comparison`` are checked first and a wrong one is refused. A ``fiscal_period_id``
+    reads the fiscal periods first: two requests, eight with the client's retries.
 
     Args:
         org: A declared organisation name, e.g. ``demo``.
@@ -701,8 +719,8 @@ async def list_accounts_async(
         category_id: Only the accounts of one account category, e.g. ``1``.
         fiscal_period_id: The fiscal period whose balances are returned, an ``id`` from
             ``list_fiscal_periods``, e.g. ``2``; the current fiscal period when left out, as
-            ``meta.notes`` then says. An id that no fiscal period has is sent unchecked: what
-            upstream answers it was not observed.
+            ``meta.notes`` then says. The fiscal periods are read first, and an id they lack
+            is refused with ``InvalidRequestError``.
         only_active: ``true`` to leave out inactive accounts.
         only_cost_centers: ``true`` to list only accounts with cost centers.
         only_notes: ``true`` to list only accounts with notes.
@@ -711,6 +729,8 @@ async def list_accounts_async(
         dir: ``ASC`` (upstream's default) or ``DESC``.
     """
     filters = _check_list_arguments(dir=dir, filter=filter, texts={"query": query, "sort": sort})
+    _check_period_id(fiscal_period_id)
+    await _check_fiscal_period(org, fiscal_period_id)
     arguments: dict[str, Any] = {
         "category_id": category_id,
         "dir": dir,
@@ -839,10 +859,8 @@ async def list_journal_entries_async(
     filters = _check_list_arguments(
         dir=dir, filter=filter, texts={"query": query, "sort": sort}, start=start, limit=limit
     )
-    if fiscal_period_id is not None:
-        if not _whole(fiscal_period_id):
-            raise refused(f"fiscal_period_id must be a whole number, not {fiscal_period_id!r}")
-        await _check_fiscal_period(org, fiscal_period_id, sent=_PERIODS_READ)
+    _check_period_id(fiscal_period_id)
+    await _check_fiscal_period(org, fiscal_period_id)
     arguments: dict[str, Any] = {
         "account_id": account_id,
         "associate_id": associate_id,
@@ -1050,14 +1068,14 @@ async def list_orders_async(
     ``RE-2026-101``), ``date``, the partner (``associate_id``, ``associate_name``),
     ``description``, the amounts ``sub_total`` (net), ``tax`` and ``total`` (gross), ``open``
     (still to be paid), ``status_id`` and ``status_name``, and ``is_book`` (whether its status
-    books it to the journal). The items come from ``get_order``. Pass ``fiscal_period_id`` for a
-    reproducible answer.
+    books it to the journal). The items come from ``get_order``.
 
     With ``limit``, one page of at most ``limit`` orders from ``start``, one request; without
     it, every matching order from ``start`` on, at most 24 pages of 100: 24 requests, 96 with
     the client's retries, and where upstream counts more the call is refused after its first
-    request. ``meta.total`` is upstream's count of all matching orders. MCP agents should pass
-    ``limit`` (about 20).
+    request. A ``fiscal_period_id``, for a reproducible answer, reads the fiscal periods first:
+    25 requests, 100 with the client's retries. ``meta.total`` is upstream's count of all
+    matching orders. MCP agents should pass ``limit`` (about 20).
 
     Args:
         org: A declared organisation name, e.g. ``demo``.
@@ -1066,9 +1084,8 @@ async def list_orders_async(
         fiscal_period_id: The fiscal period, an ``id`` from ``list_fiscal_periods``, e.g. ``1``.
             When left out, upstream uses the API user's current period, server-side state that
             ``fiscalperiod/switch.json`` changes, which ``meta.request`` does not show and
-            ``meta.notes`` says. An id that no fiscal period has is sent unchecked: what the order
-            list answers it was not observed, and the journal's list answers one for the current
-            period.
+            ``meta.notes`` says. The fiscal periods are read first, and an id they lack is
+            refused with ``InvalidRequestError``.
         query: Full-text search, e.g. ``"Büromöbel"``.
         filter: Filters that must all match, each with ``comparison`` (``eq``, ``like``,
             ``gt`` or ``lt``; ``like`` when left out), ``field`` (a field of
@@ -1105,6 +1122,8 @@ async def list_orders_async(
         start=start,
         limit=limit,
     )
+    _check_period_id(fiscal_period_id)
+    await _check_fiscal_period(org, fiscal_period_id)
     arguments: dict[str, Any] = {
         "category_id": category_id,
         "dir": dir,
@@ -1316,17 +1335,21 @@ async def list_order_categories_async(
     orders; without one, ``create_order`` needs ``nr``), ``due_days``, ``is_inactive``,
     and ``status``: each status's ``id`` (the ``status_id`` of ``create_order``),
     ``name`` (Draft, Open, Paid, ...), ``is_book`` (whether orders in it book journal
-    entries) and ``is_closed``. Upstream lists ``SALES`` when ``type`` is left out.
+    entries) and ``is_closed``. Upstream lists ``SALES`` when ``type`` is left out. A
+    ``fiscal_period_id`` reads the fiscal periods first: two requests, eight with the client's
+    retries.
 
     Args:
         org: A declared organisation name, e.g. ``demo``.
         type: ``SALES`` (upstream's default) or ``PURCHASE``.
         fiscal_period_id: The fiscal period upstream counts the orders in, an ``id`` from
             ``list_fiscal_periods``, e.g. ``1``; the current period when left out, as ``meta.notes``
-            then says. An id that no fiscal period has is sent unchecked: what upstream answers it
-            was not observed.
+            then says. The fiscal periods are read first, and an id they lack is refused with
+            ``InvalidRequestError``.
     """
     _check_list_arguments(choices={"type": (type, ORDER_TYPES)})
+    _check_period_id(fiscal_period_id)
+    await _check_fiscal_period(org, fiscal_period_id)
     arguments: dict[str, Any] = {"fiscal_period_id": fiscal_period_id, "type": type}
     sent = api.order_category_list_params(**arguments)
     answer = await api.order_category_list(org, **arguments)
@@ -1463,7 +1486,8 @@ async def list_cost_centers_async(
     ``get_fiscal_period`` without an id names that period). ``meta.total`` is
     upstream's count. Upstream ignores
     values it does not understand, so ``dir`` and the filters' ``comparison`` are checked
-    first and a wrong one is refused.
+    first and a wrong one is refused. A ``fiscal_period_id`` reads the fiscal periods first:
+    two requests, eight with the client's retries.
 
     Args:
         org: A declared organisation name, e.g. ``demo``.
@@ -1477,8 +1501,8 @@ async def list_cost_centers_async(
         category_id: Only the cost centers of one cost center category, e.g. ``1``.
         fiscal_period_id: The fiscal period whose balances are returned, an ``id`` from
             ``list_fiscal_periods``, e.g. ``2``; the current fiscal period, assumed, when left out,
-            as ``meta.notes`` then says. An id that no fiscal period has is sent unchecked: what
-            upstream answers it was not observed.
+            as ``meta.notes`` then says. The fiscal periods are read first, and an id they lack
+            is refused with ``InvalidRequestError``.
         only_active: ``true`` to leave out inactive cost centers.
         only_notes: ``true`` to list only cost centers with notes.
         sort: The field to sort by, as the list's ``list.json`` spells it, e.g.
@@ -1486,6 +1510,8 @@ async def list_cost_centers_async(
         dir: ``ASC`` (upstream's default) or ``DESC``.
     """
     filters = _check_list_arguments(dir=dir, filter=filter, texts={"query": query, "sort": sort})
+    _check_period_id(fiscal_period_id)
+    await _check_fiscal_period(org, fiscal_period_id)
     arguments: dict[str, Any] = {
         "category_id": category_id,
         "dir": dir,
@@ -1719,16 +1745,21 @@ def _check_report_period(
 
 _TREE_READ = "Only the report tree was read."
 """What a refusal by the report tree says was sent: every report's task reads it first."""
+_PERIODS_AND_TREE_READ = "Only the fiscal periods and the report tree were read."
+"""The same, for a report's data or file given a fiscal period, which it looks up first."""
 
 
-def _report_refusal(subject: str, task: str) -> InvalidRequestError:
+def _report_refusal(subject: str, task: str, *, periods_read: bool = False) -> InvalidRequestError:
     """The refusal of a payroll or people report by ``task``: ``subject``, then the rule.
 
-    The report tree is the one request such a refusal follows: each report's task reads it
-    right before the report (``_tree_now``).
+    The report tree is the request such a refusal follows: each report's task reads it
+    right before the report (``_tree_now``). ``periods_read`` says that the fiscal periods
+    were read before it, as ``get_report_data`` and the report files read them when given a
+    fiscal period (``_check_fiscal_period``).
     """
     rule = f"{task} refuses {_REFUSED_REPORT_RULE} (personal data, sdk-core ADR-0017)"
-    return refused(f"{subject}: {rule}", sent=_TREE_READ)
+    sent = _PERIODS_AND_TREE_READ if periods_read else _TREE_READ
+    return refused(f"{subject}: {rule}", sent=sent)
 
 
 async def get_report_data_async(
@@ -1751,8 +1782,9 @@ async def get_report_data_async(
     ``properties``, the ``columns`` the report shows among them; and ``total``, the count of
     the top-level rows, which ``meta.total`` repeats. Payroll and people reports are refused,
     and from every other report each key named ``ssn`` or ending in ``iban`` is dropped at any
-    depth. One call sends two requests, the organisation's report tree and the data, eight
-    with the client's retries; a refused report the tree alone.
+    depth. One call sends two requests, the report tree and the data, eight with the client's
+    retries, and three with ``fiscal_period``, the fiscal periods first, twelve; a refused
+    report never its data.
 
     Args:
         org: A declared organisation name, e.g. ``demo``.
@@ -1764,7 +1796,9 @@ async def get_report_data_async(
             read.
         fiscal_period: The fiscal period, an ``id`` from ``list_fiscal_periods``, e.g.
             ``2``; together with ``start_date`` or ``end_date`` it is refused before
-            anything is sent, since upstream derives the dates from the period.
+            anything is sent, since upstream derives the dates from the period. The fiscal
+            periods are read first, and an id they lack is refused with
+            ``InvalidRequestError``.
         start_date: The first day of the report period, ``YYYY-MM-DD``, e.g.
             ``2025-01-01``; given without ``end_date`` it is refused before anything is
             sent, since upstream answers one date alone for that day only.
@@ -1791,10 +1825,11 @@ async def get_report_data_async(
         "sort": sort,
         "start_date": start_date,
     }
+    await _check_fiscal_period(org, fiscal_period, name="fiscal_period")
     report_type = await _report_type(org, element_id)
     if report_type is not None and _is_refused_report_type(report_type):
         subject = f"report element {element_id} is of type {report_type}"
-        raise _report_refusal(subject, "get_report_data")
+        raise _report_refusal(subject, "get_report_data", periods_read=fiscal_period is not None)
     sent = api.report_element_data_params(element_id, **arguments)
     answer = await api.report_element_data(org, element_id, **arguments)
     report = _report(answer.payload)
@@ -1959,8 +1994,9 @@ async def download_journal_entries_async(
     A refusal (HTTP 200 with
     ``success: false``) raises ``RequestRejected`` and writes nothing, and a file
     already at ``dest`` stays as it was. Arguments upstream would ignore are refused
-    before anything is sent, as by ``list_journal_entries``, but for a ``fiscal_period_id``
-    that no fiscal period has, which is sent unchecked.
+    before anything is sent, as by ``list_journal_entries``. One call sends one request,
+    four with the client's retries, and two with ``fiscal_period_id``, the fiscal periods
+    first, eight.
 
     Args:
         org: A declared organisation name, e.g. ``demo``.
@@ -1968,9 +2004,8 @@ async def download_journal_entries_async(
         dest: The file to write, e.g. ``"journal-2025.csv"``, in a directory that exists;
             a file there is replaced once the export is complete.
         fiscal_period_id: The fiscal period, an ``id`` from ``list_fiscal_periods``, e.g. ``2``; the
-            API user's current period when left out. An id that no fiscal period has is sent
-            unchecked: what the file answers it was not observed, and the journal's list answers one
-            for the current period.
+            API user's current period when left out. The fiscal periods are read first, and an
+            id they lack is refused with ``InvalidRequestError``.
         account_id: Only the entries that book to one account, an ``id`` from
             ``list_accounts`` (not the account number), e.g. ``3``.
         associate_id: Only the entries that name one person, an ``id`` from
@@ -2009,6 +2044,9 @@ async def download_journal_entries_async(
         columns=columns,
     )
     _check_lang(lang)
+    _check_period_id(fiscal_period_id)
+    check_dest(dest, source=SOURCE)
+    await _check_fiscal_period(org, fiscal_period_id)
     params = api.journal_list_params(
         account_id=account_id,
         associate_id=associate_id,
@@ -2070,7 +2108,8 @@ async def download_accounts_async(
     ``retrieved_at``. A refusal (HTTP 200 with ``success: false``) raises
     ``RequestRejected`` and writes nothing, and a file already at ``dest`` stays as it
     was. Arguments upstream would ignore are refused before anything is sent, as by
-    ``list_accounts``.
+    ``list_accounts``. One call sends one request, four with the client's retries, and two
+    with ``fiscal_period_id``, the fiscal periods first, eight.
 
     Args:
         org: A declared organisation name, e.g. ``demo``.
@@ -2086,8 +2125,8 @@ async def download_accounts_async(
         category_id: Only the accounts of one account category, e.g. ``1``.
         fiscal_period_id: The fiscal period whose balances the file shows, an ``id`` from
             ``list_fiscal_periods``, e.g. ``2``; the current one when left out, as ``meta.notes``
-            then says. An id that no fiscal period has is sent unchecked: what upstream answers it
-            was not observed.
+            then says. The fiscal periods are read first, and an id they lack is refused with
+            ``InvalidRequestError``.
         only_active: ``True`` to leave out inactive accounts.
         only_cost_centers: ``True`` to export only accounts with cost centers.
         only_notes: ``True`` to export only accounts with notes.
@@ -2105,6 +2144,9 @@ async def download_accounts_async(
         columns=columns,
     )
     _check_lang(lang)
+    _check_period_id(fiscal_period_id)
+    check_dest(dest, source=SOURCE)
+    await _check_fiscal_period(org, fiscal_period_id)
     params = api.account_list_params(
         category_id=category_id,
         dir=dir,
@@ -2298,7 +2340,8 @@ async def download_orders_async(
     ``meta.notes`` says. A refusal (HTTP 200 with ``success: false``) raises
     ``RequestRejected`` and writes nothing, and a file already at ``dest`` stays as it was.
     Arguments upstream would ignore are refused before anything is sent, as by
-    ``list_orders``.
+    ``list_orders``. One call sends one request, four with the client's retries, and two
+    with ``fiscal_period_id``, the fiscal periods first, eight.
 
     Args:
         org: A declared organisation name, e.g. ``demo``.
@@ -2307,8 +2350,8 @@ async def download_orders_async(
             exists; a file there is replaced once the export is complete.
         type: ``SALES`` or ``PURCHASE``; both when left out.
         fiscal_period_id: The fiscal period, an ``id`` from ``list_fiscal_periods``, e.g. ``1``; the
-            API user's current period when left out. An id that no fiscal period has is sent
-            unchecked: what upstream answers it was not observed.
+            API user's current period when left out. The fiscal periods are read first, and an
+            id they lack is refused with ``InvalidRequestError``.
         query: Full-text search, e.g. ``"Büromöbel"``.
         filter: Filters that must all match, as ``list_orders`` takes them, e.g.
             ``[{"comparison": "eq", "field": "nr", "value": "RE-2026-101"}]``.
@@ -2343,6 +2386,9 @@ async def download_orders_async(
         columns=columns,
     )
     _check_lang(lang)
+    _check_period_id(fiscal_period_id)
+    check_dest(dest, source=SOURCE)
+    await _check_fiscal_period(org, fiscal_period_id)
     params = api.order_list_params(
         category_id=category_id,
         dir=dir,
@@ -2449,7 +2495,8 @@ async def download_report_async(
     ``NotFoundError`` (HTTP 404), a refusal ``RequestRejected``;
     either way nothing is written, and a file already at ``dest`` stays as it was.
 
-    One call sends two requests, the report tree and the file, eight with the client's retries.
+    One call sends two requests, the report tree and the file, eight with the client's retries,
+    and three with ``fiscal_period``, the fiscal periods first, twelve.
 
     Args:
         org: A declared organisation name, e.g. ``demo``.
@@ -2459,7 +2506,8 @@ async def download_report_async(
         dest: The file to write, e.g. ``"balance-2025.pdf"``, in a directory that exists;
             a file there is replaced once the download is complete.
         fiscal_period: The fiscal period, an ``id`` from ``list_fiscal_periods``, e.g.
-            ``2``; not together with ``start_date`` or ``end_date``.
+            ``2``; not together with ``start_date`` or ``end_date``. The fiscal periods are
+            read first, and an id they lack is refused with ``InvalidRequestError``.
         start_date: The first day of the report period, e.g. ``2025-01-01``; without
             ``end_date`` it is refused before anything is sent, as by ``get_report_data``.
         end_date: The last day of the report period, e.g. ``2025-12-31``; the same as
@@ -2476,10 +2524,11 @@ async def download_report_async(
     }
     _check_report_file(format, {"element_id": element_id}, period)
     check_dest(dest, source=SOURCE)
+    await _check_fiscal_period(org, fiscal_period, name="fiscal_period")
     report_type = await _report_type(org, element_id)
     if report_type is not None and _is_refused_report_type(report_type):
         subject = f"report element {element_id} is of type {report_type}"
-        raise _report_refusal(subject, "download_report")
+        raise _report_refusal(subject, "download_report", periods_read=fiscal_period is not None)
     downloaded = await _ELEMENT_FILES[format](org, element_id, dest, **period)
     sent = api.report_element_data_params(element_id, **period)
     endpoint = f"report/element/download.{format}"
@@ -2519,7 +2568,8 @@ async def download_report_collection_async(
     refusal ``RequestRejected``; either way nothing is written, and a file already at
     ``dest`` stays as it was.
 
-    One call sends two requests, the report tree and the file, eight with the client's retries.
+    One call sends two requests, the report tree and the file, eight with the client's retries,
+    and three with ``fiscal_period``, the fiscal periods first, twelve.
 
     Args:
         org: A declared organisation name, e.g. ``demo``.
@@ -2529,7 +2579,8 @@ async def download_report_collection_async(
         dest: The file to write, e.g. ``"annual-2025.pdf"``, in a directory that exists;
             a file there is replaced once the download is complete.
         fiscal_period: The fiscal period, an ``id`` from ``list_fiscal_periods``, e.g.
-            ``2``; not together with ``start_date`` or ``end_date``.
+            ``2``; not together with ``start_date`` or ``end_date``. The fiscal periods are
+            read first, and an id they lack is refused with ``InvalidRequestError``.
         start_date: The first day of the report period, e.g. ``2025-01-01``; without
             ``end_date`` it is refused before anything is sent, as by ``get_report_data``.
         end_date: The last day of the report period, e.g. ``2025-12-31``; the same as
@@ -2546,12 +2597,15 @@ async def download_report_collection_async(
     }
     _check_report_file(format, {"collection_id": collection_id}, period, REPORT_COLLECTION_FORMATS)
     check_dest(dest, source=SOURCE)
+    await _check_fiscal_period(org, fiscal_period, name="fiscal_period")
     tree = await _tree_now(org)
     held = [node for node in _collections(tree) if node.collection_id == collection_id]
     kinds = _refused_types(held)
     if kinds:
         subject = f"report collection {collection_id} holds reports of the types {kinds}"
-        raise _report_refusal(subject, "download_report_collection")
+        raise _report_refusal(
+            subject, "download_report_collection", periods_read=fiscal_period is not None
+        )
     downloaded = await _COLLECTION_FILES[format](org, collection_id, dest, **period)
     sent = api.report_collection_params(collection_id, **period)
     endpoint = f"report/collection/download.{format}"
@@ -2601,8 +2655,7 @@ async def download_annual_report_async(
             out. Sent with the file alone: the report tree and the fiscal periods are read
             without it.
     """
-    if fiscal_period_id is not None and not _whole(fiscal_period_id):
-        raise refused(f"fiscal_period_id must be a whole number, not {fiscal_period_id!r}")
+    _check_period_id(fiscal_period_id)
     _check_lang(lang)
     check_dest(dest, source=SOURCE)
     system = [node for node in _collections(await _tree_now(org)) if node.is_system]
@@ -2613,8 +2666,7 @@ async def download_annual_report_async(
         names = ", ".join(str(node.collection_id) for node in system)
         subject = f"the annual report, report collection {names}, holds reports of the types"
         raise _report_refusal(f"{subject} {kinds}", "download_annual_report")
-    if fiscal_period_id is not None:
-        await _check_fiscal_period(org, fiscal_period_id)
+    await _check_fiscal_period(org, fiscal_period_id, sent=_TREE_AND_PERIODS_READ)
     downloaded = await api.report_collection_download_annualreport(
         org, dest, fiscal_period_id=fiscal_period_id, lang=lang
     )
@@ -2638,20 +2690,32 @@ LISTED = 20
 
 
 async def _check_fiscal_period(
-    org: str, fiscal_period_id: int, *, sent: str = _TREE_AND_PERIODS_READ
+    org: str,
+    fiscal_period_id: int | None,
+    *,
+    name: str = "fiscal_period_id",
+    sent: str = _PERIODS_READ,
 ) -> None:
-    """Refuse a ``fiscal_period_id`` that ``fiscalperiod/list.json`` lacks, one request.
+    """Refuse a fiscal period's id that ``fiscalperiod/list.json`` lacks, one request.
 
-    The annual report's download and the journal's list answer an id no fiscal period has
-    with the current period's under HTTP 200, not with a refusal, so the id is looked up
-    first (https://github.com/xippios/sdk-cashctrl/issues/82,
-    https://github.com/xippios/sdk-cashctrl/issues/148). ``sent`` says what was read before
-    the refusal: the annual report reads the report tree first. The refusal names the list
-    task's MCP tool and at most ``LISTED`` ids, then how many more, since an organisation's
-    periods are not the package's to count
-    (https://github.com/xippios/sdk-cashctrl/issues/189,
+    Without an id nothing is read. Every task that takes a fiscal period looks a given one
+    up here before its own request (https://github.com/xippios/sdk-cashctrl/issues/185,
+    https://github.com/xippios/sdk-cashctrl/issues/204): each operation sent an id that no
+    fiscal period has answers it under HTTP 200, not with a refusal, the lists and a report's
+    data as they answer no period, for the current one, and a report's files with a file
+    (``docs/upstream/OBSERVED.md``, https://github.com/xippios/sdk-cashctrl/issues/82,
+    https://github.com/xippios/sdk-cashctrl/issues/148); the list files, whose own answer no
+    probe showed, are checked as their lists are. ``name`` is the argument as the
+    task takes it, ``fiscal_period`` for a report's data and files, which read the periods
+    before the report tree, so that an unknown one is refused after one request. ``sent``
+    says what was read before the refusal: the annual report reads the tree first, to find
+    its system collection. The refusal names the list task's MCP tool and at most
+    ``LISTED`` ids, then how many more, since an organisation's periods are not the
+    package's to count (https://github.com/xippios/sdk-cashctrl/issues/189,
     https://github.com/xippios/sdk-cashctrl/issues/190).
     """
+    if fiscal_period_id is None:
+        return
     answer = await api.fiscalperiod_list(org)
     ids = sorted(period.id for period in answer.payload.data)
     if fiscal_period_id not in ids:
@@ -2659,7 +2723,7 @@ async def _check_fiscal_period(
         if len(ids) > LISTED:
             listed = f"{listed} and {len(ids) - LISTED} more"
         raise refused(
-            f"fiscal_period_id {fiscal_period_id} names no fiscal period: list_fiscal_periods "
+            f"{name} {fiscal_period_id} names no fiscal period: list_fiscal_periods "
             f"(over MCP, the tool cashctrl_list_fiscal_periods) lists {listed}",
             sent=sent,
         )

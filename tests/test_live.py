@@ -7,8 +7,9 @@ Each read test makes one call, but the reads, which first look an id up in a lis
 (account 1020 by number, the first journal entry, person and sales order),
 ``list_order_book_entries``, which first lists the purchase orders for one that books,
 ``get_report_data``, which first reads the report tree for the balance sheet's
-element id, then reads the balance sheet, two requests, since every report reads the tree
-before it, and refuses a payroll report of it after one, the tree again
+element id, then reads the balance sheet, three requests, since every report given a period
+reads the fiscal periods and the tree before it, and refuses a payroll report of it after
+two, the fiscal periods and the tree again
 (https://github.com/xippios/sdk-cashctrl/issues/83), and ``get_fiscal_period``, which reads
 the 2026 period by id and the current one without.
 ``fiscal_periods`` looks the fiscal periods up once for the module: the API user's
@@ -92,6 +93,24 @@ each download reading the tree first, the annual report then the fiscal periods,
 (https://github.com/xippios/sdk-cashctrl/issues/82); the payroll collection is refused after
 the tree's read alone, and an element no report has is ``NotFoundError``
 (``docs/upstream/OBSERVED.md``).
+
+Every task given a fiscal period reads the fiscal periods first and refuses an id they lack
+(https://github.com/xippios/sdk-cashctrl/issues/185,
+https://github.com/xippios/sdk-cashctrl/issues/204):
+``test_a_list_refuses_an_unknown_fiscal_period`` and
+``test_a_report_refuses_an_unknown_fiscal_period`` call each of the ten tasks that sent one
+unchecked before, the four lists and their three files that take one, ``get_report_data``
+and the report's and the collection's file, once with an id that no period has, one request
+each, the reports' ids from ``report_tree``'s one read: ten requests. The read before every
+other call given a period adds twenty-six: one each in ``test_list_orders``,
+``test_get_order``, ``test_list_order_book_entries``, ``test_get_order_document``,
+``test_download_order_document``, ``test_list_cost_centers``,
+``test_download_the_vat_settlement_as_xml`` and the sweeps of
+``test_order_status_payment_delete`` and ``test_order_book_entry_create_update_delete``, two
+each in ``test_download_journal_entries``, ``test_get_report_data`` and
+``test_order_create_update_delete``, its sweep and its search, three each in
+``test_download_report`` and ``test_download_report_collection``, and five in
+``test_download_a_list_file``, the journal's two files and the orders' three.
 
 Core's testing plugin prints the run's requests as ``requests sent by the live run: <n>``,
 the count in the log of ``live.yml`` that ``/release-prep`` cites. A leftover that a sweep
@@ -686,6 +705,68 @@ async def test_an_unknown_report_is_not_found(demo_org: str, tmp_path: Path) -> 
     assert list(tmp_path.iterdir()) == []
 
 
+UNKNOWN_PERIOD = 999999999
+"""An id that no fiscal period of the demo organisation has."""
+PERIOD_LISTS: dict[str, dict[str, Any]] = {
+    "list_accounts": {},
+    "list_orders": {"limit": 5},
+    "list_order_categories": {},
+    "list_cost_centers": {},
+    "download_journal_entries": {"format": "csv"},
+    "download_accounts": {"format": "csv"},
+    "download_orders": {"format": "csv", "limit": 2},
+}
+"""The lists and their files given an unknown ``fiscal_period_id``, with their other
+arguments (https://github.com/xippios/sdk-cashctrl/issues/185)."""
+
+
+def assert_unknown_period(refused: InvalidRequestError, parameter: str) -> None:
+    """The refusal of an unknown period, after the fiscal periods' one read."""
+    assert refused.message.startswith(f"{parameter} {UNKNOWN_PERIOD} names no fiscal period: ")
+    assert refused.message.endswith(" Only the fiscal periods were read.")
+
+
+@pytest.mark.parametrize("name", PERIOD_LISTS)
+async def test_a_list_refuses_an_unknown_fiscal_period(
+    demo_org: str, tmp_path: Path, name: str
+) -> None:
+    """One request each, the fiscal periods, and no file."""
+    arguments = dict(PERIOD_LISTS[name])
+    if name.startswith("download_"):
+        arguments["dest"] = tmp_path / f"unknown.{arguments['format']}"
+    task = getattr(tasks, f"{name}_async")
+    with pytest.raises(InvalidRequestError) as info:
+        await task(demo_org, fiscal_period_id=UNKNOWN_PERIOD, **arguments)
+    assert_unknown_period(info.value, "fiscal_period_id")
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    "name", ["get_report_data", "download_report", "download_report_collection"]
+)
+async def test_a_report_refuses_an_unknown_fiscal_period(
+    demo_org: str, report_tree: list[ReportTreeNode], tmp_path: Path, name: str
+) -> None:
+    """The balance sheet and the system collection, their ids from ``report_tree``'s one read:
+    one request each, the fiscal periods, read before the tree
+    (https://github.com/xippios/sdk-cashctrl/issues/204)."""
+    (balance, *_) = [node for node in report_tree if node.type == "BALANCE"]
+    (system,) = [node for node in report_tree if not node.leaf and node.is_system]
+    assert balance.element_id is not None
+    assert system.collection_id is not None
+    first: tuple[Any, ...] = {
+        "get_report_data": (balance.element_id,),
+        "download_report": (balance.element_id, "pdf"),
+        "download_report_collection": (system.collection_id, "pdf"),
+    }[name]
+    dest = {} if name == "get_report_data" else {"dest": tmp_path / "report.pdf"}
+    task = getattr(tasks, f"{name}_async")
+    with pytest.raises(InvalidRequestError) as info:
+        await task(demo_org, *first, fiscal_period=UNKNOWN_PERIOD, **dest)
+    assert_unknown_period(info.value, "fiscal_period")
+    assert list(tmp_path.iterdir()) == []
+
+
 @pytest.fixture(scope="module")
 def write_ids(fiscal_periods: dict[str, int]) -> dict[str, int]:
     """The ids the write tests book with, looked up once: never constants.
@@ -824,7 +905,8 @@ async def test_get_report_data(demo_org: str, fiscal_periods: dict[str, int]) ->
     }
     assert result.meta.total == result.data.total == len(result.data.data) > 0
     assert all(isinstance(row, dict) and "text" in row for row in result.data.data)
-    # A payroll report of the same tree is refused after one request, the tree read again.
+    # A payroll report of the same tree is refused after two requests, the fiscal periods and
+    # the tree read again.
     (payroll, *_) = [
         node for top in tree.data for node in [top, *top.data] if node.type == "SALARY_LIST"
     ]
