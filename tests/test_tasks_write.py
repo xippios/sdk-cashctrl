@@ -446,6 +446,8 @@ ALLOCATED = [{"share": 1, "toCostCenterId": 1}]
 ENTRY, LINE_ENTRY, BANK_PERSON, ALLOCATED_ORDER = 368, 369, 80, 146
 """The records of 2026-12-04: an entry and a collective entry with allocations, a person
 with a bank account and an order whose item has an allocation."""
+DUE_ORDER = 190
+"""The marked order of 2026-12-18, created with ``due_days`` 30 (``order_create/due_days``)."""
 
 UNCARRIED_ALLOCATIONS = [
     [{"share": 1}],
@@ -1892,8 +1894,29 @@ RECORDED_CREATES: dict[str, Callable[[bool], Any]] = {
         ],
         confirm=confirm,
     ),
+    "order_create/due_days": lambda confirm: tasks_write.create_order(
+        DEMO,
+        associate_id=7,
+        category_id=4,
+        date=DAY,
+        nr="xippios-live",
+        description="xippios-live fixture due days",
+        language="DE",
+        due_days=30,
+        items=[
+            OrderItemInput(
+                account_id=42,
+                name="xippios-live item",
+                unit_price=Decimal(100),
+                quantity=Decimal(1),
+                tax_id=9,
+            )
+        ],
+        confirm=confirm,
+    ),
 }
-"""The creates of 2026-12-04 by fixture, called as the turn that recorded them called them."""
+"""The creates of 2026-12-04 and 2026-12-18 by fixture, called as the turn that recorded them
+called them; the last of them is the marked order whose ``date_due`` ``test_tasks.py`` reads."""
 
 
 @pytest.mark.parametrize("fixture", RECORDED_CREATES, ids=RECORDED_CREATES)
@@ -1986,8 +2009,9 @@ RECORDED_DELETES: dict[str, tuple[str, int, Callable[..., Any], str]] = {
         tasks_write.delete_order,
         "1 document deleted",
     ),
+    "due_days": ("order", DUE_ORDER, tasks_write.delete_order, "1 document deleted"),
 }
-"""The deletes of 2026-12-04 by case; a journal entry's reads the entry first."""
+"""The deletes of 2026-12-04 and 2026-12-18 by case; a journal entry's reads the entry first."""
 
 
 @pytest.mark.parametrize("case", RECORDED_DELETES, ids=RECORDED_DELETES)

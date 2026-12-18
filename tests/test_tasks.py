@@ -1936,6 +1936,88 @@ def test_who_sent_or_downloaded_an_order_shows_as_its_author_does(fixtures_dir: 
         assert (order.created_by, order.sent_by, order.downloaded_by) == (shown, shown, shown)
 
 
+# The marked order created with ``due_days`` 30, listed, read and deleted, and the seeded
+# order whose document the live run downloads each night, listed and read, recorded on
+# 2026-12-18 in one turn; the notes on them stand in ``docs/upstream/OBSERVED.md``.
+
+DUE_ORDER = 190
+"""The marked order of ``order_create/due_days``, deleted by ``order_delete/due_days``."""
+
+
+@pytest.mark.anyio
+async def test_list_orders_reads_the_due_date_of_an_order_created_with_due_days(
+    replay_fixture: Callable[[str, str], respx.Route], fixtures_dir: Path
+) -> None:
+    """``date_due`` is the order's ``date`` and its ``due_days``, a naive ``datetime``, and the
+    tool sends it in ISO 8601."""
+    route = replay_fixture("order_list", "due_days")
+    result = await tasks.list_orders_async(DEMO, query="xippios-live", fiscal_period_id=FP2026)
+    assert sent_query(route) == recorded_query(recorded(fixtures_dir, "order_list", "due_days"))
+    (order,) = result.data
+    assert (order.id, order.nr, order.due_days, order.has_due_days) == (
+        DUE_ORDER,
+        "xippios-live",
+        30,
+        True,
+    )
+    assert (order.date, order.date_due) == (datetime(2026, 10, 24), datetime(2026, 11, 23))
+    assert (order.date_received, order.sent, order.downloaded) == (None, None, None)
+    assert (order.created_by, order.sent_by, order.downloaded_by) == (
+        models.API_USER_MASK,
+        None,
+        None,
+    )
+    arguments = {"org": DEMO, "query": "xippios-live", "fiscal_period_id": FP2026}
+    payload = await mcp_call(server, "cashctrl_list_orders", arguments)
+    (listed,) = payload["data"]
+    assert (listed["date"], listed["date_due"]) == ("2026-10-24T00:00:00", "2026-11-23T00:00:00")
+
+
+@pytest.mark.anyio
+async def test_get_order_reads_an_order_created_with_due_days_without_its_due_date(
+    replay_fixture: Callable[[str, str], respx.Route], fixtures_dir: Path
+) -> None:
+    """The read sends ``due_days`` and no ``dateDue``, which ``OrderDetail`` has no field for."""
+    route = replay_fixture("order_read", "due_days")
+    order = (await tasks.get_order_async(DEMO, DUE_ORDER)).data
+    assert sent_query(route) == recorded_query(recorded(fixtures_dir, "order_read", "due_days"))
+    assert (order.nr, order.due_days, order.has_due_days) == ("xippios-live", 30, True)
+    assert "dateDue" not in recorded_record(fixtures_dir, "order_read/due_days")
+    assert "date_due" not in models.OrderDetailProjection.model_fields
+    assert (order.sent, order.downloaded) == (None, None)
+    assert (order.created_by, order.sent_by, order.downloaded_by) == (
+        models.API_USER_MASK,
+        None,
+        None,
+    )
+
+
+@pytest.mark.anyio
+async def test_the_order_whose_document_the_live_run_downloads_reads_no_download(
+    replay_fixture: Callable[[str, str], respx.Route], fixtures_dir: Path
+) -> None:
+    """The seeded sales orders listed again and the newest of them read: the order whose
+    document ``test_download_order_document`` in ``tests/test_live.py`` downloads as a PDF and
+    as a ZIP each night. Its ``downloaded`` and ``downloaded_by`` stay ``None``, as ``sent``
+    and ``sent_by`` do, and the list answers as its first recording, field for field."""
+    again = replay_fixture("order_list", "fp2026_sales_again")
+    listed = (await tasks.list_orders_async(DEMO, type="SALES", fiscal_period_id=FP2026)).data
+    recorded_again = recorded(fixtures_dir, "order_list", "fp2026_sales_again")
+    assert sent_query(again) == recorded_query(recorded_again)
+    assert recorded_body(fixtures_dir, "order_list", "fp2026_sales_again") == recorded_body(
+        fixtures_dir, "order_list", "fp2026_sales"
+    )
+    newest = listed[0]
+    read = replay_fixture("order_read", "downloaded")
+    order = (await tasks.get_order_async(DEMO, newest.id)).data
+    assert sent_query(read) == {"id": "4"}
+    assert (newest.nr, order.nr) == ("RE-2026-104", "RE-2026-104")
+    for record in (newest, order):
+        assert (record.downloaded, record.downloaded_by) == (None, None)
+        assert (record.sent, record.sent_by) == (None, None)
+        assert record.created_by == models.API_USER_MASK
+
+
 # The document of the seeded invoice RE-2026-103 (order 3), recorded on 2026-10-29: its
 # sender, recipient, layout, references and mailing; the bank account numbers null.
 
