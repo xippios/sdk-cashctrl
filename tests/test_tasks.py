@@ -13,7 +13,7 @@ from pathlib import Path
 import httpx
 import pytest
 import respx
-from pydantic import BaseModel, BeforeValidator
+from pydantic import BaseModel, BeforeValidator, JsonValue, ValidationError
 from xippios.core import (
     Answer,
     InvalidRequestError,
@@ -1846,6 +1846,12 @@ PRINTED_TIMES: dict[type[UpstreamModel], tuple[str, dict[str, str]]] = {
 them, and an order document's ``date_received``, the order's own
 (https://github.com/xippios/sdk-cashctrl/issues/209): a recording of its record, and each time
 by upstream's name and by the field's."""
+KEPT_AS_SENT = frozenset({"sent", "downloaded", "date_received", "imported"})
+"""The fields of the times that no recording shows filled, ``TimeOrAsSent`` wherever a model has
+one: an order's ``sent``, ``downloaded`` and ``date_received``, an order document's
+``date_received`` and a journal entry's ``imported``
+(https://github.com/xippios/sdk-cashctrl/issues/214). An order's ``date_due``, recorded filled,
+is not among them."""
 
 
 def recorded_record(fixtures_dir: Path, fixture: str) -> dict[str, typing.Any]:
@@ -1860,14 +1866,17 @@ def test_a_time_reads_into_a_naive_datetime_in_each_printed_form(
     fixtures_dir: Path, model: type[UpstreamModel]
 ) -> None:
     """Each time in each form of ``TIME_FORMS``, on its recorded record changed in memory, and
-    ``null`` as recorded. The changed record is an input of the test, not an answer from
-    CashCtrl."""
+    ``null`` as recorded: a time of ``KEPT_AS_SENT`` is ``TimeOrAsSent``, which reads these
+    forms first, and ``date_due`` a plain ``datetime``. The changed record is an input of the
+    test, not an answer from CashCtrl."""
     fixture, times = PRINTED_TIMES[model]
     record = recorded_record(fixtures_dir, fixture)
+    hints = typing.get_type_hints(model, include_extras=True)
     for name, field in times.items():
         assert record[name] is None
         assert getattr(model.model_validate(record), field) is None
-        assert model.model_fields[field].annotation == datetime | None, field
+        typed = models.TimeOrAsSent if field in KEPT_AS_SENT else datetime | None
+        assert hints[field] == typed, field
         for printed, read in TIME_FORMS.items():
             value = getattr(model.model_validate({**record, name: printed}), field)
             assert (type(value), value, value.tzinfo) == (datetime, read, None), (field, printed)
@@ -1939,6 +1948,141 @@ def test_who_sent_or_downloaded_an_order_shows_as_its_author_does(fixtures_dir: 
             {**record, "createdBy": user, "sentBy": user, "downloadedBy": user}
         )
         assert (order.created_by, order.sent_by, order.downloaded_by) == (shown, shown, shown)
+
+
+# A time that no recording shows filled (https://github.com/xippios/sdk-cashctrl/issues/214):
+# a value that ``datetime`` cannot read stays as upstream sent it, so that no such value fails
+# its list or its read. No recording holds one, so each test changes a recorded answer in
+# memory and says so.
+
+UNREADABLE_TIME = "0000-00-00 00:00:00.0"
+"""A zero date in upstream's printed form, which ``datetime`` cannot read: invented, since no
+recording shows one of these times filled."""
+UNREADABLE: tuple[JsonValue, ...] = (
+    UNREADABLE_TIME,
+    "23.11.2026 09:15",
+    "",
+    True,
+    {"date": "2026-11-23"},
+)
+"""Values that ``datetime`` cannot read, invented each: a zero date, a date in the order that
+Switzerland prints it, an empty text, and two that are no text at all."""
+UNREADABLE_CASES: dict[str, tuple[str, tuple[str, ...]]] = {
+    "list_orders": ("order_list/fp2026_sales", ("sent", "downloaded", "dateReceived")),
+    "get_order": ("order_read/by_id", ("sent", "downloaded")),
+    "get_order_document": ("order_document_read/by_id", ("dateReceived",)),
+    "list_journal_entries": ("journal_list/fp2025_start_0_limit_5", ("imported",)),
+    "get_journal_entry": ("journal_read/by_id", ("imported",)),
+}
+"""Each task whose record holds a time of ``KEPT_AS_SENT``: the recording it is served, changed
+in memory, and those times by upstream's name."""
+FIELD_OF = {
+    "sent": "sent",
+    "downloaded": "downloaded",
+    "dateReceived": "date_received",
+    "imported": "imported",
+}
+"""Each time of ``UNREADABLE_CASES`` by upstream's name, and its field."""
+
+
+def test_every_time_no_recording_shows_filled_is_time_or_as_sent() -> None:
+    """Each field of ``KEPT_AS_SENT`` is the one shared type wherever a model has it, the
+    projections included, so that no model reads one of these times as a plain ``datetime``."""
+    found: set[tuple[str, str]] = set()
+    for name in dir(models):
+        model = getattr(models, name)
+        if not (isinstance(model, type) and issubclass(model, UpstreamModel)):
+            continue
+        hints = typing.get_type_hints(model, include_extras=True)
+        for field in KEPT_AS_SENT & set(model.model_fields):
+            assert hints[field] == models.TimeOrAsSent, f"{name}.{field}"
+            found.add((name, field))
+    assert {
+        ("Order", "sent"),
+        ("Order", "downloaded"),
+        ("Order", "date_received"),
+        ("OrderDetailProjection", "sent"),
+        ("OrderDetailProjection", "downloaded"),
+        ("OrderDocumentProjection", "date_received"),
+        ("JournalEntry", "imported"),
+        ("JournalEntryDetailProjection", "imported"),
+    } <= found
+
+
+@pytest.mark.parametrize("model", PRINTED_TIMES, ids=lambda model: model.__name__)
+def test_a_time_no_recording_shows_filled_keeps_a_value_datetime_cannot_read(
+    fixtures_dir: Path, model: type[UpstreamModel]
+) -> None:
+    """Each value of ``UNREADABLE`` in each time of ``KEPT_AS_SENT``, on its recorded record
+    changed in memory: the record reads, the field holds the value as sent, and its JSON the
+    same value. ``date_due``, whose form a recording shows, stays a ``datetime`` and refuses
+    each. The changed record is an input of the test, not an answer from CashCtrl."""
+    fixture, times = PRINTED_TIMES[model]
+    record = recorded_record(fixtures_dir, fixture)
+    for name, field in times.items():
+        for value in UNREADABLE:
+            changed = {**record, name: value}
+            if field not in KEPT_AS_SENT:
+                with pytest.raises(ValidationError):
+                    model.model_validate(changed)
+                continue
+            read = model.model_validate(changed)
+            kept = getattr(read, field)
+            assert (type(kept), kept) == (type(value), value), (field, value)
+            assert read.model_dump(mode="json")[field] == value, (field, value)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("task", UNREADABLE_CASES)
+async def test_a_time_datetime_cannot_read_reaches_the_task_and_the_tool_as_sent(
+    respx_mock: respx.MockRouter, fixtures_dir: Path, task: str
+) -> None:
+    """The recorded answer, the times of ``UNREADABLE_CASES`` of its first record set in memory
+    to ``UNREADABLE_TIME`` (conventions §10, kind 4): the task returns every record, those
+    times as upstream sent them, and the tool sends them unchanged. A list is asked for the one
+    page it was recorded with, a read for the id it was recorded with."""
+    fixture, names = UNREADABLE_CASES[task]
+    body = recorded_body(fixtures_dir, *fixture.split("/"))
+    listed = isinstance(body["data"], list)
+    record = body["data"][0] if listed else body["data"]
+    record.update(dict.fromkeys(names, UNREADABLE_TIME))
+    serve_changed(respx_mock, fixtures_dir, fixture, body)
+    asked = recorded_query(recorded(fixtures_dir, *fixture.split("/")))
+    arguments = {"limit": len(body["data"])} if listed else {"id": int(asked["id"])}
+    fields = [FIELD_OF[name] for name in names]
+    result = (await getattr(tasks, f"{task}_async")(DEMO, **arguments)).data
+    if listed:
+        assert [row.id for row in result] == [row["id"] for row in body["data"]]
+    first = result[0] if listed else result
+    assert [getattr(first, field) for field in fields] == [UNREADABLE_TIME] * len(fields)
+    payload = await mcp_call(server, f"cashctrl_{task}", {"org": DEMO, **arguments})
+    sent = payload["data"][0] if listed else payload["data"]
+    assert [sent[field] for field in fields] == [UNREADABLE_TIME] * len(fields)
+
+
+def test_a_time_datetime_cannot_read_reaches_the_route_as_sent(
+    respx_mock: respx.MockRouter, fixtures_dir: Path
+) -> None:
+    """The recorded order read, its ``sent`` and ``downloaded`` set in memory to
+    ``UNREADABLE_TIME`` and its ``date`` as recorded (conventions §10, kind 4): the route sends
+    the two as upstream sent them, and the time it reads in ISO 8601."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from xippios.cashctrl.http import router
+
+    body = recorded_body(fixtures_dir, "order_read", "by_id")
+    body["data"].update(sent=UNREADABLE_TIME, downloaded=UNREADABLE_TIME)
+    serve_changed(respx_mock, fixtures_dir, "order_read/by_id", body)
+    app = FastAPI()
+    app.include_router(router)
+    answer = TestClient(app).get(
+        f"/{SOURCE}/get_order", params={"org": DEMO, "id": body["data"]["id"]}
+    )
+    assert answer.status_code == 200, answer.text
+    order = answer.json()["data"]
+    assert (order["sent"], order["downloaded"]) == (UNREADABLE_TIME, UNREADABLE_TIME)
+    assert order["date"] == OrderDetail.model_validate(body["data"]).date.isoformat()
 
 
 # The marked order created with ``due_days`` 30, listed, read and deleted, and the seeded
