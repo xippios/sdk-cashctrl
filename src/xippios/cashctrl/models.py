@@ -1426,7 +1426,7 @@ class _OrderDocumentFields(UpstreamModel):
     sent_status_id: int | None = Field(default=None, validation_alias="sentStatusId")
     file_id: int | None = Field(default=None, validation_alias="fileId")
     user_id: JsonValue = Field(default=None, validation_alias="userId")
-    date_received: JsonValue = Field(default=None, validation_alias="dateReceived")
+    date_received: datetime | None = Field(default=None, validation_alias="dateReceived")
     is_display_item_gross: bool = Field(validation_alias="isDisplayItemGross")
     is_display_prices: bool = Field(validation_alias="isDisplayPrices")
     is_file_replacement: bool = Field(validation_alias="isFileReplacement")
@@ -1451,8 +1451,11 @@ class OrderDocument(_OrderDocumentFields):
     references (``qr_reference``, 27 digits; ``iso11649_reference`` and
     ``generated_reference``, ``RF...``) and the flags ``is_display_prices`` and
     ``is_switch_recipient``. Only seen ``null`` and kept as sent: ``org_bic``,
-    ``recipient_bic``, ``user_id``, ``date_received``, and ``org_iban``, ``org_qr_iban``
-    and ``recipient_iban``, the organisation's and the recipient's bank account numbers.
+    ``recipient_bic``, ``user_id``, and ``org_iban``, ``org_qr_iban`` and
+    ``recipient_iban``, the organisation's and the recipient's bank account numbers.
+    ``date_received``, only seen ``null`` too, is the order's own, a naive ``datetime`` in
+    whichever form upstream prints it, as ``Order`` reads it
+    (https://github.com/xippios/sdk-cashctrl/issues/209).
 
     This read model stays faithful; ``get_order_document`` returns
     ``OrderDocumentProjection``, which leaves out the three bank account numbers
