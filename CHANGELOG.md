@@ -5,6 +5,65 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/) (pre-1.0: breaking changes bump the minor).
 A released section stands as its tag carries it, since it is that tag's message.
 
+## [0.8.0] - 2026-12-19
+
+### Added
+
+- `get_fiscal_period` called without `id` says in `meta.notes` that its period is the API
+  user's current one, beside the `is_current` false that the read sends as upstream sends
+  it. The description of `get_order` says that its read sends `currency_code` as null and
+  that `list_orders` names the code. (https://github.com/xippios/sdk-cashctrl/issues/203)
+
+### Changed
+
+- The test of the times kept as sent calls each list with the parameters its recording was
+  made with and compares what was sent with the recorded query, where it called each list with
+  `limit` alone. Nothing changes for a caller.
+  (https://github.com/xippios/sdk-cashctrl/issues/217)
+- `cashctrl_list_accounts` returns up to 400 accounts or 384 KB, a chart of 300 accounts
+  whole, where the default cap of 200 rows or 64 KB cut it at 60 to 70. A larger chart is
+  cut with a note that names the list's filters. (sdk-core ADR-0038,
+  https://github.com/xippios/sdk-cashctrl/issues/202)
+
+### Fixed
+
+- A person, an account or an order whose `attachmentCount`, or an account whose
+  `allocationCount`, upstream sends as `null` or leaves out is read with the count `None`,
+  where it failed its whole list or read with a `ValidationError`. `update_person`, the
+  preview of `delete_person` and a journal entry's persons read it too.
+  (https://github.com/xippios/sdk-cashctrl/issues/200)
+- An order's `sent_by` and `downloaded_by` and a journal entry's `imported_by` show an API
+  user as `API:REDACTED`, as `created_by` does, where they passed its tag, the first four
+  characters of its key, as upstream sent it. A user's name passes as before.
+  (https://github.com/xippios/sdk-cashctrl/issues/201)
+
+### Breaking
+
+- `list_accounts`, `list_orders`, `list_order_categories`, `list_cost_centers`,
+  `download_journal_entries`, `download_accounts` and `download_orders` raise
+  `InvalidRequestError` for a `fiscal_period_id` that `list_fiscal_periods` lacks, where they
+  sent it unchecked and upstream answered the four lists without an error, as for the
+  current period, `list_orders` with no order, as that period holds none. The three files,
+  whose own answer to one no probe showed, take the check as their lists do. Given a period,
+  each reads the fiscal periods first, one request more.
+  (https://github.com/xippios/sdk-cashctrl/issues/185)
+- `get_report_data`, `download_report` and `download_report_collection` raise
+  `InvalidRequestError` for a `fiscal_period` that `list_fiscal_periods` lacks, where they
+  sent it unchecked. Upstream answers such a period on `get_report_data` without an error,
+  with the current period's report, and serves the two files a file for one, with no error.
+  Given a period, each reads the fiscal periods first, before the report tree, one request
+  more. (https://github.com/xippios/sdk-cashctrl/issues/204)
+- An order's `sent`, `date_due`, `date_received` and `downloaded`, an order document's
+  `date_received` and a journal entry's `imported` are read as naive `datetime` values,
+  where they passed as upstream's text, and a tool and a route send each in ISO 8601,
+  `2026-11-23T00:00:00` for `2026-11-23 00:00:00.0`, as they send an order's `date`. In
+  each of these but `date_due`, whose form a recording shows, a number, a text of one and
+  any other value that does not read as a time stay as upstream sent them, in Python, from
+  a tool and from a route alike.
+  (https://github.com/xippios/sdk-cashctrl/issues/201,
+  https://github.com/xippios/sdk-cashctrl/issues/209,
+  https://github.com/xippios/sdk-cashctrl/issues/214)
+
 ## [0.7.0] - 2026-12-05
 
 ### Added
