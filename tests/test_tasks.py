@@ -1143,13 +1143,14 @@ UNFILTERED_LISTS: dict[str, Callable[[str], Result[typing.Any]]] = {
     "location_list": tasks.list_locations,
     "person_category_list": tasks.list_person_categories,
     "person_title_list": tasks.list_person_titles,
+    "report_tree": tasks.get_report_tree,
     "tax_list": tasks.list_tax_codes,
 }
-"""The wrapper of each list task that takes ``org`` alone."""
+"""The wrapper of each task that takes ``org`` and ``lang`` alone and returns every record."""
 
 
 @pytest.mark.parametrize(("wrapper", "task"), UNFILTERED_LISTS.items(), ids=UNFILTERED_LISTS)
-def test_a_list_that_takes_org_alone_carries_its_answers_time(
+def test_a_list_without_a_filter_carries_its_answers_time(
     wrapper: str, task: Callable[[str], Result[typing.Any]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """``meta.retrieved_at`` is the client's time of the one answer (conventions §4).
@@ -2367,8 +2368,9 @@ def test_list_order_book_entries_replays_a_booked_purchase_order(
 ) -> None:
     route = replay_fixture("order_bookentry_list", "booked")
     result = tasks.list_order_book_entries(DEMO, id=BOOKED_ORDER)
-    assert list(inspect.signature(tasks.list_order_book_entries).parameters) == ["org", "id"], (
-        "upstream's own name, with no alias (https://github.com/xippios/sdk-cashctrl/issues/135)"
+    parameters = list(inspect.signature(tasks.list_order_book_entries).parameters)
+    assert parameters == ["org", "id", "lang"], (
+        "upstream's own names, with no alias (https://github.com/xippios/sdk-cashctrl/issues/135)"
     )
     assert sent_query(route) == {"id": "5"}, "the order's id, under upstream's name"
     assert sent_query(route) == recorded_query(
@@ -4951,3 +4953,212 @@ def test_list_order_book_entries_raises_not_found_for_an_unknown_order(
     replay_fixture("order_bookentry_list", "unknown_order", match_params=["id"])
     with pytest.raises(NotFoundError, match=re.escape("This document does not exist.")):
         tasks.list_order_book_entries(DEMO, id=999999999)
+
+
+# The caller's language (https://github.com/xippios/sdk-cashctrl/issues/188): every read task
+# that sends a request takes ``lang``, as the write tasks and the file tasks do.
+
+
+@pytest.mark.parametrize("name", TOOL_TASK_NAMES)
+def test_every_read_task_that_sends_a_request_takes_lang(name: str) -> None:
+    """``lang``, keyword-only and last, typed as upstream's four languages, ``None`` by default.
+
+    The names are ``tasks.__all__`` without the tenant list, which sends no request, and the
+    file tasks, which ``tests/test_downloads.py`` holds, so a list added later is held too.
+    """
+    task = getattr(tasks, name)
+    lang = list(inspect.signature(task).parameters.values())[-1]
+    assert (lang.name, lang.kind, lang.default) == ("lang", lang.KEYWORD_ONLY, None)
+    assert typing.get_type_hints(task)["lang"] == models.Lang | None
+
+
+@pytest.mark.parametrize(("tool", "case"), TOOL_CASES.items(), ids=TOOL_CASES.keys())
+def test_a_read_sends_lang_last_and_records_it(
+    replay_fixture: ReplayFixture,
+    fixtures_dir: Path,
+    tool: str,
+    case: tuple[str, dict[str, typing.Any]],
+) -> None:
+    """``lang`` joins the query and ``meta.request``; left out, it is in neither.
+
+    The answer recorded without ``lang`` answers both calls, a replay for another query in a
+    test that asserts only what was sent (conventions §10, kind 3).
+    """
+    route = replay_case(replay_fixture, case[0])
+    task = getattr(tasks, tool.removeprefix("cashctrl_"))
+    arguments = tool_arguments(tool, case, fixtures_dir)
+    without = task(DEMO, **arguments)
+    before = sent_query(route)
+    assert "lang" not in before
+    asked = task(DEMO, **arguments, lang="de")
+    assert list(sent_query(route).items()) == [*before.items(), ("lang", "de")]
+    assert asked.meta.request == {**without.meta.request, "lang": "de"}
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(("tool", "case"), TOOL_CASES.items(), ids=TOOL_CASES.keys())
+async def test_every_read_tool_takes_lang(
+    replay_fixture: ReplayFixture,
+    fixtures_dir: Path,
+    tool: str,
+    case: tuple[str, dict[str, typing.Any]],
+) -> None:
+    """The MCP twin, a replay for another query that asserts only what was sent
+    (conventions §10, kind 3)."""
+    route = replay_case(replay_fixture, case[0])
+    arguments = tool_arguments(tool, case, fixtures_dir)
+    payload = await mcp_call(server, tool, {"org": DEMO, **arguments, "lang": "fr"})
+    assert sent_query(route)["lang"] == "fr"
+    assert payload["meta"]["request"]["lang"] == "fr"
+
+
+@pytest.mark.parametrize(("tool", "case"), TOOL_CASES.items(), ids=TOOL_CASES.keys())
+def test_a_read_refuses_a_lang_upstream_does_not_list(
+    respx_mock: respx.MockRouter,
+    fixtures_dir: Path,
+    tool: str,
+    case: tuple[str, dict[str, typing.Any]],
+) -> None:
+    """In the words of the write tasks and the file tasks, before anything is sent: not the
+    fiscal periods or the report tree that a task reads first either."""
+    task = getattr(tasks, tool.removeprefix("cashctrl_"))
+    with pytest.raises(InvalidRequestError) as raised:
+        task(DEMO, **tool_arguments(tool, case, fixtures_dir), lang="es")
+    assert str(raised.value) == "lang must be one of de, fr, it, en, not 'es'. Nothing was sent."
+    assert not respx_mock.calls
+
+
+@pytest.mark.parametrize(("name", "case"), PERIOD_TASKS.items(), ids=PERIOD_TASKS)
+def test_a_list_given_a_period_sends_lang_with_the_list_alone(
+    periods: respx.Route,
+    replay_fixture: ReplayFixture,
+    name: str,
+    case: tuple[str, str, dict[str, typing.Any], str],
+) -> None:
+    """The fiscal periods are read as the recording was, without ``lang``, as by the files.
+
+    The list's answer recorded without ``lang`` is a replay for another query in a test that
+    asserts only what was sent (conventions §10, kind 3).
+    """
+    endpoint, recording, paging, _ = case
+    route = replay_fixture(endpoint, recording)
+    getattr(tasks, name)(DEMO, fiscal_period_id=FP2025, lang="de", **paging)
+    assert sent_query(periods) == {}
+    assert sent_query(route)["lang"] == "de"
+
+
+def test_a_report_sends_lang_with_its_data_alone_beside_its_language(
+    periods: respx.Route, replay_fixture: ReplayFixture
+) -> None:
+    """``language`` is the report's own parameter and ``lang`` every request's; both are sent.
+
+    The fiscal periods and the report tree, by whose types a report is refused, are read as
+    the recordings were, without ``lang``. The balance sheet recorded with neither is a
+    replay for another query in a test that asserts only what was sent (conventions §10,
+    kind 3).
+    """
+    tree = replay_fixture("report_tree", "default")
+    route = replay_fixture("report_element_data", "balance_fp2025")
+    result = tasks.get_report_data(DEMO, 1, fiscal_period=FP2025, language="en", lang="de")
+    assert sent_query(periods) == sent_query(tree) == {}
+    sent = {"elementId": "1", "fiscalPeriod": str(FP2025), "language": "en", "lang": "de"}
+    assert sent_query(route) == sent
+    assert result.meta.request == {"org": DEMO, **sent, "elementId": 1, "fiscalPeriod": FP2025}
+
+
+@pytest.mark.usefixtures("periods")
+def test_a_walk_sends_lang_with_every_page(
+    respx_mock: respx.MockRouter, fixtures_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The pages recorded without ``lang`` answer it, replays for another query in a test that
+    asserts only what was sent (conventions §10, kind 3)."""
+    monkeypatch.setattr(tasks, "PAGE_SIZE", 5)  # the size the pages were recorded with
+    route = serve_by_start(respx_mock, fixtures_dir)
+    result = tasks.list_journal_entries(DEMO, fiscal_period_id=FP2025, lang="it")
+    pages = [httpx.URL(url).params for url in sent_urls(route)]
+    assert [(page["start"], page["lang"]) for page in pages] == [
+        ("0", "it"),
+        ("5", "it"),
+        ("10", "it"),
+    ]
+    assert result.meta.request == {"org": DEMO, "fiscalPeriodId": 2, "start": 0, "lang": "it"}
+
+
+@pytest.mark.parametrize(
+    ("case", "lang", "message"),
+    [
+        ("unknown_id", None, "This account does not exist."),
+        ("unknown_id_lang_de", "de", "Dieses Konto existiert nicht."),
+    ],
+)
+def test_an_unknown_account_is_refused_in_german_with_lang_de_and_in_english_without(
+    replay_fixture: ReplayFixture,
+    fixtures_dir: Path,
+    case: str,
+    lang: models.Lang | None,
+    message: str,
+) -> None:
+    """The refusal of one unknown id, each answer recorded for the query sent here. It is a
+    ``NotFoundError`` in both languages, told by the request and not by the text."""
+    route = replay_fixture("account_read", case)
+    with pytest.raises(NotFoundError, match=re.escape(message)):
+        tasks.get_account(DEMO, 999999999, lang=lang)
+    assert sent_query(route) == recorded_query(recorded(fixtures_dir, "account_read", case))
+
+
+def leaves(
+    value: JsonValue, path: tuple[str | int, ...] = ()
+) -> Iterator[tuple[tuple[str | int, ...], JsonValue]]:
+    """Every value of a JSON tree that is no object and no array, with its path."""
+    if isinstance(value, dict):
+        for key, child in value.items():
+            yield from leaves(child, (*path, key))
+    elif isinstance(value, list):
+        for index, child in enumerate(value):
+            yield from leaves(child, (*path, index))
+    else:
+        yield path, value
+
+
+@pytest.mark.usefixtures("periods")
+def test_the_balance_sheet_comes_in_german_with_lang_de_and_in_english_without(
+    replay_fixture: ReplayFixture, fixtures_dir: Path
+) -> None:
+    """Every row's text and the titles of three columns differ, and nothing else does.
+
+    One report of one period, each answer recorded for the query sent here: ``lang`` turns the
+    texts, an account's name among them, and the way a title writes its date, and leaves every
+    key, id and amount as it was.
+    """
+    replay_fixture("report_tree", "default")
+    reports: dict[str, dict[tuple[str | int, ...], JsonValue]] = {}
+    cases: list[tuple[str, models.Lang | None]] = [
+        ("balance_fp2025", None),
+        ("balance_fp2025_lang_de", "de"),
+    ]
+    for case, lang in cases:
+        route = replay_fixture("report_element_data", case)
+        result = tasks.get_report_data(DEMO, 1, fiscal_period=FP2025, lang=lang)
+        sent = recorded_query(recorded(fixtures_dir, "report_element_data", case))
+        assert sent_query(route) == sent
+        assert sent.get("lang") == lang
+        reports[case] = dict(leaves(result.data.model_dump()))
+    english, german = reports.values()
+    assert english.keys() == german.keys()
+    changed = {path for path, text in english.items() if german[path] != text}
+    texts = {path for path in english if path[0] == "data" and path[-1] == "text"}
+    titles = {
+        ("properties", "columns", column, name)
+        for column in range(3)
+        for name in ("title", "defaultTitle", "menuTitle")
+    }
+    assert len(texts) == 25
+    assert changed == texts | titles
+    bank = ("data", 0, "data", 0, "data", 0, "data", 0, "text")
+    assert (english[bank], german[bank]) == ("1020 Bank account", "1020 Bank")
+    assert [german["properties", "columns", column, "title"] for column in range(4)] == [
+        "Bezeichnung",
+        "01.01.2025",
+        "31.12.2025 (II)",
+        "±%",
+    ], "in English: Label, 01/01/2025, 31/12/2025 (II) and ±%"

@@ -289,7 +289,8 @@ OrderDocumentFormat = Literal["pdf", "zip"]
 Lang = Literal["de", "fr", "it", "en"]
 """``lang``, the language upstream answers in, which every request takes ("Available
 languages: de, fr, it, en.", ``docs/upstream/language.md``): the language of its error
-messages and of its PDF, Excel and CSV files. Not ``Language``, a person's or an order's
+messages, of its PDF, Excel and CSV files and, undocumented, of the balance sheet's texts and
+column titles (``docs/upstream/OBSERVED.md``). Not ``Language``, a person's or an order's
 stored language, which upstream spells in capitals."""
 
 
@@ -2079,7 +2080,8 @@ class ReportData(UpstreamModel):
     their ``dc*`` twins) and the flags ``isTotal`` and ``isForeignCurrency``; a
     category's total is a row of its own. ``properties.columns`` lists the columns the
     report shows, each with its ``title`` (``01/01/2025``) and ``dataIndex``, the row
-    field it shows (``dcOpeningAmount``).
+    field it shows (``dcOpeningAmount``). The texts and the titles stand here as they come
+    without ``lang``; with ``de`` they come in German (``1020 Bank``, ``01.01.2025``).
 
     Every report of the demo organisation's tree that ``get_report_data``'s guard passes
     answers ``total``, a number counting the rows of ``data``, and ``data``, a list, in one

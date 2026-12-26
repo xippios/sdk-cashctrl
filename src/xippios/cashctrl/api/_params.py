@@ -2,7 +2,8 @@
 
 Upstream reads booleans as ``true``/``false`` ("Possible values: true, false" in every
 table of ``docs/upstream/``) and applies its own default to a parameter that is not
-sent.
+sent. ``lang`` is a parameter of every request (``docs/upstream/language.md``), which no
+operation's own table lists.
 """
 
 from collections.abc import Mapping

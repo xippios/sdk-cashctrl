@@ -24,6 +24,7 @@ def account_list_params(
     dir: Direction | None = None,
     filter: Sequence[Filter] | None = None,
     fiscal_period_id: int | None = None,
+    lang: str | None = None,
     only_active: bool | None = None,
     only_cost_centers: bool | None = None,
     only_notes: bool | None = None,
@@ -47,6 +48,7 @@ def account_list_params(
             "onlyNotes": flag(only_notes),
             "query": query,
             "sort": sort,
+            "lang": lang,
         }
     )
 
@@ -58,6 +60,7 @@ async def account_list(
     dir: Direction | None = None,
     filter: Sequence[Filter] | None = None,
     fiscal_period_id: int | None = None,
+    lang: str | None = None,
     only_active: bool | None = None,
     only_cost_centers: bool | None = None,
     only_notes: bool | None = None,
@@ -72,6 +75,7 @@ async def account_list(
         dir: ``dir``, ``ASC`` or ``DESC``; upstream's default is ``ASC``.
         filter: ``filter``, sent as a JSON array; all filters must match.
         fiscal_period_id: ``fiscalPeriodId``, the fiscal period of the balances.
+        lang: ``lang``, the request's language, e.g. ``"de"``; not sent when ``None``.
         only_active: ``onlyActive``; upstream's default is false.
         only_cost_centers: ``onlyCostCenters``; upstream's default is false.
         only_notes: ``onlyNotes``; upstream's default is false.
@@ -83,6 +87,7 @@ async def account_list(
         dir=dir,
         filter=filter,
         fiscal_period_id=fiscal_period_id,
+        lang=lang,
         only_active=only_active,
         only_cost_centers=only_cost_centers,
         only_notes=only_notes,

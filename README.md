@@ -415,10 +415,15 @@ an order's continuation, dossiers, mail and recurrence, attachments, and further
 Each part left out is an open issue of this repository, except
 `account/category/tree.json`, which nests the categories of `list_account_categories` with
 display fields only. `lang` (`de`, `fr`, `it`, `en`), which upstream documents on every
-request and which sets the language of its error messages and of its PDF, Excel and CSV
-files, is taken by the write tools and by the files but the report files, which take
-`language`; the read tools do not take it
-(https://github.com/xippios/sdk-cashctrl/issues/188).
+request, for the language of its error messages and of its PDF, Excel and CSV files, is
+taken by every read tool but `cashctrl_list_organisations`, which sends no request, by the
+write tools and by the files but the report files, which take `language`; `get_report_data`
+takes both (https://github.com/xippios/sdk-cashctrl/issues/188). With `de` the refusal of an
+unknown account and the balance sheet's row texts and column titles come in German, where
+they come in English without `lang`, the sheet's amounts the same. With `fr`
+`list_accounts` answers an account's name as without `lang`, the XML of every language. No
+other language of these three reads was tried, nor `lang` on any other read
+(`docs/upstream/OBSERVED.md`).
 
 ## Status
 

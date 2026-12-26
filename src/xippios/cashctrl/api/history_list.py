@@ -27,6 +27,7 @@ def history_list_params(
     *,
     dir: Direction | None = None,
     filter: Sequence[Filter] | None = None,
+    lang: str | None = None,
     limit: int | None = None,
     order_id: int | None = None,
     person_id: int | None = None,
@@ -49,6 +50,7 @@ def history_list_params(
             "statementId": statement_id,
             "start": start,
             "limit": limit,
+            "lang": lang,
         }
     )
 
@@ -58,6 +60,7 @@ async def history_list(
     *,
     dir: Direction | None = None,
     filter: Sequence[Filter] | None = None,
+    lang: str | None = None,
     limit: int | None = None,
     order_id: int | None = None,
     person_id: int | None = None,
@@ -71,6 +74,7 @@ async def history_list(
         org: A declared organisation, e.g. ``"demo"``.
         dir: ``dir``, ``ASC`` or ``DESC``; upstream's default is ``DESC``.
         filter: ``filter``, sent as a JSON array; all filters must match.
+        lang: ``lang``, the request's language, e.g. ``"de"``; not sent when ``None``.
         limit: ``limit``, the number of entries; upstream's default is 100.
         order_id: ``orderId``, the history of one order.
         person_id: ``personId``, the history of one person.
@@ -81,6 +85,7 @@ async def history_list(
     params = history_list_params(
         dir=dir,
         filter=filter,
+        lang=lang,
         limit=limit,
         order_id=order_id,
         person_id=person_id,

@@ -69,6 +69,14 @@ sent (``docs/upstream/OBSERVED.md``).
 A task given a fiscal period, ``fiscal_period_id`` or a report's ``fiscal_period``, looks
 it up in the fiscal periods before its own request and refuses one they lack
 (``_check_fiscal_period``).
+
+Every read task that sends a request takes ``lang``, the parameter of every request
+(``docs/upstream/language.md``), checked before anything is sent (``_check_lang``). It goes
+with the task's own request, a walk's every page, and ``meta.request`` records it. The fiscal
+periods and the report tree that a task reads first are read without it, as the file tasks
+read them. The docstrings of ``get_account`` and ``get_report_data`` say what it changes in
+their answers, as two recordings in German show (``docs/upstream/OBSERVED.md``); every other
+read's docstring says that it is sent and promises no effect.
 """
 
 import os
@@ -584,20 +592,28 @@ def _check_list_arguments(
 
 
 async def _unfiltered_list[T](
-    org: str, endpoint: str, fetch: Callable[[str], Awaitable[Answer[ListResponse[T]]]]
+    org: str,
+    endpoint: str,
+    fetch: Callable[..., Awaitable[Answer[ListResponse[T]]]],
+    lang: Lang | None,
 ) -> Result[list[T]]:
-    """The result of a list task that takes ``org`` alone: every record, in one request.
+    """The result of a task that takes ``org`` and ``lang`` alone: every record, in one request.
 
-    ``fetch`` is the wrapper of ``endpoint``. A task that leaves a field out of its records
-    projects what comes back, as ``list_locations`` does.
+    ``fetch`` is the wrapper of ``endpoint``, called with both. A task that leaves a field
+    out of its records projects what comes back, as ``list_locations`` does.
     """
-    answer = await fetch(org)
+    _check_lang(lang)
+    answer = await fetch(org, lang=lang)
     response = answer.payload
-    meta = _meta(org, endpoint, {}, total=response.total, retrieved_at=answer.retrieved_at)
+    meta = _meta(
+        org, endpoint, {"lang": lang}, total=response.total, retrieved_at=answer.retrieved_at
+    )
     return Result(data=response.data, meta=meta)
 
 
-async def list_fiscal_periods_async(org: str) -> Result[list[FiscalPeriod]]:
+async def list_fiscal_periods_async(
+    org: str, *, lang: Lang | None = None
+) -> Result[list[FiscalPeriod]]:
     """List an organisation's fiscal periods, with their dates and which one is current.
 
     Every fiscal period comes back in upstream's order, with ``start`` and ``end`` as
@@ -608,11 +624,15 @@ async def list_fiscal_periods_async(org: str) -> Result[list[FiscalPeriod]]:
 
     Args:
         org: A declared organisation name, e.g. ``demo``.
+        lang: The language asked of upstream, ``de``, ``fr``, ``it`` or ``en``, e.g. ``de``;
+            not sent when left out.
     """
-    return await _unfiltered_list(org, "fiscalperiod/list.json", api.fiscalperiod_list)
+    return await _unfiltered_list(org, "fiscalperiod/list.json", api.fiscalperiod_list, lang)
 
 
-async def get_fiscal_period_async(org: str, id: int | None = None) -> Result[FiscalPeriod]:
+async def get_fiscal_period_async(
+    org: str, id: int | None = None, *, lang: Lang | None = None
+) -> Result[FiscalPeriod]:
     """Read one fiscal period of an organisation by its id, or the current one.
 
     The period comes back with its ``name``, ``start`` and ``end`` with the time upstream
@@ -629,8 +649,11 @@ async def get_fiscal_period_async(org: str, id: int | None = None) -> Result[Fis
         org: A declared organisation name, e.g. ``demo``.
         id: The fiscal period's ``id`` as ``list_fiscal_periods`` gives it, e.g. ``2``;
             left out, the current fiscal period.
+        lang: The language asked of upstream, ``de``, ``fr``, ``it`` or ``en``, e.g. ``de``;
+            not sent when left out.
     """
-    answer = await api.fiscalperiod_read(org, id)
+    _check_lang(lang)
+    answer = await api.fiscalperiod_read(org, id, lang=lang)
     period = answer.payload
     notes = [CURRENT_PERIOD_NOTE] if id is None else []
     return Result(
@@ -638,14 +661,14 @@ async def get_fiscal_period_async(org: str, id: int | None = None) -> Result[Fis
         meta=_meta(
             org,
             "fiscalperiod/read.json",
-            {"id": id},
+            {"id": id, "lang": lang},
             retrieved_at=answer.retrieved_at,
             notes=notes,
         ),
     )
 
 
-async def list_currencies_async(org: str) -> Result[list[Currency]]:
+async def list_currencies_async(org: str, *, lang: Lang | None = None) -> Result[list[Currency]]:
     """List an organisation's currencies with their exchange rates into the default currency.
 
     Every currency comes back with its three-letter ``code`` (``CHF``, ``EUR``), its
@@ -656,11 +679,13 @@ async def list_currencies_async(org: str) -> Result[list[Currency]]:
 
     Args:
         org: A declared organisation name, e.g. ``demo``.
+        lang: The language asked of upstream, ``de``, ``fr``, ``it`` or ``en``, e.g. ``de``;
+            not sent when left out.
     """
-    return await _unfiltered_list(org, "currency/list.json", api.currency_list)
+    return await _unfiltered_list(org, "currency/list.json", api.currency_list, lang)
 
 
-async def list_tax_codes_async(org: str) -> Result[list[TaxCode]]:
+async def list_tax_codes_async(org: str, *, lang: Lang | None = None) -> Result[list[TaxCode]]:
     """List an organisation's tax codes with their rates and the accounts they book to.
 
     Every tax code comes back with its short ``code`` (``UN1``), its ``rates`` (each a
@@ -672,8 +697,10 @@ async def list_tax_codes_async(org: str) -> Result[list[TaxCode]]:
 
     Args:
         org: A declared organisation name, e.g. ``demo``.
+        lang: The language asked of upstream, ``de``, ``fr``, ``it`` or ``en``, e.g. ``de``;
+            not sent when left out.
     """
-    return await _unfiltered_list(org, "tax/list.json", api.tax_list)
+    return await _unfiltered_list(org, "tax/list.json", api.tax_list, lang)
 
 
 async def list_accounts_async(
@@ -688,6 +715,7 @@ async def list_accounts_async(
     only_notes: bool = False,
     sort: str | None = None,
     dir: Direction | None = None,
+    lang: Lang | None = None,
 ) -> Result[list[Account]]:
     """List an organisation's accounts, its chart of accounts, with their balances.
 
@@ -724,8 +752,12 @@ async def list_accounts_async(
         sort: The field to sort by, as the list's ``list.json`` spells it, e.g.
             ``number`` (upstream's default) or ``name``; upstream ignores one it does not know.
         dir: ``ASC`` (upstream's default) or ``DESC``.
+        lang: The language asked of upstream, ``de``, ``fr``, ``it`` or ``en``, e.g. ``de``;
+            not sent when left out. Sent with the list alone: the fiscal periods are read
+            without it.
     """
     filters = _check_list_arguments(dir=dir, filter=filter, texts={"query": query, "sort": sort})
+    _check_lang(lang)
     _check_period_id(fiscal_period_id)
     await _check_fiscal_period(org, fiscal_period_id)
     arguments: dict[str, Any] = {
@@ -733,6 +765,7 @@ async def list_accounts_async(
         "dir": dir,
         "filter": filters,
         "fiscal_period_id": fiscal_period_id,
+        "lang": lang,
         "only_active": only_active or None,
         "only_cost_centers": only_cost_centers or None,
         "only_notes": only_notes or None,
@@ -753,7 +786,9 @@ async def list_accounts_async(
     return Result(data=response.data, meta=meta)
 
 
-async def get_account_async(org: str, id: int) -> Result[AccountDetail]:
+async def get_account_async(
+    org: str, id: int, *, lang: Lang | None = None
+) -> Result[AccountDetail]:
     """Read one account of an organisation by its id.
 
     The account comes back as upstream's read returns it: ``number``, ``name``,
@@ -766,12 +801,19 @@ async def get_account_async(org: str, id: int) -> Result[AccountDetail]:
         org: A declared organisation name, e.g. ``demo``.
         id: The account's ``id`` as ``list_accounts`` gives it, e.g. ``100``; not the
             account number.
+        lang: The language asked of upstream, ``de``, ``fr``, ``it`` or ``en``, e.g. ``de``;
+            not sent when left out. An unknown id is refused in German with ``de`` and in
+            English without ``lang``; the other languages, and an account read with
+            ``lang``, were not tried.
     """
-    answer = await api.account_read(org, id)
+    _check_lang(lang)
+    answer = await api.account_read(org, id, lang=lang)
     account = answer.payload
     return Result(
         data=account,
-        meta=_meta(org, "account/read.json", {"id": id}, retrieved_at=answer.retrieved_at),
+        meta=_meta(
+            org, "account/read.json", {"id": id, "lang": lang}, retrieved_at=answer.retrieved_at
+        ),
     )
 
 
@@ -796,6 +838,7 @@ async def list_journal_entries_async(
     dir: Direction | None = None,
     start: int = 0,
     limit: int | None = None,
+    lang: Lang | None = None,
 ) -> Result[list[JournalEntry]]:
     """List an organisation's journal entries, newest first: every page, or one.
 
@@ -852,10 +895,14 @@ async def list_journal_entries_async(
             over a list that changes meanwhile can repeat or skip entries.
         limit: One page of at most this many entries, e.g. ``20``; every entry when
             left out, at most 24 pages, about 1 s per 100 entries.
+        lang: The language asked of upstream, ``de``, ``fr``, ``it`` or ``en``, e.g. ``de``;
+            not sent when left out. Sent with the list alone: the fiscal periods are read
+            without it.
     """
     filters = _check_list_arguments(
         dir=dir, filter=filter, texts={"query": query, "sort": sort}, start=start, limit=limit
     )
+    _check_lang(lang)
     _check_period_id(fiscal_period_id)
     await _check_fiscal_period(org, fiscal_period_id)
     arguments: dict[str, Any] = {
@@ -864,6 +911,7 @@ async def list_journal_entries_async(
         "dir": dir,
         "filter": filters,
         "fiscal_period_id": fiscal_period_id,
+        "lang": lang,
         "only_collective": only_collective or None,
         "only_cost_centers": only_cost_centers or None,
         "only_imported": only_imported or None,
@@ -893,7 +941,9 @@ async def list_journal_entries_async(
     return Result(data=entries, meta=meta)
 
 
-async def get_journal_entry_async(org: str, id: int) -> Result[JournalEntryDetailProjection]:
+async def get_journal_entry_async(
+    org: str, id: int, *, lang: Lang | None = None
+) -> Result[JournalEntryDetailProjection]:
     """Read one journal entry by its id, with its lines, bookings and partners.
 
     The entry comes back as upstream's read returns it: ``date_added``, ``title``,
@@ -907,12 +957,17 @@ async def get_journal_entry_async(org: str, id: int) -> Result[JournalEntryDetai
     Args:
         org: A declared organisation name, e.g. ``demo``.
         id: The entry's ``id`` as ``list_journal_entries`` gives it, e.g. ``11``.
+        lang: The language asked of upstream, ``de``, ``fr``, ``it`` or ``en``, e.g. ``de``;
+            not sent when left out.
     """
-    answer = await api.journal_read(org, id)
+    _check_lang(lang)
+    answer = await api.journal_read(org, id, lang=lang)
     entry = _journal_entry_detail(answer.payload)
     return Result(
         data=entry,
-        meta=_meta(org, "journal/read.json", {"id": id}, retrieved_at=answer.retrieved_at),
+        meta=_meta(
+            org, "journal/read.json", {"id": id, "lang": lang}, retrieved_at=answer.retrieved_at
+        ),
     )
 
 
@@ -936,6 +991,7 @@ async def list_persons_async(
     dir: Direction | None = None,
     start: int = 0,
     limit: int | None = None,
+    lang: Lang | None = None,
 ) -> Result[list[PersonProjection]]:
     """List an organisation's persons, its customers, vendors and other contacts, by name.
 
@@ -983,14 +1039,18 @@ async def list_persons_async(
             over a list that changes meanwhile can repeat or skip persons.
         limit: One page of at most this many persons, e.g. ``20``; every person when
             left out, at most 24 pages, about 1 s per 100 persons.
+        lang: The language asked of upstream, ``de``, ``fr``, ``it`` or ``en``, e.g. ``de``;
+            not sent when left out.
     """
     filters = _check_list_arguments(
         dir=dir, filter=filter, texts={"query": query, "sort": sort}, start=start, limit=limit
     )
+    _check_lang(lang)
     arguments: dict[str, Any] = {
         "category_id": category_id,
         "dir": dir,
         "filter": filters,
+        "lang": lang,
         "only_active": only_active or None,
         "only_customers": only_customers or None,
         "only_employees": only_employees or None,
@@ -1014,7 +1074,9 @@ async def list_persons_async(
     return Result(data=[_person(person) for person in persons], meta=meta)
 
 
-async def get_person_async(org: str, id: int) -> Result[PersonDetailProjection]:
+async def get_person_async(
+    org: str, id: int, *, lang: Lang | None = None
+) -> Result[PersonDetailProjection]:
     """Read one person by its id, with its addresses and contacts.
 
     The person comes back as upstream's read returns it: ``name``, ``nr``, ``company``,
@@ -1030,12 +1092,17 @@ async def get_person_async(org: str, id: int) -> Result[PersonDetailProjection]:
         org: A declared organisation name, e.g. ``demo``.
         id: The person's ``id`` as ``list_persons`` gives it, e.g. ``3``; not its
             number ``nr``.
+        lang: The language asked of upstream, ``de``, ``fr``, ``it`` or ``en``, e.g. ``de``;
+            not sent when left out.
     """
-    answer = await api.person_read(org, id)
+    _check_lang(lang)
+    answer = await api.person_read(org, id, lang=lang)
     person = _person_detail(answer.payload)
     return Result(
         data=person,
-        meta=_meta(org, "person/read.json", {"id": id}, retrieved_at=answer.retrieved_at),
+        meta=_meta(
+            org, "person/read.json", {"id": id, "lang": lang}, retrieved_at=answer.retrieved_at
+        ),
     )
 
 
@@ -1058,6 +1125,7 @@ async def list_orders_async(
     dir: Direction | None = None,
     start: int = 0,
     limit: int | None = None,
+    lang: Lang | None = None,
 ) -> Result[list[Order]]:
     """List an organisation's orders (offers, invoices and the like), newest first.
 
@@ -1110,6 +1178,9 @@ async def list_orders_async(
             over a list that changes meanwhile can repeat or skip orders.
         limit: One page of at most this many orders, e.g. ``20``; every order when
             left out, at most 24 pages, about 1 s per 100 orders.
+        lang: The language asked of upstream, ``de``, ``fr``, ``it`` or ``en``, e.g. ``de``;
+            not sent when left out. Sent with the list alone: the fiscal periods are read
+            without it.
     """
     filters = _check_list_arguments(
         dir=dir,
@@ -1119,6 +1190,7 @@ async def list_orders_async(
         start=start,
         limit=limit,
     )
+    _check_lang(lang)
     _check_period_id(fiscal_period_id)
     await _check_fiscal_period(org, fiscal_period_id)
     arguments: dict[str, Any] = {
@@ -1127,6 +1199,7 @@ async def list_orders_async(
         "filter": filters,
         "fiscal_period_id": fiscal_period_id,
         "group_id": group_id,
+        "lang": lang,
         "only_cost_centers": only_cost_centers or None,
         "only_notes": only_notes or None,
         "only_open": only_open or None,
@@ -1159,7 +1232,9 @@ def _order_detail(order: OrderDetail) -> OrderDetailProjection:
     return OrderDetailProjection.project(order)
 
 
-async def get_order_async(org: str, id: int) -> Result[OrderDetailProjection]:
+async def get_order_async(
+    org: str, id: int, *, lang: Lang | None = None
+) -> Result[OrderDetailProjection]:
     """Read one order by its id, with its items.
 
     The order comes back as upstream's read returns it: ``type``, ``nr``, ``date``,
@@ -1176,11 +1251,17 @@ async def get_order_async(org: str, id: int) -> Result[OrderDetailProjection]:
         org: A declared organisation name, e.g. ``demo``.
         id: The order's ``id`` as ``list_orders`` gives it, e.g. ``3``; not its number
             ``nr``.
+        lang: The language asked of upstream, ``de``, ``fr``, ``it`` or ``en``, e.g. ``de``;
+            not sent when left out.
     """
-    answer = await api.order_read(org, id)
+    _check_lang(lang)
+    answer = await api.order_read(org, id, lang=lang)
     order = _order_detail(answer.payload)
     return Result(
-        data=order, meta=_meta(org, "order/read.json", {"id": id}, retrieved_at=answer.retrieved_at)
+        data=order,
+        meta=_meta(
+            org, "order/read.json", {"id": id, "lang": lang}, retrieved_at=answer.retrieved_at
+        ),
     )
 
 
@@ -1189,7 +1270,9 @@ def _order_document(document: OrderDocument) -> OrderDocumentProjection:
     return OrderDocumentProjection.project(document)
 
 
-async def get_order_document_async(org: str, id: int) -> Result[OrderDocumentProjection]:
+async def get_order_document_async(
+    org: str, id: int, *, lang: Lang | None = None
+) -> Result[OrderDocumentProjection]:
     """Read the document of one order: how it is printed and sent, sender and recipient.
 
     The document is not the order itself (``get_order`` has its items and amounts) but how it
@@ -1205,16 +1288,26 @@ async def get_order_document_async(org: str, id: int) -> Result[OrderDocumentPro
         org: A declared organisation name, e.g. ``demo``.
         id: The order's ``id`` as ``list_orders`` gives it, e.g. ``3``; not its number
             ``nr``.
+        lang: The language asked of upstream, ``de``, ``fr``, ``it`` or ``en``, e.g. ``de``;
+            not sent when left out.
     """
-    answer = await api.order_document_read(org, id)
+    _check_lang(lang)
+    answer = await api.order_document_read(org, id, lang=lang)
     document = _order_document(answer.payload)
     return Result(
         data=document,
-        meta=_meta(org, "order/document/read.json", {"id": id}, retrieved_at=answer.retrieved_at),
+        meta=_meta(
+            org,
+            "order/document/read.json",
+            {"id": id, "lang": lang},
+            retrieved_at=answer.retrieved_at,
+        ),
     )
 
 
-async def list_order_book_entries_async(org: str, id: int) -> Result[list[OrderBookEntry]]:
+async def list_order_book_entries_async(
+    org: str, id: int, *, lang: Lang | None = None
+) -> Result[list[OrderBookEntry]]:
     """List the book entries of one order: the journal entries it booked, and its payments.
 
     These are "all the journal book entries that are created for an order (e.g. an
@@ -1233,13 +1326,16 @@ async def list_order_book_entries_async(org: str, id: int) -> Result[list[OrderB
         org: A declared organisation name, e.g. ``demo``.
         id: The order's ``id`` as ``list_orders`` gives it, e.g. ``5``; not its number
             ``nr``.
+        lang: The language asked of upstream, ``de``, ``fr``, ``it`` or ``en``, e.g. ``de``;
+            not sent when left out.
     """
-    answer = await api.order_bookentry_list(org, id)
+    _check_lang(lang)
+    answer = await api.order_bookentry_list(org, id, lang=lang)
     response = answer.payload
     meta = _meta(
         org,
         "order/bookentry/list.json",
-        {"id": id},
+        {"id": id, "lang": lang},
         total=response.total,
         retrieved_at=answer.retrieved_at,
     )
@@ -1257,6 +1353,7 @@ async def list_history_async(
     dir: Direction | None = None,
     start: int = 0,
     limit: int | None = None,
+    lang: Lang | None = None,
 ) -> Result[list[HistoryEntry]]:
     """List an organisation's history, the audit log of its changes, newest first.
 
@@ -1296,13 +1393,17 @@ async def list_history_async(
             over a log that grows meanwhile can repeat entries.
         limit: One page of at most this many entries, e.g. ``20``; every entry when
             left out, at most 24 pages, about 1 s per 100 entries.
+        lang: The language asked of upstream, ``de``, ``fr``, ``it`` or ``en``, e.g. ``de``;
+            not sent when left out.
     """
     filters = _check_list_arguments(
         dir=dir, filter=filter, texts={"query": query}, start=start, limit=limit
     )
+    _check_lang(lang)
     arguments: dict[str, Any] = {
         "dir": dir,
         "filter": filters,
+        "lang": lang,
         "order_id": order_id,
         "person_id": person_id,
         "query": query,
@@ -1319,7 +1420,11 @@ async def list_history_async(
 
 
 async def list_order_categories_async(
-    org: str, *, type: OrderType | None = None, fiscal_period_id: int | None = None
+    org: str,
+    *,
+    type: OrderType | None = None,
+    fiscal_period_id: int | None = None,
+    lang: Lang | None = None,
 ) -> Result[list[OrderCategory]]:
     """List an organisation's order categories of one type, with their statuses.
 
@@ -1343,11 +1448,15 @@ async def list_order_categories_async(
             ``list_fiscal_periods``, e.g. ``1``; the current period when left out, as ``meta.notes``
             then says. The fiscal periods are read first, and an id they lack is refused with
             ``InvalidRequestError``.
+        lang: The language asked of upstream, ``de``, ``fr``, ``it`` or ``en``, e.g. ``de``;
+            not sent when left out. Sent with the list alone: the fiscal periods are read
+            without it.
     """
     _check_list_arguments(choices={"type": (type, ORDER_TYPES)})
+    _check_lang(lang)
     _check_period_id(fiscal_period_id)
     await _check_fiscal_period(org, fiscal_period_id)
-    arguments: dict[str, Any] = {"fiscal_period_id": fiscal_period_id, "type": type}
+    arguments: dict[str, Any] = {"fiscal_period_id": fiscal_period_id, "lang": lang, "type": type}
     sent = api.order_category_list_params(**arguments)
     answer = await api.order_category_list(org, **arguments)
     response = answer.payload
@@ -1362,7 +1471,9 @@ async def list_order_categories_async(
     return Result(data=response.data, meta=meta)
 
 
-async def list_custom_fields_async(org: str, type: CustomFieldType) -> Result[list[CustomField]]:
+async def list_custom_fields_async(
+    org: str, type: CustomFieldType, *, lang: Lang | None = None
+) -> Result[list[CustomField]]:
     """List an organisation's custom fields of one module, the fields it added to its records.
 
     Every custom field of ``type`` comes back with its ``id``, ``field_id`` (the key a
@@ -1381,19 +1492,24 @@ async def list_custom_fields_async(org: str, type: CustomFieldType) -> Result[li
         type: The module whose custom fields to list: ``JOURNAL``, ``ACCOUNT``,
             ``INVENTORY_ARTICLE``, ``INVENTORY_ASSET``, ``ORDER``, ``PERSON``, ``FILE`` or
             ``SALARY_STATEMENT``, e.g. ``PERSON``.
+        lang: The language asked of upstream, ``de``, ``fr``, ``it`` or ``en``, e.g. ``de``;
+            not sent when left out.
     """
     if type not in CUSTOM_FIELD_TYPES:
         raise refused(f"type must be one of {', '.join(CUSTOM_FIELD_TYPES)}, not {type!r}")
-    answer = await api.customfield_list(org, type)
+    _check_lang(lang)
+    answer = await api.customfield_list(org, type, lang=lang)
     response = answer.payload
-    sent = api.customfield_list_params(type)
+    sent = api.customfield_list_params(type, lang=lang)
     meta = _meta(
         org, "customfield/list.json", sent, total=response.total, retrieved_at=answer.retrieved_at
     )
     return Result(data=response.data, meta=meta)
 
 
-async def list_person_categories_async(org: str) -> Result[list[PersonCategory]]:
+async def list_person_categories_async(
+    org: str, *, lang: Lang | None = None
+) -> Result[list[PersonCategory]]:
     """List an organisation's person categories, the groups its persons are filed in.
 
     Every category comes back with its ``id`` (the ``category_id`` of ``list_persons``,
@@ -1405,11 +1521,15 @@ async def list_person_categories_async(org: str) -> Result[list[PersonCategory]]
 
     Args:
         org: A declared organisation name, e.g. ``demo``.
+        lang: The language asked of upstream, ``de``, ``fr``, ``it`` or ``en``, e.g. ``de``;
+            not sent when left out.
     """
-    return await _unfiltered_list(org, "person/category/list.json", api.person_category_list)
+    return await _unfiltered_list(org, "person/category/list.json", api.person_category_list, lang)
 
 
-async def list_person_titles_async(org: str) -> Result[list[PersonTitle]]:
+async def list_person_titles_async(
+    org: str, *, lang: Lang | None = None
+) -> Result[list[PersonTitle]]:
     """List an organisation's titles, the forms of address a person can be given.
 
     Every title comes back with its ``id`` (the ``title_id`` of ``create_person`` and
@@ -1419,11 +1539,15 @@ async def list_person_titles_async(org: str) -> Result[list[PersonTitle]]:
 
     Args:
         org: A declared organisation name, e.g. ``demo``.
+        lang: The language asked of upstream, ``de``, ``fr``, ``it`` or ``en``, e.g. ``de``;
+            not sent when left out.
     """
-    return await _unfiltered_list(org, "person/title/list.json", api.person_title_list)
+    return await _unfiltered_list(org, "person/title/list.json", api.person_title_list, lang)
 
 
-async def list_account_categories_async(org: str) -> Result[list[AccountCategory]]:
+async def list_account_categories_async(
+    org: str, *, lang: Lang | None = None
+) -> Result[list[AccountCategory]]:
     """List an organisation's account categories, the groups of its chart of accounts.
 
     Every category comes back flat, with its ``id`` (the ``category_id`` an account
@@ -1436,8 +1560,12 @@ async def list_account_categories_async(org: str) -> Result[list[AccountCategory
 
     Args:
         org: A declared organisation name, e.g. ``demo``.
+        lang: The language asked of upstream, ``de``, ``fr``, ``it`` or ``en``, e.g. ``de``;
+            not sent when left out.
     """
-    return await _unfiltered_list(org, "account/category/list.json", api.account_category_list)
+    return await _unfiltered_list(
+        org, "account/category/list.json", api.account_category_list, lang
+    )
 
 
 async def list_cost_centers_async(
@@ -1451,6 +1579,7 @@ async def list_cost_centers_async(
     only_notes: bool = False,
     sort: str | None = None,
     dir: Direction | None = None,
+    lang: Lang | None = None,
 ) -> Result[list[CostCenter]]:
     """List an organisation's cost centers, the units amounts can be allocated to.
 
@@ -1486,8 +1615,12 @@ async def list_cost_centers_async(
         sort: The field to sort by, as the list's ``list.json`` spells it, e.g.
             ``number`` (upstream's default) or ``name``; upstream ignores one it does not know.
         dir: ``ASC`` (upstream's default) or ``DESC``.
+        lang: The language asked of upstream, ``de``, ``fr``, ``it`` or ``en``, e.g. ``de``;
+            not sent when left out. Sent with the list alone: the fiscal periods are read
+            without it.
     """
     filters = _check_list_arguments(dir=dir, filter=filter, texts={"query": query, "sort": sort})
+    _check_lang(lang)
     _check_period_id(fiscal_period_id)
     await _check_fiscal_period(org, fiscal_period_id)
     arguments: dict[str, Any] = {
@@ -1495,6 +1628,7 @@ async def list_cost_centers_async(
         "dir": dir,
         "filter": filters,
         "fiscal_period_id": fiscal_period_id,
+        "lang": lang,
         "only_active": only_active or None,
         "only_notes": only_notes or None,
         "query": query,
@@ -1519,7 +1653,9 @@ def _location(location: Location) -> LocationProjection:
     return LocationProjection.project(location)
 
 
-async def list_locations_async(org: str) -> Result[list[LocationProjection]]:
+async def list_locations_async(
+    org: str, *, lang: Lang | None = None
+) -> Result[list[LocationProjection]]:
     """List an organisation's locations: its headquarters, branches and other sites.
 
     Every location comes back with its ``id`` (the ``location_id`` of ``create_person``
@@ -1532,12 +1668,16 @@ async def list_locations_async(org: str) -> Result[list[LocationProjection]]:
 
     Args:
         org: A declared organisation name, e.g. ``demo``.
+        lang: The language asked of upstream, ``de``, ``fr``, ``it`` or ``en``, e.g. ``de``;
+            not sent when left out.
     """
-    locations = await _unfiltered_list(org, "location/list.json", api.location_list)
+    locations = await _unfiltered_list(org, "location/list.json", api.location_list, lang)
     return Result(data=[_location(entry) for entry in locations.data], meta=locations.meta)
 
 
-async def get_report_tree_async(org: str) -> Result[list[ReportTreeNode]]:
+async def get_report_tree_async(
+    org: str, *, lang: Lang | None = None
+) -> Result[list[ReportTreeNode]]:
     """Get an organisation's report tree: its report collections and the reports in them.
 
     Every top-level node comes back with its children in ``data``. A collection
@@ -1552,13 +1692,10 @@ async def get_report_tree_async(org: str) -> Result[list[ReportTreeNode]]:
 
     Args:
         org: A declared organisation name, e.g. ``demo``.
+        lang: The language asked of upstream, ``de``, ``fr``, ``it`` or ``en``, e.g. ``de``;
+            not sent when left out.
     """
-    answer = await api.report_tree(org)
-    response = answer.payload
-    meta = _meta(
-        org, "report/tree.json", {}, total=response.total, retrieved_at=answer.retrieved_at
-    )
-    return Result(data=response.data, meta=meta)
+    return await _unfiltered_list(org, "report/tree.json", api.report_tree, lang)
 
 
 _SALARY_PREFIX = "SALARY_"
@@ -1745,6 +1882,7 @@ async def get_report_data_async(
     end_date: date | None = None,
     language: str | None = None,
     sort: str | None = None,
+    lang: Lang | None = None,
 ) -> Result[ReportData]:
     """Read one report's data for a period, such as a balance sheet or a profit and loss.
 
@@ -1783,6 +1921,12 @@ async def get_report_data_async(
             and the language codes ``de``, ``fr``, ``it`` and ``en`` are assumed.
         sort: The column to sort the rows by, a ``dataIndex`` of
             ``properties.columns``, e.g. ``text``.
+        lang: The language asked of upstream, ``de``, ``fr``, ``it`` or ``en``, e.g. ``de``;
+            not sent when left out. The balance sheet's row texts, its account names among
+            them, and its column titles come in German with ``de`` and in English without
+            ``lang``, its amounts the same; other languages and reports were not tried, nor
+            the report's ``language`` beside it. Sent with the data alone: the fiscal
+            periods and the report tree are read without it.
     """
     _check_report_ids({"element_id": element_id})
     _check_report_period(
@@ -1792,9 +1936,11 @@ async def get_report_data_async(
         language=language,
         sort=sort,
     )
+    _check_lang(lang)
     arguments: dict[str, Any] = {
         "end_date": end_date,
         "fiscal_period": fiscal_period,
+        "lang": lang,
         "language": language,
         "sort": sort,
         "start_date": start_date,

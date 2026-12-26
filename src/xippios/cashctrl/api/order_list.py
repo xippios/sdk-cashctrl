@@ -33,6 +33,7 @@ def order_list_params(
     filter: Sequence[Filter] | None = None,
     fiscal_period_id: int | None = None,
     group_id: int | None = None,
+    lang: str | None = None,
     limit: int | None = None,
     only_cost_centers: bool | None = None,
     only_notes: bool | None = None,
@@ -69,6 +70,7 @@ def order_list_params(
             "type": type,
             "start": start,
             "limit": limit,
+            "lang": lang,
         }
     )
 
@@ -81,6 +83,7 @@ async def order_list(
     filter: Sequence[Filter] | None = None,
     fiscal_period_id: int | None = None,
     group_id: int | None = None,
+    lang: str | None = None,
     limit: int | None = None,
     only_cost_centers: bool | None = None,
     only_notes: bool | None = None,
@@ -102,6 +105,7 @@ async def order_list(
         filter: ``filter``, sent as a JSON array; all filters must match.
         fiscal_period_id: ``fiscalPeriodId``; the current fiscal period when not sent.
         group_id: ``groupId``, an order group (dossier).
+        lang: ``lang``, the request's language, e.g. ``"de"``; not sent when ``None``.
         limit: ``limit``, the number of entries; upstream's default is 100.
         only_cost_centers: ``onlyCostCenters``; upstream's default is false.
         only_notes: ``onlyNotes``; upstream's default is false.
@@ -120,6 +124,7 @@ async def order_list(
         filter=filter,
         fiscal_period_id=fiscal_period_id,
         group_id=group_id,
+        lang=lang,
         limit=limit,
         only_cost_centers=only_cost_centers,
         only_notes=only_notes,

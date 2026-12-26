@@ -30,6 +30,7 @@ def journal_list_params(
     dir: Direction | None = None,
     filter: Sequence[Filter] | None = None,
     fiscal_period_id: int | None = None,
+    lang: str | None = None,
     limit: int | None = None,
     only_collective: bool | None = None,
     only_cost_centers: bool | None = None,
@@ -70,6 +71,7 @@ def journal_list_params(
             "sort": sort,
             "start": start,
             "limit": limit,
+            "lang": lang,
         }
     )
 
@@ -82,6 +84,7 @@ async def journal_list(
     dir: Direction | None = None,
     filter: Sequence[Filter] | None = None,
     fiscal_period_id: int | None = None,
+    lang: str | None = None,
     limit: int | None = None,
     only_collective: bool | None = None,
     only_cost_centers: bool | None = None,
@@ -105,6 +108,7 @@ async def journal_list(
         dir: ``dir``, ``ASC`` or ``DESC``; upstream's default is ``DESC``.
         filter: ``filter``, sent as a JSON array; all filters must match.
         fiscal_period_id: ``fiscalPeriodId``; the current fiscal period when not sent.
+        lang: ``lang``, the request's language, e.g. ``"de"``; not sent when ``None``.
         limit: ``limit``, the number of entries; upstream's default is 100.
         only_collective: ``onlyCollective``; upstream's default is false.
         only_cost_centers: ``onlyCostCenters``; upstream's default is false.
@@ -125,6 +129,7 @@ async def journal_list(
         dir=dir,
         filter=filter,
         fiscal_period_id=fiscal_period_id,
+        lang=lang,
         limit=limit,
         only_collective=only_collective,
         only_cost_centers=only_cost_centers,
