@@ -34,6 +34,8 @@ scripts/
                      (docs/demo-org.md); --discovery adds one custom field and one cost centre
 tests/
   fixtures/        recorded responses, <wrapper>/<case>.json, never hand-written
+  test_models.py   the models that hold the four audit fields keep their fields in their order,
+                   as model_fields.json beside it holds them, a file the module writes itself
   test_tasks_write.py  the write tasks: previews send nothing, writes replay, updates fail
                    closed; the write server's own test (core's assert_write_tools)
   test_downloads.py  the file tasks on synthetic bytes mounted by respx; a refusal leaves no file
