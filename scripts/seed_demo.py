@@ -88,6 +88,8 @@ from typing import Any, Literal
 import httpx
 
 from xippios.cashctrl import __version__
+from xippios.cashctrl._client import check_subdomain
+from xippios.cashctrl.api._form import FORM_CONTENT_TYPE, form_fields
 
 SUBDOMAIN_ENV = "CASHCTRL_DEMO_SUBDOMAIN"
 API_KEY_ENV = "CASHCTRL_DEMO_API_KEY"  # pragma: allowlist secret (a variable name, not a key)
@@ -96,16 +98,17 @@ USER_AGENT = f"xippios-cashctrl/{__version__} (+https://github.com/xippios)"
 marker, so the seeder sends it unchanged."""
 PACE_SECONDS = 1.2
 """The least time between the starts of two requests: 50 a minute, a margin under the 60 a
-minute the package's client allows itself."""
-FORM_CONTENT_TYPE = "application/x-www-form-urlencoded; charset=UTF-8"
-"""The content type of every form-encoded write, the charset declared explicitly."""
+minute the package's client allows itself.
+
+A number of its own beside ``RATE_LIMIT`` in ``_client.py``, since the two paces differ and
+``docs/demo-org.md`` states this one: a change of the client's pace leaves it as it is.
+"""
 MULTIPART = "multipart/form-data"
 """The writes' encoding with ``--multipart``, as the upstream curl examples send (``-F``)."""
 TIMEOUT_SECONDS = 30.0
 DEMO_MARK = "demo"
 """What the organisation's name must contain, in any case."""
 
-_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 _EMAIL = re.compile(r"[\w.%+-]+(?:@|%40|&#0*64;?|&#[xX]0*40;?|&commat;)[\w-]+(?:\.[\w-]+)+")
 _LOCALIZED = re.compile(r"<([a-z]{2})>(.*?)</\1>", re.DOTALL)
 _SHOWN_CHARS = 600
@@ -633,18 +636,19 @@ class Credentials:
 
 def read_credentials(environ: Mapping[str, str]) -> Credentials:
     """The demo subdomain and key from ``environ``; refuses when unset or malformed."""
-    subdomain = environ.get(SUBDOMAIN_ENV, "").strip().lower()
+    subdomain = environ.get(SUBDOMAIN_ENV, "").strip()
     key = environ.get(API_KEY_ENV, "").strip()
     missing = [
         name for name, value in ((SUBDOMAIN_ENV, subdomain), (API_KEY_ENV, key)) if not value
     ]
     if missing:
         raise Refused(f"{' and '.join(missing)} not set: export the demo pair (docs/demo-org.md)")
-    if not _LABEL.fullmatch(subdomain):
+    try:
+        return Credentials(subdomain=check_subdomain(subdomain), key=key)
+    except ValueError:
         raise Refused(
             f"{SUBDOMAIN_ENV} is not one DNS label: give the one label before .cashctrl.com"
-        )
-    return Credentials(subdomain=subdomain, key=key)
+        ) from None
 
 
 def _hide_email(match: re.Match[str]) -> str:
@@ -672,7 +676,11 @@ class Scrubber:
 
 
 class Pacer:
-    """Keeps the starts of two requests at least ``interval`` seconds apart."""
+    """Keeps the starts of two requests at least ``interval`` seconds apart.
+
+    The package's client waits in core's token bucket, a coroutine on an event loop. The
+    seeder sends through a plain synchronous ``httpx.Client``, so it keeps a pacer of its own.
+    """
 
     def __init__(
         self,
@@ -786,7 +794,13 @@ class Session:
         return response
 
     def _upstream_message(self, body: Any) -> str:
-        """``errorMessage``, ``message`` and ``errors`` of a refusal, scrubbed."""
+        """``errorMessage``, ``message`` and ``errors`` of a refusal, scrubbed.
+
+        ``classify`` in ``_client.py`` reads the same three for the package's callers, and
+        this reading stays apart from it: ``classify`` keeps one of the two messages and
+        drops an error that is no object, where the seeder prints them all, scrubbed. A
+        shape added there is added here.
+        """
         if not isinstance(body, dict):
             return ""
         parts = []
@@ -803,6 +817,10 @@ class Session:
         return self.scrub("; ".join(parts))
 
     def _refusal_shape(self, method: str, path: str, response: httpx.Response) -> str:
+        """A refused write's answer as it came, scrubbed and cut, for the summary.
+
+        It reads no field of the body, so no shape that ``classify`` maps stands here.
+        """
         body = _json_or_none(response)
         kind = self.scrub(response.headers.get("content-type", "no content type"))
         if body is None:
@@ -1341,34 +1359,25 @@ def check_discovery_lists(session: Session) -> DiscoveryState:
 
 
 # --- Forms --------------------------------------------------------------------------
-
-
-def _money(value: Decimal) -> str:
-    return f"{value:.2f}"
-
-
-def _number(value: Decimal) -> int | float:
-    """A JSON number: whole values as integers, others as floats."""
-    return int(value) if value == value.to_integral_value() else float(value)
-
-
-def _json(value: Any) -> str:
-    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+# The package's ``form_fields`` encodes them, as it does the write tools' forms, and leaves
+# out what is ``None``. The two forms of ``--discovery`` hold text alone, sent as it is.
 
 
 def currency_form(currency: Currency) -> dict[str, str]:
     """``currency/create.json``: code, description and the synthetic rate."""
-    return {"code": currency.code, "description": currency.description, "rate": str(currency.rate)}
+    return form_fields(
+        {"code": currency.code, "description": currency.description, "rate": currency.rate}
+    )
 
 
 def person_form(person: Person, category_id: int | None) -> dict[str, str]:
     """``person/create.json``: the company with its role, main address and e-mail."""
-    form = {
-        "company": person.company,
-        "isCustomer" if person.role == "customer" else "isVendor": "true",
-        "language": person.language,
-        "addresses": _json(
-            [
+    return form_fields(
+        {
+            "company": person.company,
+            "isCustomer" if person.role == "customer" else "isVendor": True,
+            "language": person.language,
+            "addresses": [
                 {
                     "type": "MAIN",
                     "address": person.address,
@@ -1377,45 +1386,41 @@ def person_form(person: Person, category_id: int | None) -> dict[str, str]:
                     "canton": person.canton,
                     "country": "CHE",
                 }
-            ]
-        ),
-        "contacts": _json([{"type": "EMAIL_WORK", "address": person.email}]),
-    }
-    if category_id is not None:
-        form["categoryId"] = str(category_id)
-    return form
+            ],
+            "contacts": [{"type": "EMAIL_WORK", "address": person.email}],
+            "categoryId": category_id,
+        }
+    )
 
 
 def journal_form(entry: Entry, context: Context, persons: Mapping[str, int]) -> dict[str, str]:
     """``journal/create.json``: a simple entry, or a collective one with ``items``."""
-    form = {"dateAdded": entry.day.isoformat(), "title": entry.title}
     if entry.lines:
-        items: list[dict[str, Any]] = []
-        for line in entry.lines:
-            item: dict[str, Any] = {"accountId": context.accounts[line.account]}
-            if line.debit is not None:
-                item["debit"] = _number(line.debit)
-            if line.credit is not None:
-                item["credit"] = _number(line.credit)
-            if line.associate is not None:
-                item["associateId"] = persons[line.associate]
-            if line.description is not None:
-                item["description"] = line.description
-            items.append(item)
-        form["items"] = _json(items)
-        return form
+        items = [
+            {
+                "accountId": context.accounts[line.account],
+                "debit": line.debit,
+                "credit": line.credit,
+                "associateId": None if line.associate is None else persons[line.associate],
+                "description": line.description,
+            }
+            for line in entry.lines
+        ]
+        return form_fields({"dateAdded": entry.day, "title": entry.title, "items": items})
     if entry.debit is None or entry.credit is None or entry.amount is None:
         raise ValueError(f"{entry.title}: a simple entry needs debit, credit and amount")
-    form["debitId"] = str(context.accounts[entry.debit])
-    form["creditId"] = str(context.accounts[entry.credit])
-    form["amount"] = _money(entry.amount)
-    if entry.tax is not None:
-        form["taxId"] = str(context.taxes[entry.tax])
-    if entry.associate is not None:
-        form["associateId"] = str(persons[entry.associate])
-    if entry.reference is not None:
-        form["reference"] = entry.reference
-    return form
+    return form_fields(
+        {
+            "dateAdded": entry.day,
+            "title": entry.title,
+            "debitId": context.accounts[entry.debit],
+            "creditId": context.accounts[entry.credit],
+            "amount": entry.amount,
+            "taxId": None if entry.tax is None else context.taxes[entry.tax],
+            "associateId": None if entry.associate is None else persons[entry.associate],
+            "reference": entry.reference,
+        }
+    )
 
 
 def order_form(order: Order, context: Context, persons: Mapping[str, int]) -> dict[str, str]:
@@ -1426,21 +1431,23 @@ def order_form(order: Order, context: Context, persons: Mapping[str, int]) -> di
             "accountId": context.accounts[item.account],
             "name": item.name,
             "description": item.description,
-            "quantity": _number(item.quantity),
-            "unitPrice": _number(item.unit_price),
+            "quantity": item.quantity,
+            "unitPrice": item.unit_price,
             "taxId": tax_id,
         }
         for item in order.items
     ]
-    return {
-        "associateId": str(persons[order.associate]),
-        "categoryId": str(context.order_categories[order.type]),
-        "date": order.day.isoformat(),
-        "nr": order.nr,
-        "description": order.description,
-        "language": "DE",
-        "items": _json(items),
-    }
+    return form_fields(
+        {
+            "associateId": persons[order.associate],
+            "categoryId": context.order_categories[order.type],
+            "date": order.day,
+            "nr": order.nr,
+            "description": order.description,
+            "language": "DE",
+            "items": items,
+        }
+    )
 
 
 def custom_field_form(field: CustomField) -> dict[str, str]:
@@ -1611,6 +1618,11 @@ def report_created(created: Counter[str]) -> None:
 # --- The plan ------------------------------------------------------------------------
 
 
+def _money(value: Decimal) -> str:
+    """An amount as the plan prints it, with two decimals; no write is encoded by it."""
+    return f"{value:.2f}"
+
+
 def plan_lines() -> list[str]:
     """The plan: counts per resource, then a compact table of every record."""
     customers = sum(person.role == "customer" for person in PERSONS)
@@ -1662,8 +1674,8 @@ def plan_lines() -> list[str]:
             f"{_money(order.net):>9}  {TAX_CODES[ORDER_TAX[order.type]]}"
         )
         for item in order.items:
-            quantity, price = _number(item.quantity), _money(item.unit_price)
-            out.append(f"      {item.account}  {quantity:>3} x {price:>7}  {item.name}")
+            price = _money(item.unit_price)
+            out.append(f"      {item.account}  {item.quantity:>3} x {price:>7}  {item.name}")
     return out
 
 
