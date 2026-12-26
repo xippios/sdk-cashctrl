@@ -16,12 +16,13 @@ upstream concept stays an upstream concept, and nothing is renamed or computed.
 
 These read models stay faithful, documented personal identifiers included: ``ssn`` and
 ``iban`` (``Person``, ``PersonDetail``, and ``JournalEntryDetail.associates``), a
-location's ``iban`` and ``qrIban`` (``Location``), and an order document's
+location's ``iban`` and ``qrIban`` (``Location``), those of the organisation's own bank
+accounts (``OrgBankAccount``), and an order document's
 ``orgIban``, ``orgQrIban`` and ``recipientIban`` (``OrderDocument``), and so does an
 order's ``hash`` (``OrderDetail``), a token as the recorder treats it. The projections
 tasks return leave those out (``PersonProjection``, ``PersonDetailProjection``,
-``JournalEntryDetailProjection``, ``LocationProjection``, ``OrderDocumentProjection``,
-``OrderDetailProjection``),
+``JournalEntryDetailProjection``, ``LocationProjection``, ``OrgBankAccountProjection``,
+``OrderDocumentProjection``, ``OrderDetailProjection``),
 as ``get_report_data`` drops them from its raw rows (``ReportData`` itself keeps what
 upstream sends), a write task does not echo one in ``meta.request`` and its preview
 shows one as ``REDACTED``, and fixtures never carry their values (sdk-core ADR-0017).
@@ -48,7 +49,9 @@ the demo organisation where they do not: the ledger, journal, person and order m
 the category, title, location and report models, the custom field and cost center
 models, whose records ``scripts/seed_demo.py --discovery`` created, and the order
 document, each answer with its probe in ``docs/upstream/OBSERVED.md``. The fields typed
-so are named in each model's docstring as typed from observation. Two demo
+so are named in each model's docstring as typed from observation. The model of a list whose
+recorded answer is empty comes from its create table alone, every field but ``id`` optional,
+as its docstring says (ADR-0001). Two demo
 organisations answered: the first, a copy of real books, since retired, and the
 synthetic one seeded by ``scripts/seed_demo.py``; the committed fixtures come from the
 synthetic one only. What those answers showed:
@@ -106,6 +109,7 @@ __all__ = [
     "Comparison",
     "ContactType",
     "CostCenter",
+    "CostCenterCategory",
     "Currency",
     "CustomField",
     "CustomFieldType",
@@ -141,6 +145,8 @@ __all__ = [
     "OrderItemInput",
     "OrderItemType",
     "OrderType",
+    "OrgBankAccount",
+    "OrgBankAccountProjection",
     "PaymentType",
     "Person",
     "PersonAddress",
@@ -159,6 +165,8 @@ __all__ = [
     "ReportData",
     "ReportFormat",
     "ReportTreeNode",
+    "Rounding",
+    "SequenceNumber",
     "ServicePeriodInput",
     "TaxCode",
     "TaxComponent",
@@ -1912,6 +1920,124 @@ class CostCenter(_AuditFields):
     attachments: list[JsonValue] = Field(default_factory=list)
     inactive: bool
     is_inactive: bool = Field(validation_alias="isInactive")
+
+
+class CostCenterCategory(UpstreamModel):
+    """One cost center category, an entry of ``account/costcenter/category/list.json``.
+
+    A group of cost centers (``docs/upstream/account.md``); the groups nest by ``parent_id``.
+    Its ``id`` is the ``category_id`` that a cost center carries and ``list_cost_centers``
+    takes. No record was observed, so it is typed from the table of
+    ``account/costcenter/category/create.json`` alone, every field but ``id`` optional
+    (ADR-0001): ``name`` (localised) and ``number`` (text, "Must be numeric. This is used for
+    sorting the categories.").
+    """
+
+    id: int
+    name: str | None = None
+    number: str | None = None
+    parent_id: int | None = Field(default=None, validation_alias="parentId")
+
+
+class _OrgBankAccountFields(UpstreamModel):
+    """The fields of an ``account/bank/list.json`` entry that ``OrgBankAccountProjection`` keeps."""
+
+    id: int
+    name: str | None = None
+    type: str | None = None
+    bic: str | None = None
+    account_id: int | None = Field(default=None, validation_alias="accountId")
+    currency_id: int | None = Field(default=None, validation_alias="currencyId")
+    qr_first_digits: JsonValue = Field(default=None, validation_alias="qrFirstDigits")
+    url: str | None = None
+    notes: str | None = None
+    is_inactive: bool | None = Field(default=None, validation_alias="isInactive")
+    attachments: list[JsonValue] | None = None
+
+
+class OrgBankAccount(_OrgBankAccountFields):
+    """One of the organisation's own bank accounts, an entry of ``account/bank/list.json``.
+
+    Named after upstream's ``orgBankAccountId``, the id's name on an order's document, since
+    ``BankAccount`` is a person's (``docs/upstream/account.md``, "Bank account"). Its ``id`` is
+    also a location's ``bank_account_id``. No record was observed, so it is typed from the table
+    of ``account/bank/create.json`` alone, every field but ``id`` optional (ADR-0001): ``name``
+    (localised), ``type`` (``DEFAULT``, ``ORDER``, ``SALARY``, ``HISTORICAL``, ``OTHER``; a
+    string), ``bic``, ``account_id`` (the account of the chart that it is linked to),
+    ``currency_id``, ``url`` (the bank's e-banking portal), ``notes`` (HTML), ``is_inactive``,
+    ``attachments`` (documented as a list of ``{fileId}``, its items kept as sent), ``iban`` and
+    ``qr_iban``. ``qr_first_digits``, "The first few digits of the Swiss QR reference", is
+    documented as a NUMBER and kept as sent, since a number would lose a leading zero. The
+    list documents ``fiscalPeriodId``, "from which we retrieve the balances", but no field for a
+    balance, so none is modelled.
+
+    This read model stays faithful; ``list_bank_accounts`` returns ``OrgBankAccountProjection``,
+    which leaves out ``iban`` and ``qr_iban`` (sdk-core ADR-0017).
+    """
+
+    iban: str | None = None
+    qr_iban: str | None = Field(default=None, validation_alias="qrIban")
+
+
+class OrgBankAccountProjection(_OrgBankAccountFields):
+    """An ``account/bank/list.json`` entry without ``iban`` and ``qr_iban``.
+
+    What ``list_bank_accounts`` returns (sdk-core ADR-0017): every field of ``OrgBankAccount``
+    but those two, under the same names.
+    """
+
+
+class Rounding(UpstreamModel):
+    """One rounding, an entry of ``rounding/list.json`` (``docs/upstream/common.md``).
+
+    A way to round the grand total of an order. Its ``id`` is the ``rounding_id`` of
+    ``create_order`` and ``update_order``. No record was observed, so it is typed from the table
+    of ``rounding/create.json`` alone, every field but ``id`` optional (ADR-0001): ``name``
+    (localised), ``rounding`` (the amount, "0.05 to round to five cents"), ``mode`` (``UP``,
+    ``DOWN``, ``CEILING``, ``FLOOR``, ``HALF_UP``, the default, ``HALF_DOWN``, ``HALF_EVEN``,
+    ``UNNECESSARY``; a string) and ``account_id``, the account that the difference is booked to.
+    """
+
+    id: int
+    name: str | None = None
+    rounding: Decimal | None = None
+    mode: str | None = None
+    account_id: int | None = Field(default=None, validation_alias="accountId")
+
+
+class SequenceNumber(UpstreamModel):
+    """One sequence number, an entry of ``sequencenumber/list.json`` (``docs/upstream/common.md``).
+
+    A sequence that generates the ``nr`` of orders, persons and articles and the ``reference`` of
+    journal entries. Its ``id`` is the ``sequence_number_id`` of the write tasks. No record was
+    observed, so it is typed from the table of ``sequencenumber/create.json`` alone, every field
+    but ``id`` optional (ADR-0001): ``name`` (localised); ``pattern``, text and variables such as
+    ``RE-$y$m$d$nd``; the ``current_*_number`` of the four counters (``$nd`` daily, ``$nm``
+    monthly, ``$ny`` yearly, ``$nn`` never reset); the digits each counter and the day, month and
+    year are written with; and ``is_skip_existing``, whether a number in use is skipped.
+    """
+
+    id: int
+    name: str | None = None
+    pattern: str | None = None
+    current_daily_number: int | None = Field(default=None, validation_alias="currentDailyNumber")
+    current_monthly_number: int | None = Field(
+        default=None, validation_alias="currentMonthlyNumber"
+    )
+    current_yearly_number: int | None = Field(default=None, validation_alias="currentYearlyNumber")
+    current_infinite_number: int | None = Field(
+        default=None, validation_alias="currentInfiniteNumber"
+    )
+    daily_number_digits: int | None = Field(default=None, validation_alias="dailyNumberDigits")
+    monthly_number_digits: int | None = Field(default=None, validation_alias="monthlyNumberDigits")
+    yearly_number_digits: int | None = Field(default=None, validation_alias="yearlyNumberDigits")
+    infinite_number_digits: int | None = Field(
+        default=None, validation_alias="infiniteNumberDigits"
+    )
+    day_digits: int | None = Field(default=None, validation_alias="dayDigits")
+    month_digits: int | None = Field(default=None, validation_alias="monthDigits")
+    year_digits: int | None = Field(default=None, validation_alias="yearDigits")
+    is_skip_existing: bool | None = Field(default=None, validation_alias="isSkipExisting")
 
 
 class _LocationFields(_AuditFields):
