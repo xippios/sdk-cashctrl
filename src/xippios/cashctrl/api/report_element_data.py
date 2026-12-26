@@ -28,6 +28,7 @@ def report_element_data_params(
     *,
     end_date: date | None = None,
     fiscal_period: int | None = None,
+    lang: str | None = None,
     language: str | None = None,
     sort: str | None = None,
     start_date: date | None = None,
@@ -44,6 +45,7 @@ def report_element_data_params(
             "language": language,
             "sort": sort,
             "startDate": None if start_date is None else start_date.isoformat(),
+            "lang": lang,
         }
     )
 
@@ -54,6 +56,7 @@ async def report_element_data(
     *,
     end_date: date | None = None,
     fiscal_period: int | None = None,
+    lang: str | None = None,
     language: str | None = None,
     sort: str | None = None,
     start_date: date | None = None,
@@ -66,6 +69,7 @@ async def report_element_data(
         end_date: ``endDate``, the last day of the report period.
         fiscal_period: ``fiscalPeriod``, a fiscal period's id; upstream derives the
             start and end date from it, overriding ``startDate`` and ``endDate``.
+        lang: ``lang``, the request's language, e.g. ``"de"``; not sent when ``None``.
         language: ``language``, the language of the report.
         sort: ``sort``, the column to sort the list by.
         start_date: ``startDate``, the first day of the report period.
@@ -74,6 +78,7 @@ async def report_element_data(
         element_id,
         end_date=end_date,
         fiscal_period=fiscal_period,
+        lang=lang,
         language=language,
         sort=sort,
         start_date=start_date,

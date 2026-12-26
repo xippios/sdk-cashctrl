@@ -8,24 +8,26 @@ and ``"success": false``, which ``_client.classify`` raises as ``NotFoundError``
 from xippios.core import Answer
 
 from xippios.cashctrl._client import client_for
+from xippios.cashctrl.api._params import present
 from xippios.cashctrl.models import AccountDetail, ReadResponse
 
 __all__ = ["account_read"]
 
 
-async def account_read(org: str, id: int) -> Answer[AccountDetail]:
+async def account_read(org: str, id: int, *, lang: str | None = None) -> Answer[AccountDetail]:
     """Call ``account/read.json`` for organisation ``org`` and return the account.
 
     Args:
         org: A declared organisation, e.g. ``"demo"``.
         id: ``id``, the account's id (not its number).
+        lang: ``lang``, the request's language, e.g. ``"de"``; not sent when ``None``.
 
     Raises:
         NotFoundError: No account has this id.
     """
     answer = await client_for(org).get_answer(
         "/account/read.json",
-        params={"id": id},
+        params=present({"id": id, "lang": lang}),
         parse=ReadResponse[AccountDetail],
         endpoint="account/read.json",
     )

@@ -26,6 +26,7 @@ def person_list_params(
     category_id: int | None = None,
     dir: Direction | None = None,
     filter: Sequence[Filter] | None = None,
+    lang: str | None = None,
     limit: int | None = None,
     only_active: bool | None = None,
     only_customers: bool | None = None,
@@ -66,6 +67,7 @@ def person_list_params(
             "sort": sort,
             "start": start,
             "limit": limit,
+            "lang": lang,
         }
     )
 
@@ -76,6 +78,7 @@ async def person_list(
     category_id: int | None = None,
     dir: Direction | None = None,
     filter: Sequence[Filter] | None = None,
+    lang: str | None = None,
     limit: int | None = None,
     only_active: bool | None = None,
     only_customers: bool | None = None,
@@ -98,6 +101,7 @@ async def person_list(
         category_id: ``categoryId``, a person category.
         dir: ``dir``, ``ASC`` or ``DESC``; upstream's default is ``ASC``.
         filter: ``filter``, sent as a JSON array; all filters must match.
+        lang: ``lang``, the request's language, e.g. ``"de"``; not sent when ``None``.
         limit: ``limit``, the number of entries; upstream's default is 100.
         only_active: ``onlyActive``; upstream's default is false.
         only_customers: ``onlyCustomers``; upstream's default is false.
@@ -117,6 +121,7 @@ async def person_list(
         category_id=category_id,
         dir=dir,
         filter=filter,
+        lang=lang,
         limit=limit,
         only_active=only_active,
         only_customers=only_customers,

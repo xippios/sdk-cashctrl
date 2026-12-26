@@ -20,20 +20,23 @@ from xippios.cashctrl.models import FiscalPeriod, ReadResponse
 __all__ = ["fiscalperiod_read"]
 
 
-async def fiscalperiod_read(org: str, id: int | None = None) -> Answer[FiscalPeriod]:
+async def fiscalperiod_read(
+    org: str, id: int | None = None, *, lang: str | None = None
+) -> Answer[FiscalPeriod]:
     """Call ``fiscalperiod/read.json`` for organisation ``org`` and return the period.
 
     Args:
         org: A declared organisation, e.g. ``"demo"``.
         id: ``id``, the fiscal period's id; left out, upstream reads the API user's
             current fiscal period.
+        lang: ``lang``, the request's language, e.g. ``"de"``; not sent when ``None``.
 
     Raises:
         NotFoundError: No fiscal period has this id.
     """
     answer = await client_for(org).get_answer(
         "/fiscalperiod/read.json",
-        params=present({"id": id}),
+        params=present({"id": id, "lang": lang}),
         parse=ReadResponse[FiscalPeriod],
         endpoint="fiscalperiod/read.json",
     )

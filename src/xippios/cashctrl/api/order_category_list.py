@@ -21,14 +21,21 @@ __all__ = ["order_category_list", "order_category_list_params"]
 
 
 def order_category_list_params(
-    *, fiscal_period_id: int | None = None, type: OrderType | None = None
+    *,
+    fiscal_period_id: int | None = None,
+    lang: str | None = None,
+    type: OrderType | None = None,
 ) -> dict[str, str | int]:
     """The query parameters of ``order/category/list.json``; ``None`` is not sent."""
-    return present({"fiscalPeriodId": fiscal_period_id, "type": type})
+    return present({"fiscalPeriodId": fiscal_period_id, "type": type, "lang": lang})
 
 
 async def order_category_list(
-    org: str, *, fiscal_period_id: int | None = None, type: OrderType | None = None
+    org: str,
+    *,
+    fiscal_period_id: int | None = None,
+    lang: str | None = None,
+    type: OrderType | None = None,
 ) -> Answer[ListResponse[OrderCategory]]:
     """Call ``order/category/list.json`` for organisation ``org``.
 
@@ -36,9 +43,10 @@ async def order_category_list(
         org: A declared organisation, e.g. ``"demo"``.
         fiscal_period_id: ``fiscalPeriodId``, the period the order counts come from; the
             current fiscal period when not sent.
+        lang: ``lang``, the request's language, e.g. ``"de"``; not sent when ``None``.
         type: ``type``, ``SALES`` or ``PURCHASE``; upstream's default is ``SALES``.
     """
-    params = order_category_list_params(fiscal_period_id=fiscal_period_id, type=type)
+    params = order_category_list_params(fiscal_period_id=fiscal_period_id, lang=lang, type=type)
     return await client_for(org).get_answer(
         "/order/category/list.json",
         params=params,
