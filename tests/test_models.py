@@ -10,6 +10,7 @@ one of these models writes the file again, and its diff names the fields that ch
     uv run python tests/test_models.py
 """
 
+import inspect
 import json
 from pathlib import Path
 from typing import Any
@@ -110,6 +111,20 @@ def test_a_record_is_sent_with_its_keys_in_the_order_of_the_fields(
         record = record[step]
     sent = json.loads(model_named(name).model_validate(record).model_dump_json())
     assert list(sent) == PINS[name]["fields"]
+
+
+def test_one_class_declares_the_audit_fields() -> None:
+    """A model that holds the four takes them from ``_AuditFields`` and declares none itself.
+
+    ``HistoryEntry`` holds the first two alone, as upstream sends no other, so ``last_updated_by``
+    tells the models that hold all four.
+    """
+    declaring = [
+        name
+        for name, model in vars(models).items()
+        if isinstance(model, type) and "last_updated_by" in inspect.get_annotations(model)
+    ]
+    assert declaring == ["_AuditFields"]
 
 
 def test_the_person_files_columns_follow_the_order_of_the_fields() -> None:
