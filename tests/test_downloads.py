@@ -431,9 +431,9 @@ def test_an_export_takes_its_lists_parameters_and_columns(
 ) -> None:
     """The snapshot documents each export as its ``list.json`` plus ``columns``."""
     export, listing, _ = case
-    exported = set(inspect.signature(export).parameters) - {"format", "dest", "columns", "lang"}
+    exported = set(inspect.signature(export).parameters) - {"format", "dest", "columns"}
     assert exported == set(inspect.signature(listing).parameters)
-    assert set(EVERY_FILTER[name]) == exported - {"org"}
+    assert set(EVERY_FILTER[name]) == exported - {"org", "lang"}
 
 
 @pytest.mark.parametrize(("name", "case"), EXPORTS.items(), ids=EXPORTS.keys())
@@ -977,6 +977,7 @@ def test_a_report_file_takes_and_sends_the_parameters_of_get_report_data(
 ) -> None:
     """``download.pdf`` and ``download.xlsx`` document the parameters of ``data.json``.
 
+    A report file takes ``language`` alone, where the report's data takes ``lang`` as well.
     The report is the recorded balance sheet, served for a request with other parameters in
     a test that asserts only what was sent (conventions §10, kind 3).
     """
@@ -994,7 +995,7 @@ def test_a_report_file_takes_and_sends_the_parameters_of_get_report_data(
     assert sent_query(route) == sent_query(data)
     assert result.meta.request["startDate"] == "2025-01-01"
     downloaded = set(inspect.signature(tasks.download_report).parameters) - {"format", "dest"}
-    assert downloaded == set(inspect.signature(tasks.get_report_data).parameters)
+    assert downloaded == set(inspect.signature(tasks.get_report_data).parameters) - {"lang"}
     collection = set(inspect.signature(tasks.download_report_collection).parameters)
     assert collection == downloaded - {"element_id"} | {"collection_id", "format", "dest"}
 

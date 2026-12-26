@@ -135,7 +135,9 @@ settlement's XML, two likewise, the persons' vCards and the order's ZIP; twenty-
 upstream answers the VAT settlement's XML with the server error it answered before
 (``docs/upstream/OBSERVED.md``), which the client tries four times. The order test lists its
 marked order once more after the create, created with ``due_days``, for the due date its row
-holds, which adds one (https://github.com/xippios/sdk-cashctrl/issues/201).
+holds, which adds one (https://github.com/xippios/sdk-cashctrl/issues/201), and
+``test_get_account_refuses_an_unknown_id_asked_in_german``, a read with ``lang``, adds one
+(https://github.com/xippios/sdk-cashctrl/issues/188).
 """
 
 import csv
@@ -261,6 +263,12 @@ async def test_get_account(demo_org: str) -> None:
     (listed,) = (await tasks.list_accounts_async(demo_org, filter=[number])).data
     result = await tasks.get_account_async(demo_org, listed.id)
     assert (result.data.id, result.data.number) == (listed.id, "1020")
+
+
+async def test_get_account_refuses_an_unknown_id_asked_in_german(demo_org: str) -> None:
+    # One read with lang, one request: the id tells the refusal, in whatever language it comes.
+    with pytest.raises(NotFoundError):
+        await tasks.get_account_async(demo_org, 999999999, lang="de")
 
 
 async def test_list_journal_entries(demo_org: str, fiscal_periods: dict[str, int]) -> None:
