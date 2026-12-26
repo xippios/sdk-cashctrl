@@ -266,8 +266,8 @@ async def test_get_account(demo_org: str) -> None:
 
 
 async def test_get_account_refuses_an_unknown_id_asked_in_german(demo_org: str) -> None:
-    # One read with lang, one request: the id tells the refusal, in whatever language it comes.
-    with pytest.raises(NotFoundError):
+    # One read with lang, one request: upstream's fixed text for any account, no record's data.
+    with pytest.raises(NotFoundError, match="Dieses Konto existiert nicht"):
         await tasks.get_account_async(demo_org, 999999999, lang="de")
 
 

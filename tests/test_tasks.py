@@ -5082,3 +5082,83 @@ def test_a_walk_sends_lang_with_every_page(
         ("10", "it"),
     ]
     assert result.meta.request == {"org": DEMO, "fiscalPeriodId": 2, "start": 0, "lang": "it"}
+
+
+@pytest.mark.parametrize(
+    ("case", "lang", "message"),
+    [
+        ("unknown_id", None, "This account does not exist."),
+        ("unknown_id_lang_de", "de", "Dieses Konto existiert nicht."),
+    ],
+)
+def test_an_unknown_account_is_refused_in_german_with_lang_de_and_in_english_without(
+    replay_fixture: ReplayFixture,
+    fixtures_dir: Path,
+    case: str,
+    lang: models.Lang | None,
+    message: str,
+) -> None:
+    """The refusal of one unknown id, each answer recorded for the query sent here. It is a
+    ``NotFoundError`` in both languages, told by the request and not by the text."""
+    route = replay_fixture("account_read", case)
+    with pytest.raises(NotFoundError, match=re.escape(message)):
+        tasks.get_account(DEMO, 999999999, lang=lang)
+    assert sent_query(route) == recorded_query(recorded(fixtures_dir, "account_read", case))
+
+
+def leaves(
+    value: JsonValue, path: tuple[str | int, ...] = ()
+) -> Iterator[tuple[tuple[str | int, ...], JsonValue]]:
+    """Every value of a JSON tree that is no object and no array, with its path."""
+    if isinstance(value, dict):
+        for key, child in value.items():
+            yield from leaves(child, (*path, key))
+    elif isinstance(value, list):
+        for index, child in enumerate(value):
+            yield from leaves(child, (*path, index))
+    else:
+        yield path, value
+
+
+@pytest.mark.usefixtures("periods")
+def test_the_balance_sheet_comes_in_german_with_lang_de_and_in_english_without(
+    replay_fixture: ReplayFixture, fixtures_dir: Path
+) -> None:
+    """Every row's text and the titles of three columns differ, and nothing else does.
+
+    One report of one period, each answer recorded for the query sent here: ``lang`` turns the
+    texts, an account's name among them, and the way a title writes its date, and leaves every
+    key, id and amount as it was.
+    """
+    replay_fixture("report_tree", "default")
+    reports: dict[str, dict[tuple[str | int, ...], JsonValue]] = {}
+    cases: list[tuple[str, models.Lang | None]] = [
+        ("balance_fp2025", None),
+        ("balance_fp2025_lang_de", "de"),
+    ]
+    for case, lang in cases:
+        route = replay_fixture("report_element_data", case)
+        result = tasks.get_report_data(DEMO, 1, fiscal_period=FP2025, lang=lang)
+        sent = recorded_query(recorded(fixtures_dir, "report_element_data", case))
+        assert sent_query(route) == sent
+        assert sent.get("lang") == lang
+        reports[case] = dict(leaves(result.data.model_dump()))
+    english, german = reports.values()
+    assert english.keys() == german.keys()
+    changed = {path for path, text in english.items() if german[path] != text}
+    texts = {path for path in english if path[0] == "data" and path[-1] == "text"}
+    titles = {
+        ("properties", "columns", column, name)
+        for column in range(3)
+        for name in ("title", "defaultTitle", "menuTitle")
+    }
+    assert len(texts) == 25
+    assert changed == texts | titles
+    bank = ("data", 0, "data", 0, "data", 0, "data", 0, "text")
+    assert (english[bank], german[bank]) == ("1020 Bank account", "1020 Bank")
+    assert [german["properties", "columns", column, "title"] for column in range(4)] == [
+        "Bezeichnung",
+        "01.01.2025",
+        "31.12.2025 (II)",
+        "±%",
+    ], "in English: Label, 01/01/2025, 31/12/2025 (II) and ±%"
