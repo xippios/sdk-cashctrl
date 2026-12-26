@@ -115,12 +115,13 @@ The models type the fields no parameter table describes from the recorded answer
 model's docstring names them: the balances of `account/list.json` and its `accountClass`, a
 tax code's components and rates, a journal entry's `rows` with their `fc*`, `ac*` and `dc*`
 amounts, an order's items with `baseValue` and `taxCalcType`, a person's derived names, the
-order categories with their statuses and book templates, the discovery lists' records and an
-order document's fields. A field only ever seen as `null` or `[]` is kept as upstream sends
-it, but for five times, only seen `null` too: an order's `sent`, `downloaded` and
-`dateReceived`, an order document's `dateReceived` and a journal entry's `imported` are read
-as a time where upstream's text reads as one, and kept as sent where it does not, a number
-or a text of one included.
+order categories with their statuses and book templates, the discovery lists' records, a
+sequence number's `currentValue` and `lastIncrement`, and an order document's fields. A
+field only ever seen as `null` or `[]` is kept as upstream sends it, but for five times,
+only seen `null` too: an order's `sent`, `downloaded` and `dateReceived`, an order
+document's `dateReceived` and a journal entry's `imported` are read as a time where
+upstream's text reads as one, and kept as sent where it does not, a number or a text of one
+included.
 
 Probe: 2026-10-23, 2026-10-24, 2026-10-27, 2026-10-28 and 2026-10-29, `GET account/list.json`,
 `GET tax/list.json`, `GET journal/read.json`, `GET order/read.json`,
@@ -134,21 +135,38 @@ Probe: 2026-10-23, 2026-10-24, 2026-10-27, 2026-10-28 and 2026-10-29, `GET accou
 
 ### The default lists of a new organisation
 
-The lists of an organisation's defaults answer every record at once: `account/category/list.json`
-38 categories, CashCtrl's default chart, flat, each with its `parentId`;
-`person/category/list.json` the four default categories and `person/title/list.json` the
-three default titles; `order/category/list.json` without `type` the six default sales
-categories, `total` equal to the records; and `location/list.json` the one location created
-in the app. `account/category/tree.json` answers the same 38 categories nested, with display
-fields alone and without the list's `accountClass` and `fullName`.
+The lists of an organisation's defaults answer every record at once:
+`account/category/list.json` 38 categories, CashCtrl's default chart, flat, each with its
+`parentId`; `person/category/list.json` the four default categories and
+`person/title/list.json` the three default titles; `order/category/list.json` without `type`
+the six default sales categories, `total` equal to the records; `rounding/list.json` two
+roundings, to 0.05 and to 1.00, and `sequencenumber/list.json` 17 sequences, each
+`createdBy` `SYSTEM` in the minute of the person categories; and `location/list.json` the
+one location created in the app. `account/category/tree.json` answers the same 38 categories
+nested, with display fields alone and without the list's `accountClass` and `fullName`.
 
-Probe: 2026-10-24 and 2026-10-27, `GET account/category/list.json`,
-`GET person/category/list.json`, `GET person/title/list.json`, `GET order/category/list.json`
-and `GET location/list.json`; samples `tests/fixtures/account_category_list/default.json`,
+Probe: 2026-10-24, 2026-10-27 and 2026-12-26, `GET account/category/list.json`,
+`GET person/category/list.json`, `GET person/title/list.json`,
+`GET order/category/list.json`, `GET location/list.json`, `GET rounding/list.json` and
+`GET sequencenumber/list.json`; samples `tests/fixtures/account_category_list/default.json`,
 `tests/fixtures/person_category_list/default.json`,
-`tests/fixtures/person_title_list/default.json`, `tests/fixtures/order_category_list/default.json`,
-recorded 2026-10-24, and `tests/fixtures/location_list/default.json`. The tree, of
+`tests/fixtures/person_title_list/default.json`,
+`tests/fixtures/order_category_list/default.json`, recorded 2026-10-24,
+`tests/fixtures/location_list/default.json`, and `tests/fixtures/rounding_list/default.json`
+and `tests/fixtures/sequencenumber_list/default.json`, recorded 2026-12-26. The tree, of
 `GET account/category/tree.json` on 2026-10-27, kept no answer.
+
+### A sequence number's `currentValue` is its pattern filled in
+
+`sequencenumber/list.json` sends `currentValue`, `value` and `text` alike, the `pattern` filled
+in for the day of the request: `RE-2612261` for `RE-$y$m$d$nd` on 2026-12-26, `yearDigits` 2.
+The persons' sequence, `P-$nn`, stood at `P-00011` with `currentInfiniteNumber` 11, while the
+persons listed held `P-00001` to `P-00010`, so the value reads as the number given next.
+`skipExisting` and `isSkipExisting` come in every record, equal.
+
+Probe: 2026-12-26, `GET sequencenumber/list.json`; sample
+`tests/fixtures/sequencenumber_list/default.json`, beside the persons of
+`GET person/list.json`, `tests/fixtures/person_list/default.json`, recorded 2026-10-23.
 
 ### An order's read sends `hash`
 
@@ -329,16 +347,17 @@ Probe: 2026-12-04, `GET order/list.json` with `fiscalPeriodId=1` and each of the
 
 `account/list.json`, `order/list.json`, `order/category/list.json` and
 `account/costcenter/list.json` answer a `fiscalPeriodId` no period has, and
-`report/element/data.json` a `fiscalPeriod` no period has, without a refusal, each as without
-a period, for the API user's current one: account 1020 with `endAmount` 101230, its balance
-at the end of 2025; no order, as 2025 holds none; the categories and the cost centre as
-listed without a period; the balance sheet with its columns titled `01/01/2025` and
+`report/element/data.json` a `fiscalPeriod` no period has, without a refusal, each as
+without a period, for the API user's current one: account 1020 with `endAmount` 101230, its
+balance at the end of 2025; no order, as 2025 holds none; the categories and the cost centre
+as listed without a period; the balance sheet with its columns titled `01/01/2025` and
 `31/12/2025 (II)`. `report/element/download.pdf` and `report/collection/download.pdf` serve
 one a PDF at HTTP 200, with no error, which does not show its period. So every task that
 takes a fiscal period reads the fiscal periods first and refuses an id they lack. The list
 files, `journal/list.csv`, `account/list.csv` and `order/list.csv`, were not sent one, since
 the recorder records no list file: no probe showed the files' own answer, and their tasks
-refuse such an id as their lists do.
+refuse such an id as their lists do. Nor was `account/bank/list.json`, whose task refuses
+such an id likewise.
 
 Probe: 2026-12-18, `GET account/list.json?fiscalPeriodId=999999999` with `filter` on number
 1020, `GET order/list.json?fiscalPeriodId=999999999&start=0&limit=5`,
@@ -398,6 +417,17 @@ Probe: 2026-10-27 and 2026-10-28, `GET account/costcenter/list.json` and
 `tests/fixtures/customfield_list/person.json`, each with its one record. The empty answers,
 of `GET account/costcenter/list.json` and `GET customfield/list.json?type=PERSON` on
 2026-10-27, kept no answer.
+
+### The lists the demo organisation leaves empty
+
+`account/costcenter/category/list.json` and `account/bank/list.json` answer
+`{"total": 0, "data": []}`: the demo organisation holds no cost center category and no bank
+account of its own. So no answer shows the fields of either, and their models hold those of
+the create tables (`docs/adr/0001-the-type-of-a-list-task-whose-recorded-answer-is-empty.md`).
+
+Probe: 2026-12-26, `GET account/costcenter/category/list.json` and `GET account/bank/list.json`;
+samples `tests/fixtures/account_costcenter_category_list/default.json` and
+`tests/fixtures/account_bank_list/default.json`.
 
 ## Refusals
 
