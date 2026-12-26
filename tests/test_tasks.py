@@ -4248,6 +4248,9 @@ def test_every_cap_names_a_task_and_only_parameters_it_takes() -> None:
     for name, cap in tasks.MCP_CAPS.items():
         named = set(re.findall(r"[a-z]+(?:_[a-z]+)*", cap.note or "")) & every_parameter
         assert named <= set(inspect.signature(getattr(tasks, name)).parameters), name
+    assert {"query", "filter", "only_active", "only_notes"} <= set(
+        re.findall(r"[a-z]+(?:_[a-z]+)*", tasks.MCP_CAPS["list_bank_accounts"].note or "")
+    )
     assert {"query", "filter", "category_id", "only_active"} <= set(
         re.findall(r"[a-z]+(?:_[a-z]+)*", tasks.MCP_CAPS["list_cost_centers"].note or "")
     )
