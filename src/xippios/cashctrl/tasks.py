@@ -220,6 +220,9 @@ MCP_CAPS: Mapping[str, ResultCap] = {
         max_bytes=393_216,
         note="narrow the chart with query, filter, category_id or only_active to see the rest",
     ),
+    "list_bank_accounts": ResultCap(
+        note="narrow the list with query, filter, only_active or only_notes to see the rest"
+    ),
     "list_cost_centers": ResultCap(
         note="narrow the list with query, filter, category_id or only_active to see the rest"
     ),
@@ -252,10 +255,10 @@ the cap cuts those rows of one over its bound, keeps ``total`` and ``properties`
 and adds the note. The demo organisation's balance sheet of 2025, 25 rows with
 its totals, is about 17 KB, some 650 bytes a row, so 64 KB holds a report of about 100
 rows and 128 KB one of about 200; the note names the period parameters (a raised bound
-for a tool that is no reference list). ``list_cost_centers`` keeps the default
-bound and names its filters, and so does ``list_history``, whose whole log may hold far
-more than the bound: a cut is resumed at ``start`` (sdk-core ADR-0038, decision 3), or
-narrowed to one record's history.
+for a tool that is no reference list). ``list_bank_accounts`` and ``list_cost_centers``
+keep the default bound and name their filters, and so does ``list_history``, whose whole
+log may hold far more than the bound: a cut is resumed at ``start`` (sdk-core ADR-0038,
+decision 3), or narrowed to one record's history.
 """
 
 MCP_INSTRUCTIONS = (

@@ -123,14 +123,15 @@ document's `dateReceived` and a journal entry's `imported` are read as a time wh
 upstream's text reads as one, and kept as sent where it does not, a number or a text of one
 included.
 
-Probe: 2026-10-23, 2026-10-24, 2026-10-27, 2026-10-28 and 2026-10-29, `GET account/list.json`,
-`GET tax/list.json`, `GET journal/read.json`, `GET order/read.json`,
-`GET order/category/list.json`, `GET person/category/list.json` and
-`GET order/document/read.json`; samples
+Probe: 2026-10-23, 2026-10-24, 2026-10-27, 2026-10-28, 2026-10-29 and 2026-12-26,
+`GET account/list.json`, `GET tax/list.json`, `GET journal/read.json`, `GET order/read.json`,
+`GET order/category/list.json`, `GET person/category/list.json`,
+`GET sequencenumber/list.json` and `GET order/document/read.json`; samples
 `tests/fixtures/account_list/only_active_finanz.json`, `tests/fixtures/tax_list/default.json`,
 `tests/fixtures/journal_read/collective.json`, `tests/fixtures/order_read/by_id.json`,
 `tests/fixtures/order_category_list/default.json`, recorded 2026-10-24,
-`tests/fixtures/person_category_list/default.json` and
+`tests/fixtures/person_category_list/default.json`,
+`tests/fixtures/sequencenumber_list/default.json`, recorded 2026-12-26, and
 `tests/fixtures/order_document_read/by_id.json`, recorded 2026-10-28 UTC, 2026-10-29 CET.
 
 ### The default lists of a new organisation

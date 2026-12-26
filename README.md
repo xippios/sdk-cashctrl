@@ -120,11 +120,11 @@ organisation;
 `--org`, a server serves every declared organisation and the agent picks one per call,
 after `cashctrl_list_organisations` has named them. Its tools are read-only and named
 `cashctrl_<verb>_<noun>`. Results are capped at 200 rows or 64 KB with a note on how to
-narrow the query (`cashctrl_list_cost_centers` and `cashctrl_list_history` name their
-filters, and a paged list says where to resume); `cashctrl_list_custom_fields` at 500
-rows or 128 KB, `cashctrl_get_report_data` at 128 KB and `cashctrl_list_accounts` at 400
-rows or 384 KB, a chart of 300 accounts, since an agent needs them whole. `--http` serves
-streamable HTTP instead of stdio.
+narrow the query (`cashctrl_list_bank_accounts`, `cashctrl_list_cost_centers` and
+`cashctrl_list_history` name their filters, and a paged list says where to resume);
+`cashctrl_list_custom_fields` at 500 rows or 128 KB, `cashctrl_get_report_data` at 128 KB
+and `cashctrl_list_accounts` at 400 rows or 384 KB, a chart of 300 accounts, since an agent
+needs them whole. `--http` serves streamable HTTP instead of stdio.
 
 Write tools run in a separate server, `xippios-cashctrl-mcp-write` (see Write tools
 below); every write tool previews its change unless called with `confirm=true`. It
