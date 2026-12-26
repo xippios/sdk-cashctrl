@@ -1136,6 +1136,36 @@ def test_a_task_carries_its_answers_time(
     assert one.meta.retrieved_at == times[10].replace(tzinfo=UTC), "the one page's"
 
 
+UNFILTERED_LISTS: dict[str, Callable[[str], Result[typing.Any]]] = {
+    "account_category_list": tasks.list_account_categories,
+    "currency_list": tasks.list_currencies,
+    "fiscalperiod_list": tasks.list_fiscal_periods,
+    "location_list": tasks.list_locations,
+    "person_category_list": tasks.list_person_categories,
+    "person_title_list": tasks.list_person_titles,
+    "tax_list": tasks.list_tax_codes,
+}
+"""The wrapper of each list task that takes ``org`` alone."""
+
+
+@pytest.mark.parametrize(("wrapper", "task"), UNFILTERED_LISTS.items(), ids=UNFILTERED_LISTS)
+def test_a_list_that_takes_org_alone_carries_its_answers_time(
+    wrapper: str, task: Callable[[str], Result[typing.Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``meta.retrieved_at`` is the client's time of the one answer (conventions §4).
+
+    The wrapper is replaced by one that answers an empty list with a time of its own, an
+    input of the test, not an answer from CashCtrl.
+    """
+    answered = datetime(2026, 11, 24, 9, 0, 2, tzinfo=UTC)
+
+    async def fetch(org: str, **_: object) -> Answer[models.ListResponse[JsonValue]]:
+        return Answer(models.ListResponse[JsonValue](total=0, data=[]), answered)
+
+    monkeypatch.setattr(api, wrapper, fetch)
+    assert task(DEMO).meta.retrieved_at == answered
+
+
 @pytest.mark.anyio
 @pytest.mark.usefixtures("periods")
 async def test_list_journal_entries_as_a_tool(
