@@ -71,7 +71,7 @@ import json
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any, TypeGuard, get_args
+from typing import Any, get_args
 
 from pydantic import BaseModel, JsonValue, ValidationError
 from xippios.core import REDACTED, InvalidRequestError, Result, sync
@@ -115,6 +115,7 @@ from xippios.cashctrl.tasks import (
     _meta,
     _order_detail,
     _person_detail,
+    _whole,
 )
 
 __all__ = [
@@ -237,10 +238,6 @@ def _performed[T](
     result = WriteResult(insert_id=answer.insert_id, message=answer.message)
     meta = _meta(org, endpoint, _shown(payload), retrieved_at=None)
     return Result[WritePreview[T] | WriteResult](data=result, meta=meta)
-
-
-def _whole(value: object) -> TypeGuard[int]:
-    return isinstance(value, int) and not isinstance(value, bool)
 
 
 def _check_id(id: object) -> int:
