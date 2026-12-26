@@ -583,6 +583,20 @@ def _check_list_arguments(
     return filters
 
 
+async def _unfiltered_list[T](
+    org: str, endpoint: str, fetch: Callable[[str], Awaitable[Answer[ListResponse[T]]]]
+) -> Result[list[T]]:
+    """The result of a list task that takes ``org`` alone: every record, in one request.
+
+    ``fetch`` is the wrapper of ``endpoint``. A task that leaves a field out of its records
+    projects what comes back, as ``list_locations`` does.
+    """
+    answer = await fetch(org)
+    response = answer.payload
+    meta = _meta(org, endpoint, {}, total=response.total, retrieved_at=answer.retrieved_at)
+    return Result(data=response.data, meta=meta)
+
+
 async def list_fiscal_periods_async(org: str) -> Result[list[FiscalPeriod]]:
     """List an organisation's fiscal periods, with their dates and which one is current.
 
@@ -595,12 +609,7 @@ async def list_fiscal_periods_async(org: str) -> Result[list[FiscalPeriod]]:
     Args:
         org: A declared organisation name, e.g. ``demo``.
     """
-    answer = await api.fiscalperiod_list(org)
-    response = answer.payload
-    meta = _meta(
-        org, "fiscalperiod/list.json", {}, total=response.total, retrieved_at=answer.retrieved_at
-    )
-    return Result(data=response.data, meta=meta)
+    return await _unfiltered_list(org, "fiscalperiod/list.json", api.fiscalperiod_list)
 
 
 async def get_fiscal_period_async(org: str, id: int | None = None) -> Result[FiscalPeriod]:
@@ -648,12 +657,7 @@ async def list_currencies_async(org: str) -> Result[list[Currency]]:
     Args:
         org: A declared organisation name, e.g. ``demo``.
     """
-    answer = await api.currency_list(org)
-    response = answer.payload
-    meta = _meta(
-        org, "currency/list.json", {}, total=response.total, retrieved_at=answer.retrieved_at
-    )
-    return Result(data=response.data, meta=meta)
+    return await _unfiltered_list(org, "currency/list.json", api.currency_list)
 
 
 async def list_tax_codes_async(org: str) -> Result[list[TaxCode]]:
@@ -669,14 +673,7 @@ async def list_tax_codes_async(org: str) -> Result[list[TaxCode]]:
     Args:
         org: A declared organisation name, e.g. ``demo``.
     """
-    answer = await api.tax_list(org)
-    response = answer.payload
-    return Result(
-        data=response.data,
-        meta=_meta(
-            org, "tax/list.json", {}, total=response.total, retrieved_at=answer.retrieved_at
-        ),
-    )
+    return await _unfiltered_list(org, "tax/list.json", api.tax_list)
 
 
 async def list_accounts_async(
@@ -1409,12 +1406,7 @@ async def list_person_categories_async(org: str) -> Result[list[PersonCategory]]
     Args:
         org: A declared organisation name, e.g. ``demo``.
     """
-    answer = await api.person_category_list(org)
-    response = answer.payload
-    meta = _meta(
-        org, "person/category/list.json", {}, total=response.total, retrieved_at=answer.retrieved_at
-    )
-    return Result(data=response.data, meta=meta)
+    return await _unfiltered_list(org, "person/category/list.json", api.person_category_list)
 
 
 async def list_person_titles_async(org: str) -> Result[list[PersonTitle]]:
@@ -1428,12 +1420,7 @@ async def list_person_titles_async(org: str) -> Result[list[PersonTitle]]:
     Args:
         org: A declared organisation name, e.g. ``demo``.
     """
-    answer = await api.person_title_list(org)
-    response = answer.payload
-    meta = _meta(
-        org, "person/title/list.json", {}, total=response.total, retrieved_at=answer.retrieved_at
-    )
-    return Result(data=response.data, meta=meta)
+    return await _unfiltered_list(org, "person/title/list.json", api.person_title_list)
 
 
 async def list_account_categories_async(org: str) -> Result[list[AccountCategory]]:
@@ -1450,16 +1437,7 @@ async def list_account_categories_async(org: str) -> Result[list[AccountCategory
     Args:
         org: A declared organisation name, e.g. ``demo``.
     """
-    answer = await api.account_category_list(org)
-    response = answer.payload
-    meta = _meta(
-        org,
-        "account/category/list.json",
-        {},
-        total=response.total,
-        retrieved_at=answer.retrieved_at,
-    )
-    return Result(data=response.data, meta=meta)
+    return await _unfiltered_list(org, "account/category/list.json", api.account_category_list)
 
 
 async def list_cost_centers_async(
@@ -1555,12 +1533,8 @@ async def list_locations_async(org: str) -> Result[list[LocationProjection]]:
     Args:
         org: A declared organisation name, e.g. ``demo``.
     """
-    answer = await api.location_list(org)
-    response = answer.payload
-    meta = _meta(
-        org, "location/list.json", {}, total=response.total, retrieved_at=answer.retrieved_at
-    )
-    return Result(data=[_location(location) for location in response.data], meta=meta)
+    locations = await _unfiltered_list(org, "location/list.json", api.location_list)
+    return Result(data=[_location(entry) for entry in locations.data], meta=locations.meta)
 
 
 async def get_report_tree_async(org: str) -> Result[list[ReportTreeNode]]:

@@ -1,0 +1,783 @@
+{
+  "FiscalPeriod": {
+    "fields": ["id", "name", "short_name", "start", "end", "salary_start", "salary_end", "last_entry_date", "closed", "current", "salary_closed", "transient", "is_closed", "is_current", "is_salary_closed", "is_transient", "available_month_ids", "available_salary_month_ids", "closed_month_ids", "closed_salary_month_ids", "open_month_ids", "open_salary_month_ids", "created", "created_by", "last_updated", "last_updated_by"],
+    "schema": {
+      "properties": {
+        "id": {"title": "Id", "type": "integer"},
+        "name": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Name"},
+        "shortName": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Shortname"},
+        "start": {"format": "date-time", "title": "Start", "type": "string"},
+        "end": {"format": "date-time", "title": "End", "type": "string"},
+        "salaryStart": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Salarystart"},
+        "salaryEnd": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Salaryend"},
+        "lastEntryDate": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Lastentrydate"},
+        "closed": {"title": "Closed", "type": "boolean"},
+        "current": {"title": "Current", "type": "boolean"},
+        "salaryClosed": {"title": "Salaryclosed", "type": "boolean"},
+        "transient": {"title": "Transient", "type": "boolean"},
+        "isClosed": {"title": "Isclosed", "type": "boolean"},
+        "isCurrent": {"title": "Iscurrent", "type": "boolean"},
+        "isSalaryClosed": {"title": "Issalaryclosed", "type": "boolean"},
+        "isTransient": {"title": "Istransient", "type": "boolean"},
+        "availableMonthIds": {"items": {"type": "string"}, "title": "Availablemonthids", "type": "array"},
+        "availableSalaryMonthIds": {"items": {"type": "string"}, "title": "Availablesalarymonthids", "type": "array"},
+        "closedMonthIds": {"items": {"type": "string"}, "title": "Closedmonthids", "type": "array"},
+        "closedSalaryMonthIds": {"items": {"type": "string"}, "title": "Closedsalarymonthids", "type": "array"},
+        "openMonthIds": {"items": {"type": "string"}, "title": "Openmonthids", "type": "array"},
+        "openSalaryMonthIds": {"items": {"type": "string"}, "title": "Opensalarymonthids", "type": "array"},
+        "created": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Created"},
+        "createdBy": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Createdby"},
+        "lastUpdated": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Lastupdated"},
+        "lastUpdatedBy": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Lastupdatedby"}
+      },
+      "required": ["id", "start", "end", "closed", "current", "salaryClosed", "transient", "isClosed", "isCurrent", "isSalaryClosed", "isTransient", "availableMonthIds", "availableSalaryMonthIds", "closedMonthIds", "closedSalaryMonthIds", "openMonthIds", "openSalaryMonthIds"],
+      "title": "FiscalPeriod",
+      "type": "object"
+    }
+  },
+  "Currency": {
+    "fields": ["id", "code", "description", "rate", "default", "is_default", "auto", "is_auto", "index", "text", "value", "created", "created_by", "last_updated", "last_updated_by"],
+    "schema": {
+      "properties": {
+        "id": {"title": "Id", "type": "integer"},
+        "code": {"title": "Code", "type": "string"},
+        "description": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Description"},
+        "rate": {"anyOf": [{"type": "number"}, {"type": "string"}, {"type": "null"}], "default": null, "title": "Rate"},
+        "default": {"type": "boolean", "title": "Default"},
+        "isDefault": {"title": "Isdefault", "type": "boolean"},
+        "auto": {"title": "Auto", "type": "boolean"},
+        "isAuto": {"title": "Isauto", "type": "boolean"},
+        "index": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Index"},
+        "text": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Text"},
+        "value": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Value"},
+        "created": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Created"},
+        "createdBy": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Createdby"},
+        "lastUpdated": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Lastupdated"},
+        "lastUpdatedBy": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Lastupdatedby"}
+      },
+      "required": ["id", "code", "default", "isDefault", "auto", "isAuto"],
+      "title": "Currency",
+      "type": "object"
+    }
+  },
+  "TaxCode": {
+    "fields": ["id", "code", "description", "document_name", "components", "rates", "account_display", "current_percentage", "current_percentage_flat", "form_codes", "display_tax_rate", "is_display_tax_rate", "inactive", "is_inactive", "is_flat", "created", "created_by", "last_updated", "last_updated_by"],
+    "schema": {
+      "$defs": {
+        "TaxComponent": {"properties": {"id": {"title": "Id", "type": "integer"}, "accountId": {"title": "Accountid", "type": "integer"}, "applyRule": {"title": "Applyrule", "type": "string"}, "calcType": {"title": "Calctype", "type": "string"}, "code": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Code"}, "pos": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Pos"}, "isInputTax": {"title": "Isinputtax", "type": "boolean"}}, "required": ["id", "accountId", "applyRule", "calcType", "isInputTax"], "title": "TaxComponent", "type": "object"},
+        "TaxRate": {"properties": {"id": {"title": "Id", "type": "integer"}, "percentage": {"anyOf": [{"type": "number"}, {"type": "string"}], "title": "Percentage"}, "dateValid": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Datevalid"}, "percentageFlat": {"anyOf": [{"type": "number"}, {"type": "string"}, {"type": "null"}], "default": null, "title": "Percentageflat"}}, "required": ["id", "percentage"], "title": "TaxRate", "type": "object"}
+      },
+      "properties": {
+        "id": {"title": "Id", "type": "integer"},
+        "code": {"title": "Code", "type": "string"},
+        "description": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Description"},
+        "documentName": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Documentname"},
+        "components": {"items": {"$ref": "#/$defs/TaxComponent"}, "title": "Components", "type": "array"},
+        "rates": {"items": {"$ref": "#/$defs/TaxRate"}, "title": "Rates", "type": "array"},
+        "accountDisplay": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Accountdisplay"},
+        "currentPercentage": {"anyOf": [{"type": "number"}, {"type": "string"}, {"type": "null"}], "default": null, "title": "Currentpercentage"},
+        "currentPercentageFlat": {"anyOf": [{"type": "number"}, {"type": "string"}, {"type": "null"}], "default": null, "title": "Currentpercentageflat"},
+        "formCodes": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Formcodes"},
+        "displayTaxRate": {"title": "Displaytaxrate", "type": "boolean"},
+        "isDisplayTaxRate": {"title": "Isdisplaytaxrate", "type": "boolean"},
+        "inactive": {"title": "Inactive", "type": "boolean"},
+        "isInactive": {"title": "Isinactive", "type": "boolean"},
+        "isFlat": {"title": "Isflat", "type": "boolean"},
+        "created": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Created"},
+        "createdBy": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Createdby"},
+        "lastUpdated": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Lastupdated"},
+        "lastUpdatedBy": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Lastupdatedby"}
+      },
+      "required": ["id", "code", "components", "rates", "displayTaxRate", "isDisplayTaxRate", "inactive", "isInactive", "isFlat"],
+      "title": "TaxCode",
+      "type": "object"
+    }
+  },
+  "_AccountFields": {
+    "fields": ["id", "number", "name", "category_id", "currency_id", "currency_code", "tax_id", "account_class", "custom", "notes", "target_min", "target_max", "inactive", "is_inactive", "attachment_count", "allocation_count", "cost_center_ids", "cost_center_numbers", "created", "created_by", "last_updated", "last_updated_by"],
+    "schema": {
+      "$defs": {
+        "JsonValue": {}
+      },
+      "properties": {
+        "id": {"title": "Id", "type": "integer"},
+        "number": {"title": "Number", "type": "string"},
+        "name": {"title": "Name", "type": "string"},
+        "categoryId": {"title": "Categoryid", "type": "integer"},
+        "currencyId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Currencyid"},
+        "currencyCode": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Currencycode"},
+        "taxId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Taxid"},
+        "accountClass": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Accountclass"},
+        "custom": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Custom"},
+        "notes": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Notes"},
+        "targetMin": {"anyOf": [{"type": "number"}, {"type": "string"}, {"type": "null"}], "default": null, "title": "Targetmin"},
+        "targetMax": {"anyOf": [{"type": "number"}, {"type": "string"}, {"type": "null"}], "default": null, "title": "Targetmax"},
+        "inactive": {"title": "Inactive", "type": "boolean"},
+        "isInactive": {"title": "Isinactive", "type": "boolean"},
+        "attachmentCount": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Attachmentcount"},
+        "allocationCount": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Allocationcount"},
+        "costCenterIds": {"$ref": "#/$defs/JsonValue", "default": null},
+        "costCenterNumbers": {"$ref": "#/$defs/JsonValue", "default": null},
+        "created": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Created"},
+        "createdBy": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Createdby"},
+        "lastUpdated": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Lastupdated"},
+        "lastUpdatedBy": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Lastupdatedby"}
+      },
+      "required": ["id", "number", "name", "categoryId", "inactive", "isInactive"],
+      "title": "_AccountFields",
+      "type": "object"
+    }
+  },
+  "Account": {
+    "fields": ["id", "number", "name", "category_id", "currency_id", "currency_code", "tax_id", "account_class", "custom", "notes", "target_min", "target_max", "inactive", "is_inactive", "attachment_count", "allocation_count", "cost_center_ids", "cost_center_numbers", "created", "created_by", "last_updated", "last_updated_by", "category_display", "tax_code", "opening_amount", "end_amount", "default_currency_opening_amount", "default_currency_end_amount", "target_display", "bank_account", "is_bank_account", "in_salary_type", "is_in_salary_type"]
+  },
+  "AccountDetail": {
+    "fields": ["id", "number", "name", "category_id", "currency_id", "currency_code", "tax_id", "account_class", "custom", "notes", "target_min", "target_max", "inactive", "is_inactive", "attachment_count", "allocation_count", "cost_center_ids", "cost_center_numbers", "created", "created_by", "last_updated", "last_updated_by", "full_name", "attachments", "allocations", "is_default_currency", "is_foreign_currency"]
+  },
+  "_JournalEntryFields": {
+    "fields": ["id", "type", "date_added", "title", "reference", "amount", "debit_id", "credit_id", "associate_id", "associate_name", "tax_id", "tax_code", "tax_rate", "currency_id", "currency_code", "currency_rate", "custom", "notes", "items_count", "attachment_count", "allocation_count", "cost_center_ids", "cost_center_numbers", "order_id", "order_book_entry_id", "salary_book_entry_id", "statement_id", "inventory_id", "import_entry_id", "imported", "imported_by", "recurrence", "start_date", "end_date", "days_before", "notify_type", "notify_person_id", "notify_user_id", "notify_email", "created", "created_by", "last_updated", "last_updated_by"],
+    "schema": {
+      "$defs": {
+        "JsonValue": {}
+      },
+      "properties": {
+        "id": {"title": "Id", "type": "integer"},
+        "type": {"title": "Type", "type": "string"},
+        "dateAdded": {"format": "date-time", "title": "Dateadded", "type": "string"},
+        "title": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Title"},
+        "reference": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Reference"},
+        "amount": {"anyOf": [{"type": "number"}, {"type": "string"}], "title": "Amount"},
+        "debitId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Debitid"},
+        "creditId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Creditid"},
+        "associateId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Associateid"},
+        "associateName": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Associatename"},
+        "taxId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Taxid"},
+        "taxCode": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Taxcode"},
+        "taxRate": {"anyOf": [{"type": "number"}, {"type": "string"}, {"type": "null"}], "default": null, "title": "Taxrate"},
+        "currencyId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Currencyid"},
+        "currencyCode": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Currencycode"},
+        "currencyRate": {"anyOf": [{"type": "number"}, {"type": "string"}, {"type": "null"}], "default": null, "title": "Currencyrate"},
+        "custom": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Custom"},
+        "notes": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Notes"},
+        "itemsCount": {"title": "Itemscount", "type": "integer"},
+        "attachmentCount": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Attachmentcount"},
+        "allocationCount": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Allocationcount"},
+        "costCenterIds": {"$ref": "#/$defs/JsonValue", "default": null},
+        "costCenterNumbers": {"$ref": "#/$defs/JsonValue", "default": null},
+        "orderId": {"$ref": "#/$defs/JsonValue", "default": null},
+        "orderBookEntryId": {"$ref": "#/$defs/JsonValue", "default": null},
+        "salaryBookEntryId": {"$ref": "#/$defs/JsonValue", "default": null},
+        "statementId": {"$ref": "#/$defs/JsonValue", "default": null},
+        "inventoryId": {"$ref": "#/$defs/JsonValue", "default": null},
+        "importEntryId": {"$ref": "#/$defs/JsonValue", "default": null},
+        "imported": {"anyOf": [{"format": "date-time", "type": "string"}, {"$ref": "#/$defs/JsonValue"}], "default": null, "title": "Imported"},
+        "importedBy": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Importedby"},
+        "recurrence": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Recurrence"},
+        "startDate": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Startdate"},
+        "endDate": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Enddate"},
+        "daysBefore": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Daysbefore"},
+        "notifyType": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Notifytype"},
+        "notifyPersonId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Notifypersonid"},
+        "notifyUserId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Notifyuserid"},
+        "notifyEmail": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Notifyemail"},
+        "created": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Created"},
+        "createdBy": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Createdby"},
+        "lastUpdated": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Lastupdated"},
+        "lastUpdatedBy": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Lastupdatedby"}
+      },
+      "required": ["id", "type", "dateAdded", "amount", "itemsCount"],
+      "title": "_JournalEntryFields",
+      "type": "object"
+    }
+  },
+  "JournalEntry": {
+    "fields": ["id", "type", "date_added", "title", "reference", "amount", "debit_id", "credit_id", "associate_id", "associate_name", "tax_id", "tax_code", "tax_rate", "currency_id", "currency_code", "currency_rate", "custom", "notes", "items_count", "attachment_count", "allocation_count", "cost_center_ids", "cost_center_numbers", "order_id", "order_book_entry_id", "salary_book_entry_id", "statement_id", "inventory_id", "import_entry_id", "imported", "imported_by", "recurrence", "start_date", "end_date", "days_before", "notify_type", "notify_person_id", "notify_user_id", "notify_email", "created", "created_by", "last_updated", "last_updated_by", "debit_name", "credit_name", "account_id", "account_currency_id", "account_class", "balance", "name_singular", "order_type", "recurring", "is_recurring"]
+  },
+  "_JournalEntryDetailFields": {
+    "fields": ["id", "type", "date_added", "title", "reference", "amount", "debit_id", "credit_id", "associate_id", "associate_name", "tax_id", "tax_code", "tax_rate", "currency_id", "currency_code", "currency_rate", "custom", "notes", "items_count", "attachment_count", "allocation_count", "cost_center_ids", "cost_center_numbers", "order_id", "order_book_entry_id", "salary_book_entry_id", "statement_id", "inventory_id", "import_entry_id", "imported", "imported_by", "recurrence", "start_date", "end_date", "days_before", "notify_type", "notify_person_id", "notify_user_id", "notify_email", "created", "created_by", "last_updated", "last_updated_by", "nr", "items", "rows", "attachments", "allocations", "taxed_items", "taxed", "default_currency_amount", "account_ids", "items_index", "recurrence_id"]
+  },
+  "JournalEntryDetail": {
+    "fields": ["id", "type", "date_added", "title", "reference", "amount", "debit_id", "credit_id", "associate_id", "associate_name", "tax_id", "tax_code", "tax_rate", "currency_id", "currency_code", "currency_rate", "custom", "notes", "items_count", "attachment_count", "allocation_count", "cost_center_ids", "cost_center_numbers", "order_id", "order_book_entry_id", "salary_book_entry_id", "statement_id", "inventory_id", "import_entry_id", "imported", "imported_by", "recurrence", "start_date", "end_date", "days_before", "notify_type", "notify_person_id", "notify_user_id", "notify_email", "created", "created_by", "last_updated", "last_updated_by", "nr", "items", "rows", "attachments", "allocations", "taxed_items", "taxed", "default_currency_amount", "account_ids", "items_index", "recurrence_id", "associates"]
+  },
+  "JournalEntryDetailProjection": {
+    "fields": ["id", "type", "date_added", "title", "reference", "amount", "debit_id", "credit_id", "associate_id", "associate_name", "tax_id", "tax_code", "tax_rate", "currency_id", "currency_code", "currency_rate", "custom", "notes", "items_count", "attachment_count", "allocation_count", "cost_center_ids", "cost_center_numbers", "order_id", "order_book_entry_id", "salary_book_entry_id", "statement_id", "inventory_id", "import_entry_id", "imported", "imported_by", "recurrence", "start_date", "end_date", "days_before", "notify_type", "notify_person_id", "notify_user_id", "notify_email", "created", "created_by", "last_updated", "last_updated_by", "nr", "items", "rows", "attachments", "allocations", "taxed_items", "taxed", "default_currency_amount", "account_ids", "items_index", "recurrence_id", "associates"]
+  },
+  "_PersonFields": {
+    "fields": ["id", "nr", "name", "company", "first_name", "last_name", "alt_name", "category_id", "category_name", "title_id", "position", "department", "industry", "language", "language_name", "address", "zip", "city", "canton", "country", "email_work", "vat_uid", "bank_data", "discount_percentage", "date_birth", "color", "superior_id", "user_id", "location_id", "certificate_template_id", "insurance_nr", "insurance_member_nr", "custom", "notes", "attachment_count", "customer", "is_customer", "vendor", "is_vendor", "employee", "is_employee", "insurance", "is_insurance", "family", "is_family", "inactive", "is_inactive", "is_auto_fill_responsible_person", "created", "created_by", "last_updated", "last_updated_by"],
+    "schema": {
+      "properties": {
+        "id": {"title": "Id", "type": "integer"},
+        "nr": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Nr"},
+        "name": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Name"},
+        "company": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Company"},
+        "firstName": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Firstname"},
+        "lastName": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Lastname"},
+        "altName": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Altname"},
+        "categoryId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Categoryid"},
+        "categoryName": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Categoryname"},
+        "titleId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Titleid"},
+        "position": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Position"},
+        "department": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Department"},
+        "industry": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Industry"},
+        "language": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Language"},
+        "languageName": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Languagename"},
+        "address": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Address"},
+        "zip": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Zip"},
+        "city": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "City"},
+        "canton": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Canton"},
+        "country": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Country"},
+        "emailWork": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Emailwork"},
+        "vatUid": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Vatuid"},
+        "bankData": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Bankdata"},
+        "discountPercentage": {"anyOf": [{"type": "number"}, {"type": "string"}, {"type": "null"}], "default": null, "title": "Discountpercentage"},
+        "dateBirth": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Datebirth"},
+        "color": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Color"},
+        "superiorId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Superiorid"},
+        "userId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Userid"},
+        "locationId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Locationid"},
+        "certificateTemplateId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Certificatetemplateid"},
+        "insuranceNr": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Insurancenr"},
+        "insuranceMemberNr": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Insurancemembernr"},
+        "custom": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Custom"},
+        "notes": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Notes"},
+        "attachmentCount": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Attachmentcount"},
+        "customer": {"title": "Customer", "type": "boolean"},
+        "isCustomer": {"title": "Iscustomer", "type": "boolean"},
+        "vendor": {"title": "Vendor", "type": "boolean"},
+        "isVendor": {"title": "Isvendor", "type": "boolean"},
+        "employee": {"title": "Employee", "type": "boolean"},
+        "isEmployee": {"title": "Isemployee", "type": "boolean"},
+        "insurance": {"title": "Insurance", "type": "boolean"},
+        "isInsurance": {"title": "Isinsurance", "type": "boolean"},
+        "family": {"title": "Family", "type": "boolean"},
+        "isFamily": {"title": "Isfamily", "type": "boolean"},
+        "inactive": {"title": "Inactive", "type": "boolean"},
+        "isInactive": {"title": "Isinactive", "type": "boolean"},
+        "isAutoFillResponsiblePerson": {"title": "Isautofillresponsibleperson", "type": "boolean"},
+        "created": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Created"},
+        "createdBy": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Createdby"},
+        "lastUpdated": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Lastupdated"},
+        "lastUpdatedBy": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Lastupdatedby"}
+      },
+      "required": ["id", "customer", "isCustomer", "vendor", "isVendor", "employee", "isEmployee", "insurance", "isInsurance", "family", "isFamily", "inactive", "isInactive", "isAutoFillResponsiblePerson"],
+      "title": "_PersonFields",
+      "type": "object"
+    }
+  },
+  "_PersonEntryFields": {
+    "fields": ["id", "nr", "name", "company", "first_name", "last_name", "alt_name", "category_id", "category_name", "title_id", "position", "department", "industry", "language", "language_name", "address", "zip", "city", "canton", "country", "email_work", "vat_uid", "bank_data", "discount_percentage", "date_birth", "color", "superior_id", "user_id", "location_id", "certificate_template_id", "insurance_nr", "insurance_member_nr", "custom", "notes", "attachment_count", "customer", "is_customer", "vendor", "is_vendor", "employee", "is_employee", "insurance", "is_insurance", "family", "is_family", "inactive", "is_inactive", "is_auto_fill_responsible_person", "created", "created_by", "last_updated", "last_updated_by", "category_display", "country_name", "children_count", "auto_fill_responsible_person", "title", "title_sentence", "gender", "gender_name", "thumbnail_file_id", "certificate_values", "discount_inherited", "discount_effective", "bic", "email_private", "email_invoice", "phone_work", "phone_private", "mobile_work", "mobile_private", "url", "superior_name", "location_name"]
+  },
+  "Person": {
+    "fields": ["id", "nr", "name", "company", "first_name", "last_name", "alt_name", "category_id", "category_name", "title_id", "position", "department", "industry", "language", "language_name", "address", "zip", "city", "canton", "country", "email_work", "vat_uid", "bank_data", "discount_percentage", "date_birth", "color", "superior_id", "user_id", "location_id", "certificate_template_id", "insurance_nr", "insurance_member_nr", "custom", "notes", "attachment_count", "customer", "is_customer", "vendor", "is_vendor", "employee", "is_employee", "insurance", "is_insurance", "family", "is_family", "inactive", "is_inactive", "is_auto_fill_responsible_person", "created", "created_by", "last_updated", "last_updated_by", "category_display", "country_name", "children_count", "auto_fill_responsible_person", "title", "title_sentence", "gender", "gender_name", "thumbnail_file_id", "certificate_values", "discount_inherited", "discount_effective", "bic", "email_private", "email_invoice", "phone_work", "phone_private", "mobile_work", "mobile_private", "url", "superior_name", "location_name", "ssn", "iban"]
+  },
+  "PersonProjection": {
+    "fields": ["id", "nr", "name", "company", "first_name", "last_name", "alt_name", "category_id", "category_name", "title_id", "position", "department", "industry", "language", "language_name", "address", "zip", "city", "canton", "country", "email_work", "vat_uid", "bank_data", "discount_percentage", "date_birth", "color", "superior_id", "user_id", "location_id", "certificate_template_id", "insurance_nr", "insurance_member_nr", "custom", "notes", "attachment_count", "customer", "is_customer", "vendor", "is_vendor", "employee", "is_employee", "insurance", "is_insurance", "family", "is_family", "inactive", "is_inactive", "is_auto_fill_responsible_person", "created", "created_by", "last_updated", "last_updated_by", "category_display", "country_name", "children_count", "auto_fill_responsible_person", "title", "title_sentence", "gender", "gender_name", "thumbnail_file_id", "certificate_values", "discount_inherited", "discount_effective", "bic", "email_private", "email_invoice", "phone_work", "phone_private", "mobile_work", "mobile_private", "url", "superior_name", "location_name"]
+  },
+  "_PersonDetailFields": {
+    "fields": ["id", "nr", "name", "company", "first_name", "last_name", "alt_name", "category_id", "category_name", "title_id", "position", "department", "industry", "language", "language_name", "address", "zip", "city", "canton", "country", "email_work", "vat_uid", "bank_data", "discount_percentage", "date_birth", "color", "superior_id", "user_id", "location_id", "certificate_template_id", "insurance_nr", "insurance_member_nr", "custom", "notes", "attachment_count", "customer", "is_customer", "vendor", "is_vendor", "employee", "is_employee", "insurance", "is_insurance", "family", "is_family", "inactive", "is_inactive", "is_auto_fill_responsible_person", "created", "created_by", "last_updated", "last_updated_by", "addresses", "contacts", "children", "service_periods", "insurance_contracts", "attachments", "certificate_values_map", "certificate_values", "full_name", "company_or_full_name", "abbreviated_name", "title_name", "language_code", "canton_code", "country_code2", "country_code3", "number_of_children", "icon_cls"]
+  },
+  "PersonDetail": {
+    "fields": ["id", "nr", "name", "company", "first_name", "last_name", "alt_name", "category_id", "category_name", "title_id", "position", "department", "industry", "language", "language_name", "address", "zip", "city", "canton", "country", "email_work", "vat_uid", "bank_data", "discount_percentage", "date_birth", "color", "superior_id", "user_id", "location_id", "certificate_template_id", "insurance_nr", "insurance_member_nr", "custom", "notes", "attachment_count", "customer", "is_customer", "vendor", "is_vendor", "employee", "is_employee", "insurance", "is_insurance", "family", "is_family", "inactive", "is_inactive", "is_auto_fill_responsible_person", "created", "created_by", "last_updated", "last_updated_by", "addresses", "contacts", "children", "service_periods", "insurance_contracts", "attachments", "certificate_values_map", "certificate_values", "full_name", "company_or_full_name", "abbreviated_name", "title_name", "language_code", "canton_code", "country_code2", "country_code3", "number_of_children", "icon_cls", "ssn", "iban", "bank_accounts"]
+  },
+  "PersonDetailProjection": {
+    "fields": ["id", "nr", "name", "company", "first_name", "last_name", "alt_name", "category_id", "category_name", "title_id", "position", "department", "industry", "language", "language_name", "address", "zip", "city", "canton", "country", "email_work", "vat_uid", "bank_data", "discount_percentage", "date_birth", "color", "superior_id", "user_id", "location_id", "certificate_template_id", "insurance_nr", "insurance_member_nr", "custom", "notes", "attachment_count", "customer", "is_customer", "vendor", "is_vendor", "employee", "is_employee", "insurance", "is_insurance", "family", "is_family", "inactive", "is_inactive", "is_auto_fill_responsible_person", "created", "created_by", "last_updated", "last_updated_by", "addresses", "contacts", "children", "service_periods", "insurance_contracts", "attachments", "certificate_values_map", "certificate_values", "full_name", "company_or_full_name", "abbreviated_name", "title_name", "language_code", "canton_code", "country_code2", "country_code3", "number_of_children", "icon_cls", "bank_accounts"]
+  },
+  "_OrderFields": {
+    "fields": ["id", "type", "nr", "date", "description", "associate_id", "associate_name", "category_id", "account_id", "status_id", "status_name", "sent_status_id", "book_type", "group_id", "previous_id", "responsible_person_id", "responsible_person_name", "rounding_id", "action_id", "icon", "name_singular", "name_plural", "language", "due_days", "has_due_days", "currency_id", "currency_code", "currency_rate", "discount_percentage", "sub_total", "tax", "total", "open", "group_open", "date_last_booked", "qr_reference", "iso11649_reference", "custom_reference", "custom", "notes", "attachment_count", "allocation_count", "cost_center_ids", "cost_center_numbers", "sent", "sent_by", "downloaded", "downloaded_by", "recurrence", "start_date", "end_date", "days_before", "notify_type", "notify_person_id", "notify_user_id", "notify_email", "book", "is_book", "closed", "is_closed", "display_item_gross", "is_display_item_gross", "add_stock", "is_add_stock", "remove_stock", "is_remove_stock", "is_credit_note", "created", "created_by", "last_updated", "last_updated_by"],
+    "schema": {
+      "$defs": {
+        "JsonValue": {}
+      },
+      "properties": {
+        "id": {"title": "Id", "type": "integer"},
+        "type": {"title": "Type", "type": "string"},
+        "nr": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Nr"},
+        "date": {"format": "date-time", "title": "Date", "type": "string"},
+        "description": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Description"},
+        "associateId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Associateid"},
+        "associateName": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Associatename"},
+        "categoryId": {"title": "Categoryid", "type": "integer"},
+        "accountId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Accountid"},
+        "statusId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Statusid"},
+        "statusName": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Statusname"},
+        "sentStatusId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Sentstatusid"},
+        "bookType": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Booktype"},
+        "groupId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Groupid"},
+        "previousId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Previousid"},
+        "responsiblePersonId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Responsiblepersonid"},
+        "responsiblePersonName": {"$ref": "#/$defs/JsonValue", "default": null},
+        "roundingId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Roundingid"},
+        "actionId": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Actionid"},
+        "icon": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Icon"},
+        "nameSingular": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Namesingular"},
+        "namePlural": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Nameplural"},
+        "language": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Language"},
+        "dueDays": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Duedays"},
+        "hasDueDays": {"title": "Hasduedays", "type": "boolean"},
+        "currencyId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Currencyid"},
+        "currencyCode": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Currencycode"},
+        "currencyRate": {"anyOf": [{"type": "number"}, {"type": "string"}, {"type": "null"}], "default": null, "title": "Currencyrate"},
+        "discountPercentage": {"anyOf": [{"type": "number"}, {"type": "string"}, {"type": "null"}], "default": null, "title": "Discountpercentage"},
+        "subTotal": {"anyOf": [{"type": "number"}, {"type": "string"}], "title": "Subtotal"},
+        "tax": {"anyOf": [{"type": "number"}, {"type": "string"}], "title": "Tax"},
+        "total": {"anyOf": [{"type": "number"}, {"type": "string"}], "title": "Total"},
+        "open": {"anyOf": [{"type": "number"}, {"type": "string"}, {"type": "null"}], "default": null, "title": "Open"},
+        "groupOpen": {"anyOf": [{"type": "number"}, {"type": "string"}, {"type": "null"}], "default": null, "title": "Groupopen"},
+        "dateLastBooked": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Datelastbooked"},
+        "qrReference": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Qrreference"},
+        "iso11649Reference": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Iso11649Reference"},
+        "customReference": {"$ref": "#/$defs/JsonValue", "default": null},
+        "custom": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Custom"},
+        "notes": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Notes"},
+        "attachmentCount": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Attachmentcount"},
+        "allocationCount": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Allocationcount"},
+        "costCenterIds": {"$ref": "#/$defs/JsonValue", "default": null},
+        "costCenterNumbers": {"$ref": "#/$defs/JsonValue", "default": null},
+        "sent": {"anyOf": [{"format": "date-time", "type": "string"}, {"$ref": "#/$defs/JsonValue"}], "default": null, "title": "Sent"},
+        "sentBy": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Sentby"},
+        "downloaded": {"anyOf": [{"format": "date-time", "type": "string"}, {"$ref": "#/$defs/JsonValue"}], "default": null, "title": "Downloaded"},
+        "downloadedBy": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Downloadedby"},
+        "recurrence": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Recurrence"},
+        "startDate": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Startdate"},
+        "endDate": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Enddate"},
+        "daysBefore": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Daysbefore"},
+        "notifyType": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Notifytype"},
+        "notifyPersonId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Notifypersonid"},
+        "notifyUserId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Notifyuserid"},
+        "notifyEmail": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Notifyemail"},
+        "book": {"title": "Book", "type": "boolean"},
+        "isBook": {"title": "Isbook", "type": "boolean"},
+        "closed": {"title": "Closed", "type": "boolean"},
+        "isClosed": {"title": "Isclosed", "type": "boolean"},
+        "displayItemGross": {"title": "Displayitemgross", "type": "boolean"},
+        "isDisplayItemGross": {"title": "Isdisplayitemgross", "type": "boolean"},
+        "addStock": {"title": "Addstock", "type": "boolean"},
+        "isAddStock": {"title": "Isaddstock", "type": "boolean"},
+        "removeStock": {"title": "Removestock", "type": "boolean"},
+        "isRemoveStock": {"title": "Isremovestock", "type": "boolean"},
+        "isCreditNote": {"title": "Iscreditnote", "type": "boolean"},
+        "created": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Created"},
+        "createdBy": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Createdby"},
+        "lastUpdated": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Lastupdated"},
+        "lastUpdatedBy": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Lastupdatedby"}
+      },
+      "required": ["id", "type", "date", "categoryId", "hasDueDays", "subTotal", "tax", "total", "book", "isBook", "closed", "isClosed", "displayItemGross", "isDisplayItemGross", "addStock", "isAddStock", "removeStock", "isRemoveStock", "isCreditNote"],
+      "title": "_OrderFields",
+      "type": "object"
+    }
+  },
+  "Order": {
+    "fields": ["id", "type", "nr", "date", "description", "associate_id", "associate_name", "category_id", "account_id", "status_id", "status_name", "sent_status_id", "book_type", "group_id", "previous_id", "responsible_person_id", "responsible_person_name", "rounding_id", "action_id", "icon", "name_singular", "name_plural", "language", "due_days", "has_due_days", "currency_id", "currency_code", "currency_rate", "discount_percentage", "sub_total", "tax", "total", "open", "group_open", "date_last_booked", "qr_reference", "iso11649_reference", "custom_reference", "custom", "notes", "attachment_count", "allocation_count", "cost_center_ids", "cost_center_numbers", "sent", "sent_by", "downloaded", "downloaded_by", "recurrence", "start_date", "end_date", "days_before", "notify_type", "notify_person_id", "notify_user_id", "notify_email", "book", "is_book", "closed", "is_closed", "display_item_gross", "is_display_item_gross", "add_stock", "is_add_stock", "remove_stock", "is_remove_stock", "is_credit_note", "created", "created_by", "last_updated", "last_updated_by", "account", "date_due", "date_received", "received", "is_received", "recurring", "is_recurring"]
+  },
+  "_OrderDetailFields": {
+    "fields": ["id", "type", "nr", "date", "description", "associate_id", "associate_name", "category_id", "account_id", "status_id", "status_name", "sent_status_id", "book_type", "group_id", "previous_id", "responsible_person_id", "responsible_person_name", "rounding_id", "action_id", "icon", "name_singular", "name_plural", "language", "due_days", "has_due_days", "currency_id", "currency_code", "currency_rate", "discount_percentage", "sub_total", "tax", "total", "open", "group_open", "date_last_booked", "qr_reference", "iso11649_reference", "custom_reference", "custom", "notes", "attachment_count", "allocation_count", "cost_center_ids", "cost_center_numbers", "sent", "sent_by", "downloaded", "downloaded_by", "recurrence", "start_date", "end_date", "days_before", "notify_type", "notify_person_id", "notify_user_id", "notify_email", "book", "is_book", "closed", "is_closed", "display_item_gross", "is_display_item_gross", "add_stock", "is_add_stock", "remove_stock", "is_remove_stock", "is_credit_note", "created", "created_by", "last_updated", "last_updated_by", "items", "attachments", "category_name", "tax_type", "total_to_pay", "paid", "default_currency_total", "rounding_difference", "due", "foreign_currency", "has_recurrence", "file_replacement", "is_file_replacement", "file_id", "recurrence_id"]
+  },
+  "OrderDetail": {
+    "fields": ["id", "type", "nr", "date", "description", "associate_id", "associate_name", "category_id", "account_id", "status_id", "status_name", "sent_status_id", "book_type", "group_id", "previous_id", "responsible_person_id", "responsible_person_name", "rounding_id", "action_id", "icon", "name_singular", "name_plural", "language", "due_days", "has_due_days", "currency_id", "currency_code", "currency_rate", "discount_percentage", "sub_total", "tax", "total", "open", "group_open", "date_last_booked", "qr_reference", "iso11649_reference", "custom_reference", "custom", "notes", "attachment_count", "allocation_count", "cost_center_ids", "cost_center_numbers", "sent", "sent_by", "downloaded", "downloaded_by", "recurrence", "start_date", "end_date", "days_before", "notify_type", "notify_person_id", "notify_user_id", "notify_email", "book", "is_book", "closed", "is_closed", "display_item_gross", "is_display_item_gross", "add_stock", "is_add_stock", "remove_stock", "is_remove_stock", "is_credit_note", "created", "created_by", "last_updated", "last_updated_by", "items", "attachments", "category_name", "tax_type", "total_to_pay", "paid", "default_currency_total", "rounding_difference", "due", "foreign_currency", "has_recurrence", "file_replacement", "is_file_replacement", "file_id", "recurrence_id", "hash"]
+  },
+  "OrderDetailProjection": {
+    "fields": ["id", "type", "nr", "date", "description", "associate_id", "associate_name", "category_id", "account_id", "status_id", "status_name", "sent_status_id", "book_type", "group_id", "previous_id", "responsible_person_id", "responsible_person_name", "rounding_id", "action_id", "icon", "name_singular", "name_plural", "language", "due_days", "has_due_days", "currency_id", "currency_code", "currency_rate", "discount_percentage", "sub_total", "tax", "total", "open", "group_open", "date_last_booked", "qr_reference", "iso11649_reference", "custom_reference", "custom", "notes", "attachment_count", "allocation_count", "cost_center_ids", "cost_center_numbers", "sent", "sent_by", "downloaded", "downloaded_by", "recurrence", "start_date", "end_date", "days_before", "notify_type", "notify_person_id", "notify_user_id", "notify_email", "book", "is_book", "closed", "is_closed", "display_item_gross", "is_display_item_gross", "add_stock", "is_add_stock", "remove_stock", "is_remove_stock", "is_credit_note", "created", "created_by", "last_updated", "last_updated_by", "items", "attachments", "category_name", "tax_type", "total_to_pay", "paid", "default_currency_total", "rounding_difference", "due", "foreign_currency", "has_recurrence", "file_replacement", "is_file_replacement", "file_id", "recurrence_id"]
+  },
+  "OrderBookEntry": {
+    "fields": ["id", "order_id", "type", "date", "description", "reference", "name", "amount", "default_currency_amount", "net_amount", "tax_amount", "account_id", "debit_id", "debit_name", "credit_id", "credit_name", "tax_id", "template_id", "currency_id", "currency_rate", "is_allow_tax", "original", "separate", "rows", "allocations", "cost_center_numbers", "import_entry_id", "created", "created_by", "last_updated", "last_updated_by"],
+    "schema": {
+      "$defs": {
+        "JournalRow": {"properties": {"accountId": {"title": "Accountid", "type": "integer"}, "accountName": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Accountname"}, "fcDebit": {"anyOf": [{"type": "number"}, {"type": "string"}], "title": "Fcdebit"}, "fcCredit": {"anyOf": [{"type": "number"}, {"type": "string"}], "title": "Fccredit"}, "acDebit": {"anyOf": [{"type": "number"}, {"type": "string"}], "title": "Acdebit"}, "acCredit": {"anyOf": [{"type": "number"}, {"type": "string"}], "title": "Accredit"}, "dcDebit": {"anyOf": [{"type": "number"}, {"type": "string"}], "title": "Dcdebit"}, "dcCredit": {"anyOf": [{"type": "number"}, {"type": "string"}], "title": "Dccredit"}, "fcTax": {"anyOf": [{"type": "number"}, {"type": "string"}], "title": "Fctax"}, "acTax": {"anyOf": [{"type": "number"}, {"type": "string"}], "title": "Actax"}, "dcTax": {"anyOf": [{"type": "number"}, {"type": "string"}], "title": "Dctax"}, "taxPercentage": {"anyOf": [{"type": "number"}, {"type": "string"}, {"type": "null"}], "default": null, "title": "Taxpercentage"}, "isTaxed": {"title": "Istaxed", "type": "boolean"}, "isTax": {"title": "Istax", "type": "boolean"}}, "required": ["accountId", "fcDebit", "fcCredit", "acDebit", "acCredit", "dcDebit", "dcCredit", "fcTax", "acTax", "dcTax", "isTaxed", "isTax"], "title": "JournalRow", "type": "object"},
+        "JsonValue": {}
+      },
+      "properties": {
+        "id": {"title": "Id", "type": "integer"},
+        "orderId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Orderid"},
+        "type": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Type"},
+        "date": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Date"},
+        "description": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Description"},
+        "reference": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Reference"},
+        "name": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Name"},
+        "amount": {"anyOf": [{"type": "number"}, {"type": "string"}, {"type": "null"}], "default": null, "title": "Amount"},
+        "defaultCurrencyAmount": {"anyOf": [{"type": "number"}, {"type": "string"}, {"type": "null"}], "default": null, "title": "Defaultcurrencyamount"},
+        "netAmount": {"anyOf": [{"type": "number"}, {"type": "string"}, {"type": "null"}], "default": null, "title": "Netamount"},
+        "taxAmount": {"anyOf": [{"type": "number"}, {"type": "string"}, {"type": "null"}], "default": null, "title": "Taxamount"},
+        "accountId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Accountid"},
+        "debitId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Debitid"},
+        "debitName": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Debitname"},
+        "creditId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Creditid"},
+        "creditName": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Creditname"},
+        "taxId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Taxid"},
+        "templateId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Templateid"},
+        "currencyId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Currencyid"},
+        "currencyRate": {"anyOf": [{"type": "number"}, {"type": "string"}, {"type": "null"}], "default": null, "title": "Currencyrate"},
+        "isAllowTax": {"anyOf": [{"type": "boolean"}, {"type": "null"}], "default": null, "title": "Isallowtax"},
+        "original": {"anyOf": [{"type": "boolean"}, {"type": "null"}], "default": null, "title": "Original"},
+        "separate": {"anyOf": [{"type": "boolean"}, {"type": "null"}], "default": null, "title": "Separate"},
+        "rows": {"items": {"$ref": "#/$defs/JournalRow"}, "title": "Rows", "type": "array"},
+        "allocations": {"items": {"$ref": "#/$defs/JsonValue"}, "title": "Allocations", "type": "array"},
+        "costCenterNumbers": {"$ref": "#/$defs/JsonValue", "default": null},
+        "importEntryId": {"$ref": "#/$defs/JsonValue", "default": null},
+        "created": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Created"},
+        "createdBy": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Createdby"},
+        "lastUpdated": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Lastupdated"},
+        "lastUpdatedBy": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Lastupdatedby"}
+      },
+      "required": ["id"],
+      "title": "OrderBookEntry",
+      "type": "object"
+    }
+  },
+  "OrderCategoryStatus": {
+    "fields": ["id", "category_id", "name", "icon", "action_id", "pos", "book", "is_book", "add_stock", "is_add_stock", "remove_stock", "is_remove_stock", "closed", "is_closed", "created", "created_by", "last_updated", "last_updated_by"],
+    "schema": {
+      "properties": {
+        "id": {"title": "Id", "type": "integer"},
+        "categoryId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Categoryid"},
+        "name": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Name"},
+        "icon": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Icon"},
+        "actionId": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Actionid"},
+        "pos": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Pos"},
+        "book": {"title": "Book", "type": "boolean"},
+        "isBook": {"title": "Isbook", "type": "boolean"},
+        "addStock": {"title": "Addstock", "type": "boolean"},
+        "isAddStock": {"title": "Isaddstock", "type": "boolean"},
+        "removeStock": {"title": "Removestock", "type": "boolean"},
+        "isRemoveStock": {"title": "Isremovestock", "type": "boolean"},
+        "closed": {"title": "Closed", "type": "boolean"},
+        "isClosed": {"title": "Isclosed", "type": "boolean"},
+        "created": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Created"},
+        "createdBy": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Createdby"},
+        "lastUpdated": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Lastupdated"},
+        "lastUpdatedBy": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Lastupdatedby"}
+      },
+      "required": ["id", "book", "isBook", "addStock", "isAddStock", "removeStock", "isRemoveStock", "closed", "isClosed"],
+      "title": "OrderCategoryStatus",
+      "type": "object"
+    }
+  },
+  "OrderBookTemplate": {
+    "fields": ["id", "category_id", "account_id", "tax_id", "name", "pos", "text", "value", "allow_tax", "is_allow_tax", "created", "created_by", "last_updated", "last_updated_by"],
+    "schema": {
+      "$defs": {
+        "JsonValue": {}
+      },
+      "properties": {
+        "id": {"title": "Id", "type": "integer"},
+        "categoryId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Categoryid"},
+        "accountId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Accountid"},
+        "taxId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Taxid"},
+        "name": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Name"},
+        "pos": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Pos"},
+        "text": {"$ref": "#/$defs/JsonValue", "default": null},
+        "value": {"$ref": "#/$defs/JsonValue", "default": null},
+        "allowTax": {"anyOf": [{"type": "boolean"}, {"type": "null"}], "default": null, "title": "Allowtax"},
+        "isAllowTax": {"anyOf": [{"type": "boolean"}, {"type": "null"}], "default": null, "title": "Isallowtax"},
+        "created": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Created"},
+        "createdBy": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Createdby"},
+        "lastUpdated": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Lastupdated"},
+        "lastUpdatedBy": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Lastupdatedby"}
+      },
+      "required": ["id"],
+      "title": "OrderBookTemplate",
+      "type": "object"
+    }
+  },
+  "OrderCategory": {
+    "fields": ["id", "type", "name", "name_singular", "name_plural", "pos", "account_id", "address_type", "book_type", "currency_id", "due_days", "has_due_days", "default_status_id", "sent_status_id", "sequence_nr_id", "sequence_nr_id_inherited", "rounding_id", "responsible_person_id", "responsible_person_name", "file_id", "footer_template_id", "header_template_id", "mail_template_id", "template_id", "layout_id", "layout_name", "mail_subject", "message", "status", "book_templates", "attachments", "display_item_gross", "is_display_item_gross", "display_prices", "is_display_prices", "free", "is_free", "inactive", "is_inactive", "switch_recipient", "is_switch_recipient", "text", "type_name", "value", "created", "created_by", "last_updated", "last_updated_by"],
+    "schema": {
+      "$defs": {
+        "JsonValue": {},
+        "OrderBookTemplate": {"properties": {"id": {"title": "Id", "type": "integer"}, "categoryId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Categoryid"}, "accountId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Accountid"}, "taxId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Taxid"}, "name": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Name"}, "pos": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Pos"}, "text": {"$ref": "#/$defs/JsonValue", "default": null}, "value": {"$ref": "#/$defs/JsonValue", "default": null}, "allowTax": {"anyOf": [{"type": "boolean"}, {"type": "null"}], "default": null, "title": "Allowtax"}, "isAllowTax": {"anyOf": [{"type": "boolean"}, {"type": "null"}], "default": null, "title": "Isallowtax"}, "created": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Created"}, "createdBy": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Createdby"}, "lastUpdated": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Lastupdated"}, "lastUpdatedBy": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Lastupdatedby"}}, "required": ["id"], "title": "OrderBookTemplate", "type": "object"},
+        "OrderCategoryStatus": {"properties": {"id": {"title": "Id", "type": "integer"}, "categoryId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Categoryid"}, "name": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Name"}, "icon": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Icon"}, "actionId": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Actionid"}, "pos": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Pos"}, "book": {"title": "Book", "type": "boolean"}, "isBook": {"title": "Isbook", "type": "boolean"}, "addStock": {"title": "Addstock", "type": "boolean"}, "isAddStock": {"title": "Isaddstock", "type": "boolean"}, "removeStock": {"title": "Removestock", "type": "boolean"}, "isRemoveStock": {"title": "Isremovestock", "type": "boolean"}, "closed": {"title": "Closed", "type": "boolean"}, "isClosed": {"title": "Isclosed", "type": "boolean"}, "created": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Created"}, "createdBy": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Createdby"}, "lastUpdated": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Lastupdated"}, "lastUpdatedBy": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Lastupdatedby"}}, "required": ["id", "book", "isBook", "addStock", "isAddStock", "removeStock", "isRemoveStock", "closed", "isClosed"], "title": "OrderCategoryStatus", "type": "object"}
+      },
+      "properties": {
+        "id": {"title": "Id", "type": "integer"},
+        "type": {"title": "Type", "type": "string"},
+        "name": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Name"},
+        "nameSingular": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Namesingular"},
+        "namePlural": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Nameplural"},
+        "pos": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Pos"},
+        "accountId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Accountid"},
+        "addressType": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Addresstype"},
+        "bookType": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Booktype"},
+        "currencyId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Currencyid"},
+        "dueDays": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Duedays"},
+        "hasDueDays": {"anyOf": [{"type": "boolean"}, {"type": "null"}], "default": null, "title": "Hasduedays"},
+        "defaultStatusId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Defaultstatusid"},
+        "sentStatusId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Sentstatusid"},
+        "sequenceNrId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Sequencenrid"},
+        "sequenceNrIdInherited": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Sequencenridinherited"},
+        "roundingId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Roundingid"},
+        "responsiblePersonId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Responsiblepersonid"},
+        "responsiblePersonName": {"$ref": "#/$defs/JsonValue", "default": null},
+        "fileId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Fileid"},
+        "footerTemplateId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Footertemplateid"},
+        "headerTemplateId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Headertemplateid"},
+        "mailTemplateId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Mailtemplateid"},
+        "templateId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Templateid"},
+        "layoutId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Layoutid"},
+        "layoutName": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Layoutname"},
+        "mailSubject": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Mailsubject"},
+        "message": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Message"},
+        "status": {"items": {"$ref": "#/$defs/OrderCategoryStatus"}, "title": "Status", "type": "array"},
+        "bookTemplates": {"items": {"$ref": "#/$defs/OrderBookTemplate"}, "title": "Booktemplates", "type": "array"},
+        "attachments": {"items": {"$ref": "#/$defs/JsonValue"}, "title": "Attachments", "type": "array"},
+        "displayItemGross": {"anyOf": [{"type": "boolean"}, {"type": "null"}], "default": null, "title": "Displayitemgross"},
+        "isDisplayItemGross": {"anyOf": [{"type": "boolean"}, {"type": "null"}], "default": null, "title": "Isdisplayitemgross"},
+        "displayPrices": {"anyOf": [{"type": "boolean"}, {"type": "null"}], "default": null, "title": "Displayprices"},
+        "isDisplayPrices": {"anyOf": [{"type": "boolean"}, {"type": "null"}], "default": null, "title": "Isdisplayprices"},
+        "free": {"anyOf": [{"type": "boolean"}, {"type": "null"}], "default": null, "title": "Free"},
+        "isFree": {"anyOf": [{"type": "boolean"}, {"type": "null"}], "default": null, "title": "Isfree"},
+        "inactive": {"anyOf": [{"type": "boolean"}, {"type": "null"}], "default": null, "title": "Inactive"},
+        "isInactive": {"anyOf": [{"type": "boolean"}, {"type": "null"}], "default": null, "title": "Isinactive"},
+        "switchRecipient": {"anyOf": [{"type": "boolean"}, {"type": "null"}], "default": null, "title": "Switchrecipient"},
+        "isSwitchRecipient": {"anyOf": [{"type": "boolean"}, {"type": "null"}], "default": null, "title": "Isswitchrecipient"},
+        "text": {"$ref": "#/$defs/JsonValue", "default": null},
+        "typeName": {"$ref": "#/$defs/JsonValue", "default": null},
+        "value": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Value"},
+        "created": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Created"},
+        "createdBy": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Createdby"},
+        "lastUpdated": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Lastupdated"},
+        "lastUpdatedBy": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Lastupdatedby"}
+      },
+      "required": ["id", "type"],
+      "title": "OrderCategory",
+      "type": "object"
+    }
+  },
+  "CustomField": {
+    "fields": ["id", "type", "data_type", "row_label", "field_label", "field_info", "field_text_right", "field_id", "name", "column_name", "pos", "group_id", "group_name", "category_id", "variable_id", "max_width", "values", "variable_name", "default_variable_name", "multi", "is_multi", "inactive", "is_inactive", "created", "created_by", "last_updated", "last_updated_by"],
+    "schema": {
+      "$defs": {
+        "JsonValue": {}
+      },
+      "properties": {
+        "id": {"title": "Id", "type": "integer"},
+        "type": {"title": "Type", "type": "string"},
+        "dataType": {"title": "Datatype", "type": "string"},
+        "rowLabel": {"title": "Rowlabel", "type": "string"},
+        "fieldLabel": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Fieldlabel"},
+        "fieldInfo": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Fieldinfo"},
+        "fieldTextRight": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Fieldtextright"},
+        "fieldId": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Fieldid"},
+        "name": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Name"},
+        "columnName": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Columnname"},
+        "pos": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Pos"},
+        "groupId": {"$ref": "#/$defs/JsonValue", "default": null},
+        "groupName": {"$ref": "#/$defs/JsonValue", "default": null},
+        "categoryId": {"$ref": "#/$defs/JsonValue", "default": null},
+        "variableId": {"$ref": "#/$defs/JsonValue", "default": null},
+        "maxWidth": {"anyOf": [{"type": "number"}, {"type": "string"}, {"type": "null"}], "default": null, "title": "Maxwidth"},
+        "values": {"$ref": "#/$defs/JsonValue", "default": null},
+        "variableName": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Variablename"},
+        "defaultVariableName": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Defaultvariablename"},
+        "multi": {"title": "Multi", "type": "boolean"},
+        "isMulti": {"title": "Ismulti", "type": "boolean"},
+        "inactive": {"title": "Inactive", "type": "boolean"},
+        "isInactive": {"title": "Isinactive", "type": "boolean"},
+        "created": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Created"},
+        "createdBy": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Createdby"},
+        "lastUpdated": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Lastupdated"},
+        "lastUpdatedBy": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Lastupdatedby"}
+      },
+      "required": ["id", "type", "dataType", "rowLabel", "multi", "isMulti", "inactive", "isInactive"],
+      "title": "CustomField",
+      "type": "object"
+    }
+  },
+  "PersonCategory": {
+    "fields": ["id", "name", "parent_id", "sequence_nr_id", "sequence_nr_id_inherited", "discount_percentage", "discount_inherited", "discount_effective", "created", "created_by", "last_updated", "last_updated_by"],
+    "schema": {
+      "$defs": {
+        "JsonValue": {}
+      },
+      "properties": {
+        "id": {"title": "Id", "type": "integer"},
+        "name": {"title": "Name", "type": "string"},
+        "parentId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Parentid"},
+        "sequenceNrId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Sequencenrid"},
+        "sequenceNrIdInherited": {"$ref": "#/$defs/JsonValue", "default": null},
+        "discountPercentage": {"anyOf": [{"type": "number"}, {"type": "string"}, {"type": "null"}], "default": null, "title": "Discountpercentage"},
+        "discountInherited": {"$ref": "#/$defs/JsonValue", "default": null},
+        "discountEffective": {"$ref": "#/$defs/JsonValue", "default": null},
+        "created": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Created"},
+        "createdBy": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Createdby"},
+        "lastUpdated": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Lastupdated"},
+        "lastUpdatedBy": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Lastupdatedby"}
+      },
+      "required": ["id", "name"],
+      "title": "PersonCategory",
+      "type": "object"
+    }
+  },
+  "PersonTitle": {
+    "fields": ["id", "name", "gender", "sentence", "text", "value", "created", "created_by", "last_updated", "last_updated_by"],
+    "schema": {
+      "$defs": {
+        "JsonValue": {}
+      },
+      "properties": {
+        "id": {"title": "Id", "type": "integer"},
+        "name": {"title": "Name", "type": "string"},
+        "gender": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Gender"},
+        "sentence": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Sentence"},
+        "text": {"$ref": "#/$defs/JsonValue", "default": null},
+        "value": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Value"},
+        "created": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Created"},
+        "createdBy": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Createdby"},
+        "lastUpdated": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Lastupdated"},
+        "lastUpdatedBy": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Lastupdatedby"}
+      },
+      "required": ["id", "name"],
+      "title": "PersonTitle",
+      "type": "object"
+    }
+  },
+  "AccountCategory": {
+    "fields": ["id", "number", "name", "parent_id", "account_class", "full_name", "system", "is_system", "created", "created_by", "last_updated", "last_updated_by"],
+    "schema": {
+      "properties": {
+        "id": {"title": "Id", "type": "integer"},
+        "number": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Number"},
+        "name": {"title": "Name", "type": "string"},
+        "parentId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Parentid"},
+        "accountClass": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Accountclass"},
+        "fullName": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Fullname"},
+        "system": {"title": "System", "type": "boolean"},
+        "isSystem": {"title": "Issystem", "type": "boolean"},
+        "created": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Created"},
+        "createdBy": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Createdby"},
+        "lastUpdated": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Lastupdated"},
+        "lastUpdatedBy": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Lastupdatedby"}
+      },
+      "required": ["id", "name", "system", "isSystem"],
+      "title": "AccountCategory",
+      "type": "object"
+    }
+  },
+  "CostCenter": {
+    "fields": ["id", "number", "name", "category_id", "category_name", "notes", "opening_amount", "end_amount", "target_min", "target_max", "target_display", "attachment_count", "attachments", "inactive", "is_inactive", "created", "created_by", "last_updated", "last_updated_by"],
+    "schema": {
+      "$defs": {
+        "JsonValue": {}
+      },
+      "properties": {
+        "id": {"title": "Id", "type": "integer"},
+        "number": {"title": "Number", "type": "string"},
+        "name": {"title": "Name", "type": "string"},
+        "categoryId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Categoryid"},
+        "categoryName": {"$ref": "#/$defs/JsonValue", "default": null},
+        "notes": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Notes"},
+        "openingAmount": {"anyOf": [{"type": "number"}, {"type": "string"}, {"type": "null"}], "default": null, "title": "Openingamount"},
+        "endAmount": {"anyOf": [{"type": "number"}, {"type": "string"}, {"type": "null"}], "default": null, "title": "Endamount"},
+        "targetMin": {"anyOf": [{"type": "number"}, {"type": "string"}, {"type": "null"}], "default": null, "title": "Targetmin"},
+        "targetMax": {"anyOf": [{"type": "number"}, {"type": "string"}, {"type": "null"}], "default": null, "title": "Targetmax"},
+        "targetDisplay": {"$ref": "#/$defs/JsonValue", "default": null},
+        "attachmentCount": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Attachmentcount"},
+        "attachments": {"items": {"$ref": "#/$defs/JsonValue"}, "title": "Attachments", "type": "array"},
+        "inactive": {"title": "Inactive", "type": "boolean"},
+        "isInactive": {"title": "Isinactive", "type": "boolean"},
+        "created": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Created"},
+        "createdBy": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Createdby"},
+        "lastUpdated": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Lastupdated"},
+        "lastUpdatedBy": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Lastupdatedby"}
+      },
+      "required": ["id", "number", "name", "inactive", "isInactive"],
+      "title": "CostCenter",
+      "type": "object"
+    }
+  },
+  "_LocationFields": {
+    "fields": ["id", "name", "type", "org_name", "address", "street_name", "street_number", "zip", "city", "canton", "country", "full_address", "full_address_csv", "email", "phone_main", "phone_salary_cert", "url", "vat_uid", "bur_nr", "footer", "logo_file_id", "bank_account_id", "bic", "qr_first_digits", "attachments", "text", "value", "list_cls", "inactive", "is_inactive", "created", "created_by", "last_updated", "last_updated_by"],
+    "schema": {
+      "$defs": {
+        "JsonValue": {}
+      },
+      "properties": {
+        "id": {"title": "Id", "type": "integer"},
+        "name": {"title": "Name", "type": "string"},
+        "type": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Type"},
+        "orgName": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Orgname"},
+        "address": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Address"},
+        "streetName": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Streetname"},
+        "streetNumber": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Streetnumber"},
+        "zip": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Zip"},
+        "city": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "City"},
+        "canton": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Canton"},
+        "country": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Country"},
+        "fullAddress": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Fulladdress"},
+        "fullAddressCsv": {"$ref": "#/$defs/JsonValue", "default": null},
+        "email": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Email"},
+        "phoneMain": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Phonemain"},
+        "phoneSalaryCert": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Phonesalarycert"},
+        "url": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Url"},
+        "vatUid": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Vatuid"},
+        "burNr": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Burnr"},
+        "footer": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Footer"},
+        "logoFileId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Logofileid"},
+        "bankAccountId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Bankaccountid"},
+        "bic": {"$ref": "#/$defs/JsonValue", "default": null},
+        "qrFirstDigits": {"$ref": "#/$defs/JsonValue", "default": null},
+        "attachments": {"items": {"$ref": "#/$defs/JsonValue"}, "title": "Attachments", "type": "array"},
+        "text": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Text"},
+        "value": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Value"},
+        "listCls": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Listcls"},
+        "inactive": {"title": "Inactive", "type": "boolean"},
+        "isInactive": {"title": "Isinactive", "type": "boolean"},
+        "created": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Created"},
+        "createdBy": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Createdby"},
+        "lastUpdated": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Lastupdated"},
+        "lastUpdatedBy": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Lastupdatedby"}
+      },
+      "required": ["id", "name", "inactive", "isInactive"],
+      "title": "_LocationFields",
+      "type": "object"
+    }
+  },
+  "Location": {
+    "fields": ["id", "name", "type", "org_name", "address", "street_name", "street_number", "zip", "city", "canton", "country", "full_address", "full_address_csv", "email", "phone_main", "phone_salary_cert", "url", "vat_uid", "bur_nr", "footer", "logo_file_id", "bank_account_id", "bic", "qr_first_digits", "attachments", "text", "value", "list_cls", "inactive", "is_inactive", "created", "created_by", "last_updated", "last_updated_by", "iban", "qr_iban"]
+  },
+  "LocationProjection": {
+    "fields": ["id", "name", "type", "org_name", "address", "street_name", "street_number", "zip", "city", "canton", "country", "full_address", "full_address_csv", "email", "phone_main", "phone_salary_cert", "url", "vat_uid", "bur_nr", "footer", "logo_file_id", "bank_account_id", "bic", "qr_first_digits", "attachments", "text", "value", "list_cls", "inactive", "is_inactive", "created", "created_by", "last_updated", "last_updated_by"],
+    "schema": {
+      "$defs": {
+        "JsonValue": {}
+      },
+      "properties": {
+        "id": {"title": "Id", "type": "integer"},
+        "name": {"title": "Name", "type": "string"},
+        "type": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Type"},
+        "orgName": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Orgname"},
+        "address": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Address"},
+        "streetName": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Streetname"},
+        "streetNumber": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Streetnumber"},
+        "zip": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Zip"},
+        "city": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "City"},
+        "canton": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Canton"},
+        "country": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Country"},
+        "fullAddress": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Fulladdress"},
+        "fullAddressCsv": {"$ref": "#/$defs/JsonValue", "default": null},
+        "email": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Email"},
+        "phoneMain": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Phonemain"},
+        "phoneSalaryCert": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Phonesalarycert"},
+        "url": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Url"},
+        "vatUid": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Vatuid"},
+        "burNr": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Burnr"},
+        "footer": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Footer"},
+        "logoFileId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Logofileid"},
+        "bankAccountId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Bankaccountid"},
+        "bic": {"$ref": "#/$defs/JsonValue", "default": null},
+        "qrFirstDigits": {"$ref": "#/$defs/JsonValue", "default": null},
+        "attachments": {"items": {"$ref": "#/$defs/JsonValue"}, "title": "Attachments", "type": "array"},
+        "text": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Text"},
+        "value": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Value"},
+        "listCls": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Listcls"},
+        "inactive": {"title": "Inactive", "type": "boolean"},
+        "isInactive": {"title": "Isinactive", "type": "boolean"},
+        "created": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Created"},
+        "createdBy": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Createdby"},
+        "lastUpdated": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Lastupdated"},
+        "lastUpdatedBy": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Lastupdatedby"}
+      },
+      "required": ["id", "name", "inactive", "isInactive"],
+      "title": "LocationProjection",
+      "type": "object"
+    }
+  }
+}

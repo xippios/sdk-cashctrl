@@ -83,7 +83,7 @@ synthetic one only. What those answers showed:
 
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import AliasChoices, BeforeValidator, ConfigDict, Field, JsonValue
 from xippios.core import NamedBy, UpstreamModel
@@ -325,7 +325,40 @@ class ReadResponse[T](UpstreamModel):
     data: T
 
 
-class FiscalPeriod(UpstreamModel):
+class _AuditFields(UpstreamModel):
+    """The mixin of the four audit fields: who created a record, who changed it last, and when.
+
+    A model whose record carries the four takes this class in place of ``UpstreamModel`` and
+    declares none of them. ``HistoryEntry`` carries the first two alone and declares both itself.
+
+    The four stand behind the fields of the model that takes them, and a model built on that
+    one, as ``Account`` is on ``_AccountFields``, adds its own behind the four. Pydantic would
+    put them first, as it does every base's fields, so ``__pydantic_init_subclass__`` moves them.
+    An answer's keys and ``tasks.PERSON_COLUMNS`` follow this order, which
+    ``tests/test_models.py`` holds.
+    """
+
+    created: datetime | None = None
+    created_by: AuditUser = Field(default=None, validation_alias="createdBy")
+    last_updated: datetime | None = Field(default=None, validation_alias="lastUpdated")
+    last_updated_by: AuditUser = Field(default=None, validation_alias="lastUpdatedBy")
+
+    @classmethod
+    def __pydantic_init_subclass__(cls, **kwargs: Any) -> None:
+        """Move the four, then what a later model adds, to the end, and build the model anew.
+
+        Pydantic calls it once for each model below this one, its fields collected.
+        """
+        super().__pydantic_init_subclass__(**kwargs)
+        taker: type[UpstreamModel] = next(m for m in cls.__mro__ if _AuditFields in m.__bases__)
+        fields = cls.model_fields
+        added = [name for name in fields if name not in taker.model_fields]
+        for name in (*_AuditFields.model_fields, *added):
+            fields[name] = fields.pop(name)
+        cls.model_rebuild(force=True)
+
+
+class FiscalPeriod(_AuditFields):
     """One fiscal period, a ``fiscalperiod/list.json`` entry or its ``read.json`` (``meta.md``).
 
     ``name``, ``start``, ``end``, ``salary_start`` and ``salary_end`` are typed from the
@@ -364,13 +397,9 @@ class FiscalPeriod(UpstreamModel):
     closed_salary_month_ids: list[str] = Field(validation_alias="closedSalaryMonthIds")
     open_month_ids: list[str] = Field(validation_alias="openMonthIds")
     open_salary_month_ids: list[str] = Field(validation_alias="openSalaryMonthIds")
-    created: datetime | None = None
-    created_by: AuditUser = Field(default=None, validation_alias="createdBy")
-    last_updated: datetime | None = Field(default=None, validation_alias="lastUpdated")
-    last_updated_by: AuditUser = Field(default=None, validation_alias="lastUpdatedBy")
 
 
-class Currency(UpstreamModel):
+class Currency(_AuditFields):
     """One currency, an entry of ``currency/list.json`` (``docs/upstream/common.md``).
 
     ``code`` (three letters, ``CHF``), ``description``, ``is_default`` and ``rate`` are
@@ -393,10 +422,6 @@ class Currency(UpstreamModel):
     index: str | None = None
     text: str | None = None
     value: str | None = None
-    created: datetime | None = None
-    created_by: AuditUser = Field(default=None, validation_alias="createdBy")
-    last_updated: datetime | None = Field(default=None, validation_alias="lastUpdated")
-    last_updated_by: AuditUser = Field(default=None, validation_alias="lastUpdatedBy")
 
 
 class TaxComponent(UpstreamModel):
@@ -434,7 +459,7 @@ class TaxRate(UpstreamModel):
     percentage_flat: Decimal | None = Field(default=None, validation_alias="percentageFlat")
 
 
-class TaxCode(UpstreamModel):
+class TaxCode(_AuditFields):
     """One tax code, an entry of ``tax/list.json`` (``docs/upstream/common.md``).
 
     ``code``, ``components``, ``rates``, ``description``, ``document_name``,
@@ -466,10 +491,6 @@ class TaxCode(UpstreamModel):
     inactive: bool
     is_inactive: bool = Field(validation_alias="isInactive")
     is_flat: bool = Field(validation_alias="isFlat")
-    created: datetime | None = None
-    created_by: AuditUser = Field(default=None, validation_alias="createdBy")
-    last_updated: datetime | None = Field(default=None, validation_alias="lastUpdated")
-    last_updated_by: AuditUser = Field(default=None, validation_alias="lastUpdatedBy")
 
 
 class Filter(UpstreamModel):
@@ -496,7 +517,7 @@ class Filter(UpstreamModel):
     value: str | list[str]
 
 
-class _AccountFields(UpstreamModel):
+class _AccountFields(_AuditFields):
     """The fields ``account/list.json`` and ``account/read.json`` both send.
 
     ``attachment_count`` and ``allocation_count`` are ``None`` where a list sends them
@@ -522,10 +543,6 @@ class _AccountFields(UpstreamModel):
     allocation_count: int | None = Field(default=None, validation_alias="allocationCount")
     cost_center_ids: JsonValue = Field(default=None, validation_alias="costCenterIds")
     cost_center_numbers: JsonValue = Field(default=None, validation_alias="costCenterNumbers")
-    created: datetime | None = None
-    created_by: AuditUser = Field(default=None, validation_alias="createdBy")
-    last_updated: datetime | None = Field(default=None, validation_alias="lastUpdated")
-    last_updated_by: AuditUser = Field(default=None, validation_alias="lastUpdatedBy")
 
 
 class Account(_AccountFields):
@@ -678,7 +695,7 @@ class JournalRow(UpstreamModel):
     is_tax: bool = Field(validation_alias="isTax")
 
 
-class _JournalEntryFields(UpstreamModel):
+class _JournalEntryFields(_AuditFields):
     """The fields ``journal/list.json`` and ``journal/read.json`` both send.
 
     ``attachment_count`` may be ``None``. ``docs/upstream/journal.md`` documents no
@@ -730,10 +747,6 @@ class _JournalEntryFields(UpstreamModel):
     notify_person_id: int | None = Field(default=None, validation_alias="notifyPersonId")
     notify_user_id: int | None = Field(default=None, validation_alias="notifyUserId")
     notify_email: str | None = Field(default=None, validation_alias="notifyEmail")
-    created: datetime | None = None
-    created_by: AuditUser = Field(default=None, validation_alias="createdBy")
-    last_updated: datetime | None = Field(default=None, validation_alias="lastUpdated")
-    last_updated_by: AuditUser = Field(default=None, validation_alias="lastUpdatedBy")
 
 
 class JournalEntry(_JournalEntryFields):
@@ -853,7 +866,7 @@ class PersonContact(UpstreamModel):
     pos: int | None = None
 
 
-class _PersonFields(UpstreamModel):
+class _PersonFields(_AuditFields):
     """The fields ``person/list.json`` and ``person/read.json`` share, but ``ssn``.
 
     ``read.json`` leaves out every field whose value is ``null``
@@ -916,10 +929,6 @@ class _PersonFields(UpstreamModel):
     inactive: bool
     is_inactive: bool = Field(validation_alias="isInactive")
     is_auto_fill_responsible_person: bool = Field(validation_alias="isAutoFillResponsiblePerson")
-    created: datetime | None = None
-    created_by: AuditUser = Field(default=None, validation_alias="createdBy")
-    last_updated: datetime | None = Field(default=None, validation_alias="lastUpdated")
-    last_updated_by: AuditUser = Field(default=None, validation_alias="lastUpdatedBy")
 
 
 class _PersonEntryFields(_PersonFields):
@@ -1255,7 +1264,7 @@ class OrderItem(UpstreamModel):
     attachments: list[JsonValue] = Field(default_factory=list)
 
 
-class _OrderFields(UpstreamModel):
+class _OrderFields(_AuditFields):
     """The fields ``order/list.json`` and ``order/read.json`` both send.
 
     ``attachment_count`` is ``None`` where a list sends it ``null`` or a read leaves it out,
@@ -1337,10 +1346,6 @@ class _OrderFields(UpstreamModel):
     remove_stock: bool = Field(validation_alias="removeStock")
     is_remove_stock: bool = Field(validation_alias="isRemoveStock")
     is_credit_note: bool = Field(validation_alias="isCreditNote")
-    created: datetime | None = None
-    created_by: AuditUser = Field(default=None, validation_alias="createdBy")
-    last_updated: datetime | None = Field(default=None, validation_alias="lastUpdated")
-    last_updated_by: AuditUser = Field(default=None, validation_alias="lastUpdatedBy")
 
 
 class Order(_OrderFields):
@@ -1538,7 +1543,7 @@ class OrderDocumentProjection(_OrderDocumentFields):
     """
 
 
-class OrderBookEntry(UpstreamModel):
+class OrderBookEntry(_AuditFields):
     """One book entry of an order, an entry of ``order/bookentry/list.json``.
 
     "All the journal book entries that are created for an order (e.g. an invoice or a
@@ -1590,13 +1595,9 @@ class OrderBookEntry(UpstreamModel):
     allocations: list[JsonValue] = Field(default_factory=list)
     cost_center_numbers: JsonValue = Field(default=None, validation_alias="costCenterNumbers")
     import_entry_id: JsonValue = Field(default=None, validation_alias="importEntryId")
-    created: datetime | None = None
-    created_by: AuditUser = Field(default=None, validation_alias="createdBy")
-    last_updated: datetime | None = Field(default=None, validation_alias="lastUpdated")
-    last_updated_by: AuditUser = Field(default=None, validation_alias="lastUpdatedBy")
 
 
-class OrderCategoryStatus(UpstreamModel):
+class OrderCategoryStatus(_AuditFields):
     """One status of an order category, an item of ``OrderCategory.status``.
 
     Typed from the ``status`` table of ``order/category/create.json``
@@ -1624,13 +1625,9 @@ class OrderCategoryStatus(UpstreamModel):
     is_remove_stock: bool = Field(validation_alias="isRemoveStock")
     closed: bool
     is_closed: bool = Field(validation_alias="isClosed")
-    created: datetime | None = None
-    created_by: AuditUser = Field(default=None, validation_alias="createdBy")
-    last_updated: datetime | None = Field(default=None, validation_alias="lastUpdated")
-    last_updated_by: AuditUser = Field(default=None, validation_alias="lastUpdatedBy")
 
 
-class OrderBookTemplate(UpstreamModel):
+class OrderBookTemplate(_AuditFields):
     """One book template of an order category, an item of ``OrderCategory.book_templates``.
 
     Typed from the ``bookTemplates`` table of ``order/category/create.json``: ``account_id``
@@ -1650,13 +1647,9 @@ class OrderBookTemplate(UpstreamModel):
     value: JsonValue = None
     allow_tax: bool | None = Field(default=None, validation_alias="allowTax")
     is_allow_tax: bool | None = Field(default=None, validation_alias="isAllowTax")
-    created: datetime | None = None
-    created_by: AuditUser = Field(default=None, validation_alias="createdBy")
-    last_updated: datetime | None = Field(default=None, validation_alias="lastUpdated")
-    last_updated_by: AuditUser = Field(default=None, validation_alias="lastUpdatedBy")
 
 
-class OrderCategory(UpstreamModel):
+class OrderCategory(_AuditFields):
     """One order category, an entry of ``order/category/list.json`` (``docs/upstream/order.md``).
 
     "An order category is for example 'Offers', 'Invoices', 'Delivery notes', etc. A
@@ -1735,10 +1728,6 @@ class OrderCategory(UpstreamModel):
     text: JsonValue = None
     type_name: JsonValue = Field(default=None, validation_alias="typeName")
     value: str | None = None
-    created: datetime | None = None
-    created_by: AuditUser = Field(default=None, validation_alias="createdBy")
-    last_updated: datetime | None = Field(default=None, validation_alias="lastUpdated")
-    last_updated_by: AuditUser = Field(default=None, validation_alias="lastUpdatedBy")
 
 
 CustomFieldType = Literal[
@@ -1748,7 +1737,7 @@ CustomFieldType = Literal[
 """``type`` of ``customfield/list.json``, the module: "Possible values: JOURNAL, ACCOUNT, ..."."""
 
 
-class CustomField(UpstreamModel):
+class CustomField(_AuditFields):
     """One custom field, an entry of ``customfield/list.json`` (``docs/upstream/common.md``).
 
     A field of the organisation's own on the records of one module (``type``); a write
@@ -1797,13 +1786,9 @@ class CustomField(UpstreamModel):
     is_multi: bool = Field(validation_alias="isMulti")
     inactive: bool
     is_inactive: bool = Field(validation_alias="isInactive")
-    created: datetime | None = None
-    created_by: AuditUser = Field(default=None, validation_alias="createdBy")
-    last_updated: datetime | None = Field(default=None, validation_alias="lastUpdated")
-    last_updated_by: AuditUser = Field(default=None, validation_alias="lastUpdatedBy")
 
 
-class PersonCategory(UpstreamModel):
+class PersonCategory(_AuditFields):
     """One person category, an entry of ``person/category/list.json`` (``docs/upstream/person.md``).
 
     A group persons are filed in, possibly below a parent category. Its ``id`` is what
@@ -1828,13 +1813,9 @@ class PersonCategory(UpstreamModel):
     discount_percentage: Decimal | None = Field(default=None, validation_alias="discountPercentage")
     discount_inherited: JsonValue = Field(default=None, validation_alias="discountInherited")
     discount_effective: JsonValue = Field(default=None, validation_alias="discountEffective")
-    created: datetime | None = None
-    created_by: AuditUser = Field(default=None, validation_alias="createdBy")
-    last_updated: datetime | None = Field(default=None, validation_alias="lastUpdated")
-    last_updated_by: AuditUser = Field(default=None, validation_alias="lastUpdatedBy")
 
 
-class PersonTitle(UpstreamModel):
+class PersonTitle(_AuditFields):
     """One title, an entry of ``person/title/list.json`` (``docs/upstream/person.md``).
 
     A form of address with its letter salutation. Its ``id`` is what ``create_person``
@@ -1854,13 +1835,9 @@ class PersonTitle(UpstreamModel):
     sentence: str | None = None
     text: JsonValue = None
     value: str | None = None
-    created: datetime | None = None
-    created_by: AuditUser = Field(default=None, validation_alias="createdBy")
-    last_updated: datetime | None = Field(default=None, validation_alias="lastUpdated")
-    last_updated_by: AuditUser = Field(default=None, validation_alias="lastUpdatedBy")
 
 
-class AccountCategory(UpstreamModel):
+class AccountCategory(_AuditFields):
     """One account category, an entry of ``account/category/list.json`` (``account.md``).
 
     A group of the chart of accounts; the groups nest by ``parent_id``. Its ``id`` is the
@@ -1892,13 +1869,9 @@ class AccountCategory(UpstreamModel):
     full_name: str | None = Field(default=None, validation_alias="fullName")
     system: bool
     is_system: bool = Field(validation_alias="isSystem")
-    created: datetime | None = None
-    created_by: AuditUser = Field(default=None, validation_alias="createdBy")
-    last_updated: datetime | None = Field(default=None, validation_alias="lastUpdated")
-    last_updated_by: AuditUser = Field(default=None, validation_alias="lastUpdatedBy")
 
 
-class CostCenter(UpstreamModel):
+class CostCenter(_AuditFields):
     """One cost center, an entry of ``account/costcenter/list.json`` (``docs/upstream/account.md``).
 
     A cost center or cost unit amounts are allocated to: its ``id`` is the
@@ -1938,13 +1911,9 @@ class CostCenter(UpstreamModel):
     attachments: list[JsonValue] = Field(default_factory=list)
     inactive: bool
     is_inactive: bool = Field(validation_alias="isInactive")
-    created: datetime | None = None
-    created_by: AuditUser = Field(default=None, validation_alias="createdBy")
-    last_updated: datetime | None = Field(default=None, validation_alias="lastUpdated")
-    last_updated_by: AuditUser = Field(default=None, validation_alias="lastUpdatedBy")
 
 
-class _LocationFields(UpstreamModel):
+class _LocationFields(_AuditFields):
     """The fields of a ``location/list.json`` entry that ``LocationProjection`` keeps."""
 
     id: int
@@ -1977,10 +1946,6 @@ class _LocationFields(UpstreamModel):
     list_cls: str | None = Field(default=None, validation_alias="listCls")
     inactive: bool
     is_inactive: bool = Field(validation_alias="isInactive")
-    created: datetime | None = None
-    created_by: AuditUser = Field(default=None, validation_alias="createdBy")
-    last_updated: datetime | None = Field(default=None, validation_alias="lastUpdated")
-    last_updated_by: AuditUser = Field(default=None, validation_alias="lastUpdatedBy")
 
 
 class Location(_LocationFields):
