@@ -3022,6 +3022,111 @@ async def test_list_locations_as_a_tool_leaves_out_the_bank_account_numbers(
     assert not {"iban", "qr_iban", "qrIban"} & set(main)
 
 
+# The lists of the groups already wrapped (https://github.com/xippios/sdk-cashctrl/issues/81):
+# cost center categories, roundings, sequence numbers and bank accounts.
+
+GROUP_LISTS = {
+    "account_bank_list": "account/bank/list.json",
+    "account_costcenter_category_list": "account/costcenter/category/list.json",
+    "rounding_list": "rounding/list.json",
+    "sequencenumber_list": "sequencenumber/list.json",
+}
+"""The operation of each list's wrapper."""
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(("name", "path"), GROUP_LISTS.items(), ids=GROUP_LISTS)
+async def test_a_wrapper_sends_its_operation_with_lang_only_when_given(
+    replay_fixture: ReplayFixture, name: str, path: str
+) -> None:
+    """What is sent, and to which path; the answer is unchecked.
+
+    The empty list recorded of ``history/list.json`` is served at each operation's path, in a
+    test that asserts only what was sent (conventions §10, kind 3).
+    """
+    wrapper = getattr(api, name)
+    route = replay_fixture("history_list", "deleted_order", url=f"{BASE}/{path}")
+    await wrapper(DEMO)
+    assert sent_query(route) == {}
+    await wrapper(DEMO, lang="de")
+    assert sent_query(route) == {"lang": "de"}
+    assert route.call_count == 2
+
+
+@pytest.mark.anyio
+async def test_the_bank_account_wrapper_sends_its_parameters_as_upstream_reads_them(
+    replay_fixture: ReplayFixture,
+) -> None:
+    """The seven that ``account/bank/list.json`` documents, then ``lang``, the last.
+
+    The empty list recorded of ``history/list.json`` is served at the operation's path, in a
+    test that asserts only what was sent (conventions §10, kind 3).
+    """
+    route = replay_fixture("history_list", "deleted_order", url=f"{BASE}/account/bank/list.json")
+    await api.account_bank_list(
+        DEMO,
+        dir="DESC",
+        filter=[Filter(comparison="eq", field="type", value="ORDER")],
+        fiscal_period_id=FP2025,
+        lang="de",
+        only_active=True,
+        only_notes=True,
+        query="Kontokorrent",
+        sort="name",
+    )
+    assert list(sent_query(route).items()) == [
+        ("dir", "DESC"),
+        ("filter", '[{"comparison":"eq","field":"type","value":"ORDER"}]'),
+        ("fiscalPeriodId", str(FP2025)),
+        ("onlyActive", "true"),
+        ("onlyNotes", "true"),
+        ("query", "Kontokorrent"),
+        ("sort", "name"),
+        ("lang", "de"),
+    ]
+    documented = [name for name, _ in documented_parameters()["account/bank/list.json"]]
+    top_level = {name for name in documented if "." not in name}
+    assert set(sent_query(route)) == {*top_level, "lang"}
+
+
+UNOBSERVED_MODELS = {
+    "OrgBankAccount": "account/bank/create.json",
+    "CostCenterCategory": "account/costcenter/category/create.json",
+    "Rounding": "rounding/create.json",
+    "SequenceNumber": "sequencenumber/create.json",
+}
+"""The model of each list no record was observed of (ADR-0001), and the operation whose table
+the model is typed from."""
+
+
+@pytest.mark.parametrize(("name", "create"), UNOBSERVED_MODELS.items(), ids=UNOBSERVED_MODELS)
+def test_an_unobserved_model_claims_what_its_create_table_documents_and_no_more(
+    name: str, create: str
+) -> None:
+    """``id`` and the table's parameters under upstream's names, each but ``id`` optional
+    (ADR-0001, decision 1).
+
+    The two records are inputs of the test, not answers from CashCtrl: ``id`` alone, and
+    ``id`` with every other field ``null``.
+    """
+    model = getattr(models, name)
+    documented = [name for name, _ in documented_parameters()[create] if "." not in name]
+    spelled = {field.validation_alias or name for name, field in model.model_fields.items()}
+    assert spelled == {"id", *documented}
+    alone = model.model_validate({"id": 1})
+    assert alone == model.model_validate({"id": 1, **dict.fromkeys(documented)})
+    assert {value for _, value in alone} == {1, None}
+
+
+def test_the_bank_account_projection_leaves_out_iban_and_qr_iban_and_nothing_else() -> None:
+    """The organisation's own account numbers stay out of what the list task returns
+    (sdk-core ADR-0017)."""
+    left_out = {"iban", "qr_iban"}
+    account, projection = models.OrgBankAccount, models.OrgBankAccountProjection
+    assert set(account.model_fields) - set(projection.model_fields) == left_out
+    assert set(projection.model_fields) < set(account.model_fields)
+
+
 # A task that takes fiscal_period_id and is called without it says so in meta.notes
 # (https://github.com/xippios/sdk-cashctrl/issues/82): upstream then answers for the API
 # user's current period, which meta.request does not show, and no second request names it.
@@ -3562,16 +3667,16 @@ POSSIBLE_VALUES = re.compile(r"Possible values: (?P<values>[^<|]*?)\.?\s*(?:</td
 DOCUMENTED_PATH = re.compile(r"^(?:GET|POST) /api/v1/(\S+)$")
 
 
-def documented_value_sets() -> dict[str, list[tuple[str, tuple[str, ...]]]]:
-    """Every operation's parameters with "Possible values", by its path: name and values.
+def documented_parameters() -> dict[str, list[tuple[str, str]]]:
+    """Every operation's parameters, by its path: each one's name and its table's line.
 
     An operation is a ``### `` section of a page, its parameter tables before its
     ``#### Endpoint``, ``GET /api/v1/<path>``. A parameter of a nested table, the items of
     a JSON array such as an address, is named under its parent: ``addresses.type``.
     """
-    operations: dict[str, list[tuple[str, tuple[str, ...]]]] = {}
+    operations: dict[str, list[tuple[str, str]]] = {}
     for page in sorted(UPSTREAM_DOCS.glob("*.md")):
-        rows: list[tuple[str, tuple[str, ...]]] = []
+        rows: list[tuple[str, str]] = []
         depth, parent, last = 0, "", ""
         for line in page.read_text(encoding="utf-8").splitlines():
             if line.startswith("### "):
@@ -3583,14 +3688,23 @@ def documented_value_sets() -> dict[str, list[tuple[str, tuple[str, ...]]]]:
                 name = row["html"] or row["markdown"]
                 if depth <= 1:
                     last = name
-                qualified = f"{parent}.{name}" if depth >= 2 else name
-                if (listed := POSSIBLE_VALUES.search(line)) is not None:
-                    values = tuple(value.strip() for value in listed["values"].split(","))
-                    rows.append((qualified, values))
+                rows.append((f"{parent}.{name}" if depth >= 2 else name, line))
             depth -= line.count("</table>")
             if (path := DOCUMENTED_PATH.match(line)) is not None:
                 operations[path[1]] = rows
     return operations
+
+
+def documented_value_sets() -> dict[str, list[tuple[str, tuple[str, ...]]]]:
+    """Every operation's parameters with "Possible values", by its path: name and values."""
+    return {
+        path: [
+            (name, tuple(value.strip() for value in listed["values"].split(",")))
+            for name, line in rows
+            if (listed := POSSIBLE_VALUES.search(line)) is not None
+        ]
+        for path, rows in documented_parameters().items()
+    }
 
 
 PERSON_WRITES = ("person/create.json", "person/update.json")
