@@ -275,7 +275,12 @@ rests on recorded answers, five then, and the three formats added beside them
 a text body or CashCtrl's refusal at HTTP 2xx is written (``kept_at_a_file_path``).
 """
 MARK = "xippios-live"
-"""The marker a recorded create must carry in one of its values (title, company, ...)."""
+"""The marker a recorded create must carry in one of its values (title, company, ...).
+
+The live tests' marker, a copy of ``MARK`` in ``tests/test_live.py``, since neither a test
+file nor a script is a module that the other can import by name: a change of one is made in
+the other.
+"""
 ORDER_WRITES = {
     "order/update_status.json": "ids",
     "order/payment/create.json": "orderIds",
@@ -559,7 +564,8 @@ def order_ids(text: str) -> list[int] | None:
 def marked_order(order: object) -> bool:
     """Whether a read order is marked as the live tests mark theirs (``marked`` there).
 
-    ``MARK`` in its ``description``, or ``MARK`` as its ``nr``.
+    ``MARK`` in its ``description``, or ``MARK`` as its ``nr``. A copy of that rule, for the
+    reason ``MARK`` gives, on the answer's JSON: anything but an order's object is unmarked.
     """
     if not isinstance(order, dict):
         return False

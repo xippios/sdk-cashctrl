@@ -175,7 +175,12 @@ from xippios.cashctrl.models import (
 )
 
 MARK = "xippios-live"
-"""The marker every record a live test creates carries, and the query its sweep lists."""
+"""The marker every record a live test creates carries, and the query its sweep lists.
+
+``scripts/record_fixture.py`` holds the same word as its own ``MARK``, since neither a test
+file nor a script is a module that the other can import by name: a change of one is made in
+the other.
+"""
 DAY = date(2026, 10, 24)
 """The date of every record a live test creates: in 2026, a fiscal period the seed holds."""
 DUE_DAYS = 30
@@ -939,7 +944,11 @@ async def test_every_report_the_guard_passes_reads_as_report_data(
 
 
 def marked(text: str | None, nr: str | None = None) -> bool:
-    """Whether a record carries the marker in its marked field or as its ``nr``."""
+    """Whether a record carries the marker in its marked field or as its ``nr``.
+
+    ``marked_order`` in ``scripts/record_fixture.py`` is the same rule for an order's JSON, a
+    copy for the reason ``MARK`` gives: a change of one is made in the other.
+    """
     return MARK in (text or "") or nr == MARK
 
 
