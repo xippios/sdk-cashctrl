@@ -76,11 +76,11 @@ list, `total`, upstream's count of the matching records. Async twins are named
 `<task>_async` (`list_organisations` has none). The tasks are listed in the status table
 below. Persons come back without the personal identifiers `ssn` and `iban`
 (`list_persons`, `get_person`, the persons `get_journal_entry` names; sdk-core ADR-0017),
-locations and an order's document without their bank account numbers (`iban` and
-`qr_iban`, `list_locations`; `orgIban`, `orgQrIban` and `recipientIban`,
-`get_order_document`), an order without its `hash`, an undocumented text that the fixture
-recorder treats as a token (`get_order` and an order's write preview), and report rows
-without any key named `ssn` or ending in `iban`
+locations, the organisation's bank accounts and an order's document without their bank
+account numbers (`iban` and `qr_iban`, `list_locations` and `list_bank_accounts`; `orgIban`,
+`orgQrIban` and `recipientIban`, `get_order_document`), an order without its `hash`, an
+undocumented text that the fixture recorder treats as a token (`get_order` and an order's
+write preview), and report rows without any key named `ssn` or ending in `iban`
 (`get_report_data`, which refuses payroll and people reports outright). An API user that
 wrote or changed a record shows as `API:REDACTED` in `created_by` and `last_updated_by`,
 as in the fixtures, and one that sent or downloaded an order or imported a journal entry
@@ -256,7 +256,9 @@ write server only: never by the read server, never as an HTTP route.
   person's `category_id` from `cashctrl_list_person_categories`, its `title_id` from
   `cashctrl_list_person_titles` and an employee's `location_id` from
   `cashctrl_list_locations`, an allocation's `to_cost_center_id` from
-  `cashctrl_list_cost_centers`, a book entry's `template_id` from the `book_templates`
+  `cashctrl_list_cost_centers`, a `sequence_number_id` from
+  `cashctrl_list_sequence_numbers`, an order's `rounding_id` from
+  `cashctrl_list_roundings`, a book entry's `template_id` from the `book_templates`
   of `cashctrl_list_order_categories`; the record to update or delete from
   `cashctrl_list_journal_entries`, `cashctrl_list_persons`, `cashctrl_list_orders` or
   `cashctrl_list_order_book_entries` (the `id`, not the `nr`). A journal `associate_id` is a person's id; create a new
@@ -379,10 +381,9 @@ every route but `GET /cashctrl/list_organisations` takes `org`, and the consumer
 it explicitly on each request. A deployment that must reach one organisation only
 declares only that one. A task whose
 parameters are all scalars is a `GET /cashctrl/<task>` with query parameters; the list
-tasks that take a `filter`, a list (`list_accounts`, `list_cost_centers`,
-`list_journal_entries`, `list_persons`, `list_orders`, `list_history`), are a `POST`
-with a JSON body
-keyed by parameter name.
+tasks that take a `filter`, a list (`list_accounts`, `list_bank_accounts`,
+`list_cost_centers`, `list_journal_entries`, `list_persons`, `list_orders`,
+`list_history`), are a `POST` with a JSON body keyed by parameter name.
 The records of the `httpx` and `httpcore` loggers name `cashctrl.com` in place of an
 organisation's host, so a consumer that logs at INFO logs httpx's request lines without
 the organisation's subdomain.
@@ -391,11 +392,12 @@ the organisation's subdomain.
 
 CashCtrl documents 376 operations in ten groups, of which `docs/upstream/` keeps a page
 each: account, common, file, inventory, journal, meta, order, person, report and salary.
-The package wraps 62 of them, from seven of the groups: the journal, the accounts with
-their categories and cost centers, the fiscal periods, currencies, tax codes, locations,
-custom fields and history, the persons with their categories and titles, the orders with
+The package wraps 66 of them, from seven of the groups: the journal, the accounts with
+their categories, the cost centers with theirs, the organisation's bank accounts, the
+fiscal periods, currencies, tax codes, roundings, sequence numbers, locations, custom fields
+and history, the persons with their categories and titles, the orders with
 their categories, documents, book entries, statuses and payments, and the reports, as data
-and as files. The table under Status below lists 61, and the 62nd,
+and as files. The table under Status below lists 65, and the 66th,
 `order/bookentry/read.json`, has no task of its own: `update_order_book_entry` and
 `delete_order_book_entry` read the entry through it
 (https://github.com/xippios/sdk-cashctrl/issues/150). It leaves out salary, 90 operations,
@@ -406,10 +408,10 @@ optional; the file module and the journal and person imports, 39 operations, sin
 is binary, which the fixture recorder does not record, and an import reads an uploaded
 file; the fiscal period writes and tasks, 15 operations, since fiscal periods stay
 read-only: a switch or a completed period would change what every later call reads; an
-organisation's configuration, 46 operations of its settings, sequence numbers, roundings,
-text templates, order layouts, bank accounts, cost center categories, custom field groups
-and logo, which every record shares; and 82 further operations of the controllers it wraps:
-reads by id, whose list returns the whole record already, the writes of accounts, lookups,
+organisation's configuration, which every record shares, 42 operations of its settings,
+text templates, order layouts, custom field groups and logo, and of its sequence numbers,
+roundings, bank accounts and cost center categories all but their lists; and 82 further
+operations of the controllers it wraps: reads by id, whose list returns the whole record already, the writes of accounts, lookups,
 categories, titles and reports, a balance, a period's result or an exchange rate at a date,
 an order's continuation, dossiers, mail and recurrence, attachments, and further exports.
 Each part left out is an open issue of this repository, except
@@ -450,6 +452,10 @@ other language of these three reads was tried, nor `lang` on any other read
 | `GET person/title/list.json` (List titles) | `list_person_titles` | `cashctrl_list_person_titles` | available |
 | `GET account/category/list.json` (List categories) | `list_account_categories` | `cashctrl_list_account_categories` | available; flat, linked by `parent_id` |
 | `GET account/costcenter/list.json` (List cost centers) | `list_cost_centers` | `cashctrl_list_cost_centers` | available; HTTP route is `POST`; balances of `fiscal_period_id`, assumed of the current fiscal period without it |
+| `GET account/costcenter/category/list.json` (List categories) | `list_cost_center_categories` | `cashctrl_list_cost_center_categories` | available; linked by `parent_id`; no record observed, so the fields are those of upstream's create table |
+| `GET account/bank/list.json` (List bank accounts) | `list_bank_accounts` | `cashctrl_list_bank_accounts` | available; HTTP route is `POST`; without `iban` and `qr_iban`; no record observed, so the fields are those of upstream's create table |
+| `GET rounding/list.json` (List roundings) | `list_roundings` | `cashctrl_list_roundings` | available |
+| `GET sequencenumber/list.json` (List sequence numbers) | `list_sequence_numbers` | `cashctrl_list_sequence_numbers` | available |
 | `GET location/list.json` (List locations) | `list_locations` | `cashctrl_list_locations` | available; without `iban` and `qr_iban` |
 | `GET report/tree.json` (Get tree of reports) | `get_report_tree` | `cashctrl_get_report_tree` | available |
 | `GET report/element/data.json` (Read JSON data) | `get_report_data` | `cashctrl_get_report_data` | available; rows as upstream sends them; payroll and people reports refused |
@@ -501,11 +507,13 @@ reproducible answer. Every task that takes a fiscal period, `fiscal_period_id` o
 report's `fiscal_period`, looks a given one up in `list_fiscal_periods` first, one request,
 and refuses an id the list lacks. Upstream answers one without an error: the lists and
 `get_report_data` as they answer no period, for the current one, and a report's file with a
-file; a list file, whose own answer to one no probe showed, takes the check as its list does
-(`docs/upstream/OBSERVED.md`). Every task that takes
-`fiscal_period_id`, called without it, says so in `meta.notes`. `list_accounts` and `list_cost_centers` take `fiscal_period_id` for
-their balances likewise. `get_fiscal_period` without an `id` reads that current period, and
-its `id` names the period an answer without `fiscal_period_id` came from, as its
+file; a list file and `list_bank_accounts`, whose own answers to one no probe showed, take
+the check as the other lists do (`docs/upstream/OBSERVED.md`). Every task that takes
+`fiscal_period_id`, called without it, says so in `meta.notes`. `list_accounts` and
+`list_cost_centers` take `fiscal_period_id` for their balances likewise, and
+`list_bank_accounts` takes it as upstream documents it, though no field for a balance is
+documented or was observed there. `get_fiscal_period` without an `id` reads that current
+period, and its `id` names the period an answer without `fiscal_period_id` came from, as its
 `meta.notes` says. The read itself sends `is_current` false, the current period's too;
 `list_fiscal_periods` marks the current one. Without `type` (`SALES`, `PURCHASE`), `list_orders` returns both;
 `list_order_categories` lists `SALES` (upstream's default) unless given `PURCHASE`.
@@ -539,8 +547,8 @@ what comes back, in any letter case and at any depth.
 `list_account_categories` is the flat `account/category/list.json`, each category with
 its `parent_id`; `account/category/tree.json` nests the same categories with display
 fields only. `list_custom_fields` takes the module (`type`: `JOURNAL`, `PERSON`,
-`ORDER`, ...) and refuses any other value; `list_cost_centers` checks `dir` and the
-filters as `list_accounts` does.
+`ORDER`, ...) and refuses any other value; `list_cost_centers` and `list_bank_accounts`
+check `dir` and the filters as `list_accounts` does.
 
 ## Upstream terms and attribution
 

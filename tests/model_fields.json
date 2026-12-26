@@ -779,5 +779,63 @@
       "title": "LocationProjection",
       "type": "object"
     }
+  },
+  "Rounding": {
+    "fields": ["id", "name", "rounding", "mode", "account_id", "text", "value", "created", "created_by", "last_updated", "last_updated_by"],
+    "schema": {
+      "$defs": {
+        "JsonValue": {}
+      },
+      "properties": {
+        "id": {"title": "Id", "type": "integer"},
+        "name": {"title": "Name", "type": "string"},
+        "rounding": {"anyOf": [{"type": "number"}, {"type": "string"}], "title": "Rounding"},
+        "mode": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Mode"},
+        "accountId": {"title": "Accountid", "type": "integer"},
+        "text": {"$ref": "#/$defs/JsonValue", "default": null},
+        "value": {"$ref": "#/$defs/JsonValue", "default": null},
+        "created": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Created"},
+        "createdBy": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Createdby"},
+        "lastUpdated": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Lastupdated"},
+        "lastUpdatedBy": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Lastupdatedby"}
+      },
+      "required": ["id", "name", "rounding", "accountId"],
+      "title": "Rounding",
+      "type": "object"
+    }
+  },
+  "SequenceNumber": {
+    "fields": ["id", "name", "pattern", "current_value", "text", "value", "current_daily_number", "current_monthly_number", "current_yearly_number", "current_infinite_number", "daily_number_digits", "monthly_number_digits", "yearly_number_digits", "infinite_number_digits", "day_digits", "month_digits", "year_digits", "last_increment", "skip_existing", "is_skip_existing", "created", "created_by", "last_updated", "last_updated_by"],
+    "schema": {
+      "properties": {
+        "id": {"title": "Id", "type": "integer"},
+        "name": {"title": "Name", "type": "string"},
+        "pattern": {"title": "Pattern", "type": "string"},
+        "currentValue": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Currentvalue"},
+        "text": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Text"},
+        "value": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Value"},
+        "currentDailyNumber": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Currentdailynumber"},
+        "currentMonthlyNumber": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Currentmonthlynumber"},
+        "currentYearlyNumber": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Currentyearlynumber"},
+        "currentInfiniteNumber": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Currentinfinitenumber"},
+        "dailyNumberDigits": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Dailynumberdigits"},
+        "monthlyNumberDigits": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Monthlynumberdigits"},
+        "yearlyNumberDigits": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Yearlynumberdigits"},
+        "infiniteNumberDigits": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Infinitenumberdigits"},
+        "dayDigits": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Daydigits"},
+        "monthDigits": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Monthdigits"},
+        "yearDigits": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Yeardigits"},
+        "lastIncrement": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Lastincrement"},
+        "skipExisting": {"title": "Skipexisting", "type": "boolean"},
+        "isSkipExisting": {"title": "Isskipexisting", "type": "boolean"},
+        "created": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Created"},
+        "createdBy": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Createdby"},
+        "lastUpdated": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Lastupdated"},
+        "lastUpdatedBy": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Lastupdatedby"}
+      },
+      "required": ["id", "name", "pattern", "skipExisting", "isSkipExisting"],
+      "title": "SequenceNumber",
+      "type": "object"
+    }
   }
 }

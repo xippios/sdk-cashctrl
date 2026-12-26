@@ -10,7 +10,7 @@ hygiene only: dates become ``datetime.date``/``datetime``, numbers become ``int`
 ``Decimal`` (sdk-core ADR-0031, decision 1: JSON numbers on the wire). Documented value
 sets are ``Literal`` types here, written by hand (``Direction``, ``Language``), so the
 tool schemas list them: the package packages no list, so no enumeration is generated
-(conventions §3), and ``tests/test_tasks.py`` holds each of the sixteen against the
+(conventions §3), and ``tests/test_tasks.py`` holds each of the twenty against the
 snapshot in ``docs/upstream/``. No cross-source normalisation (sdk-core ADR-0028, decision 1): an
 upstream concept stays an upstream concept, and nothing is renamed or computed.
 
@@ -46,12 +46,12 @@ as sent: no recorded message carries a tag.
 ``docs/upstream/`` shows no response bodies. Field types come from the create and update
 parameter tables where they describe the field, and from the answers recorded against
 the demo organisation where they do not: the ledger, journal, person and order models,
-the category, title, location and report models, the custom field and cost center
-models, whose records ``scripts/seed_demo.py --discovery`` created, and the order
-document, each answer with its probe in ``docs/upstream/OBSERVED.md``. The fields typed
-so are named in each model's docstring as typed from observation. The model of a list whose
-recorded answer is empty comes from its create table alone, every field but ``id`` optional,
-as its docstring says (ADR-0001). Two demo
+the category, title, location, rounding, sequence number and report models, the custom
+field and cost center models, whose records ``scripts/seed_demo.py --discovery`` created,
+and the order document, each answer with its probe in ``docs/upstream/OBSERVED.md``.
+The fields typed so are named in each model's docstring as typed from observation. The
+model of a list whose recorded answer is empty comes from its create table alone, every
+field but ``id`` optional, as its docstring says (ADR-0001). Two demo
 organisations answered: the first, a copy of real books, since retired, and the
 synthetic one seeded by ``scripts/seed_demo.py``; the committed fixtures come from the
 synthetic one only. What those answers showed:
@@ -1987,39 +1987,52 @@ class OrgBankAccountProjection(_OrgBankAccountFields):
     """
 
 
-class Rounding(UpstreamModel):
+class Rounding(_AuditFields):
     """One rounding, an entry of ``rounding/list.json`` (``docs/upstream/common.md``).
 
     A way to round the grand total of an order. Its ``id`` is the ``rounding_id`` of
-    ``create_order`` and ``update_order``. No record was observed, so it is typed from the table
-    of ``rounding/create.json`` alone, every field but ``id`` optional (ADR-0001): ``name``
-    (localised), ``rounding`` (the amount, "0.05 to round to five cents"), ``mode`` (``UP``,
-    ``DOWN``, ``CEILING``, ``FLOOR``, ``HALF_UP``, the default, ``HALF_DOWN``, ``HALF_EVEN``,
-    ``UNNECESSARY``; a string) and ``account_id``, the account that the difference is booked to.
+    ``create_order`` and ``update_order``. Typed from the table of ``rounding/create.json``:
+    ``name`` (localised, ``<values><de>Auf 0.05 runden</de><en>Round to 0.05</en></values>``),
+    ``rounding`` (the amount, "0.05 to round to five cents"), ``account_id`` (the account that
+    the rounding amount is booked to) and ``mode`` (``UP``, ``DOWN``, ``CEILING``, ``FLOOR``,
+    ``HALF_UP``, the default, ``HALF_DOWN``, ``HALF_EVEN``, ``UNNECESSARY``; a string). Typed
+    from observation (``docs/upstream/OBSERVED.md``, CashCtrl's two default roundings): ``id``,
+    the ``created*``/``last_updated*`` bookkeeping fields, and ``text`` and ``value``, only seen
+    ``null`` and kept as sent.
     """
 
     id: int
-    name: str | None = None
-    rounding: Decimal | None = None
+    name: str
+    rounding: Decimal
     mode: str | None = None
-    account_id: int | None = Field(default=None, validation_alias="accountId")
+    account_id: int = Field(validation_alias="accountId")
+    text: JsonValue = None
+    value: JsonValue = None
 
 
-class SequenceNumber(UpstreamModel):
+class SequenceNumber(_AuditFields):
     """One sequence number, an entry of ``sequencenumber/list.json`` (``docs/upstream/common.md``).
 
-    A sequence that generates the ``nr`` of orders, persons and articles and the ``reference`` of
-    journal entries. Its ``id`` is the ``sequence_number_id`` of the write tasks. No record was
-    observed, so it is typed from the table of ``sequencenumber/create.json`` alone, every field
-    but ``id`` optional (ADR-0001): ``name`` (localised); ``pattern``, text and variables such as
+    A sequence that generates the ``nr`` of orders, persons and articles or the ``reference`` of
+    journal entries. Its ``id`` is the ``sequence_number_id`` of the write tasks and the
+    ``sequence_nr_id`` of an order category. Typed from the table of
+    ``sequencenumber/create.json``: ``name`` (localised); ``pattern``, text and variables such as
     ``RE-$y$m$d$nd``; the ``current_*_number`` of the four counters (``$nd`` daily, ``$nm``
     monthly, ``$ny`` yearly, ``$nn`` never reset); the digits each counter and the day, month and
     year are written with; and ``is_skip_existing``, whether a number in use is skipped.
+
+    Typed from observation (``docs/upstream/OBSERVED.md``, CashCtrl's 17 default sequences):
+    ``id``; ``current_value``, the pattern filled in for the day of the request
+    (``RE-2612261``), with ``text`` and ``value``, which held the same; ``last_increment``; the
+    twin ``skip_existing``; and the ``created*``/``last_updated*`` bookkeeping fields.
     """
 
     id: int
-    name: str | None = None
-    pattern: str | None = None
+    name: str
+    pattern: str
+    current_value: str | None = Field(default=None, validation_alias="currentValue")
+    text: str | None = None
+    value: str | None = None
     current_daily_number: int | None = Field(default=None, validation_alias="currentDailyNumber")
     current_monthly_number: int | None = Field(
         default=None, validation_alias="currentMonthlyNumber"
@@ -2037,7 +2050,9 @@ class SequenceNumber(UpstreamModel):
     day_digits: int | None = Field(default=None, validation_alias="dayDigits")
     month_digits: int | None = Field(default=None, validation_alias="monthDigits")
     year_digits: int | None = Field(default=None, validation_alias="yearDigits")
-    is_skip_existing: bool | None = Field(default=None, validation_alias="isSkipExisting")
+    last_increment: datetime | None = Field(default=None, validation_alias="lastIncrement")
+    skip_existing: bool = Field(validation_alias="skipExisting")
+    is_skip_existing: bool = Field(validation_alias="isSkipExisting")
 
 
 class _LocationFields(_AuditFields):

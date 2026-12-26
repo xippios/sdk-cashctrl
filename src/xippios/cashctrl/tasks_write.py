@@ -748,7 +748,8 @@ async def create_journal_entry_async(
         currency_id: A currency, an ``id`` from ``list_currencies``; the default currency
             when left out.
         currency_rate: The exchange rate into the default currency, e.g. ``0.92``.
-        sequence_number_id: The sequence number that generates ``reference``, e.g. ``6``.
+        sequence_number_id: The sequence number that generates ``reference``, an ``id`` from
+            ``list_sequence_numbers``, e.g. ``6``.
         recurrence: How often the entry repeats: ``MONTHLY``, ``WEEKLY``, ``DAILY``,
             ``YEARLY``, ``SEMESTRAL``, ``QUARTERLY``, ``BI_MONTHLY`` or ``BI_WEEKLY``.
         start_date: The next date the entry repeats on, e.g. ``2026-11-01``.
@@ -878,7 +879,8 @@ async def update_journal_entry_async(
         attachments: Files to attach, replacing the stored ones, e.g. ``[{"file_id": 24}]``.
         currency_id: A currency, an ``id`` from ``list_currencies``.
         currency_rate: The exchange rate into the default currency, e.g. ``0.92``.
-        sequence_number_id: The sequence number that generates ``reference``, e.g. ``6``.
+        sequence_number_id: The sequence number that generates ``reference``, an ``id`` from
+            ``list_sequence_numbers``, e.g. ``6``.
         recurrence: How often the entry repeats: ``MONTHLY``, ``WEEKLY``, ``DAILY``,
             ``YEARLY``, ``SEMESTRAL``, ``QUARTERLY``, ``BI_MONTHLY`` or ``BI_WEEKLY``.
         start_date: The next date the entry repeats on, e.g. ``2026-11-01``.
@@ -1307,7 +1309,8 @@ async def create_person_async(
         is_inactive: ``true`` marks the person inactive; upstream's default is false.
         nr: The person number, at most 50 characters, e.g. ``"K-1001"``. Without it and
             ``sequence_number_id`` upstream may number the person from a sequence itself.
-        sequence_number_id: The sequence number that generates ``nr``, e.g. ``3``.
+        sequence_number_id: The sequence number that generates ``nr``, an ``id`` from
+            ``list_sequence_numbers``, e.g. ``5``.
         language: ``DE``, ``EN``, ``FR`` or ``IT``, e.g. for documents.
         title_id: A title (Mr., Mrs., Dr.), an ``id`` from ``list_person_titles``,
             e.g. ``1``.
@@ -1490,7 +1493,8 @@ async def update_person_async(
         is_family: ``true`` for a family.
         is_inactive: ``true`` marks the person inactive.
         nr: The person number, at most 50 characters, e.g. ``"K-1001"``.
-        sequence_number_id: The sequence number that generates ``nr``, e.g. ``3``.
+        sequence_number_id: The sequence number that generates ``nr``, an ``id`` from
+            ``list_sequence_numbers``, e.g. ``5``.
         language: ``DE``, ``EN``, ``FR`` or ``IT``.
         title_id: A title (Mr., Mrs., Dr.), an ``id`` from ``list_person_titles``,
             e.g. ``1``.
@@ -1759,12 +1763,13 @@ async def create_order_async(
         is_display_item_gross: ``true`` shows item totals gross; upstream's default is net.
         currency_id: A currency, an ``id`` from ``list_currencies``.
         currency_rate: The exchange rate into the default currency, e.g. ``0.92``.
-        sequence_number_id: The sequence number that generates ``nr``; the category's
-            when left out.
+        sequence_number_id: The sequence number that generates ``nr``, an ``id`` from
+            ``list_sequence_numbers``; the category's when left out.
         group_id: The order group (dossier) to put the order in, e.g. ``3``.
         previous_id: The order this one continues (offer to invoice), e.g. ``2``.
         responsible_person_id: The responsible person, an ``id`` from ``list_persons``.
-        rounding_id: The rounding of the grand total, e.g. ``1``.
+        rounding_id: The rounding of the grand total, an ``id`` from ``list_roundings``,
+            e.g. ``1``.
         notes: Notes, limited HTML allowed.
         attachments: Files to attach, e.g. ``[{"file_id": 24}]``.
         recurrence: How often the order repeats: ``MONTHLY``, ``WEEKLY``, ``DAILY``,
@@ -2065,11 +2070,13 @@ async def update_order_async(
         is_display_item_gross: ``true`` shows item totals gross, ``false`` net.
         currency_id: A currency, an ``id`` from ``list_currencies``.
         currency_rate: The exchange rate into the default currency, e.g. ``0.92``.
-        sequence_number_id: The sequence number that generates ``nr``, e.g. ``3``.
+        sequence_number_id: The sequence number that generates ``nr``, an ``id`` from
+            ``list_sequence_numbers``, e.g. ``1``.
         group_id: The order group (dossier) of the order, e.g. ``3``.
         previous_id: The order this one continues (offer to invoice), e.g. ``2``.
         responsible_person_id: The responsible person, an ``id`` from ``list_persons``.
-        rounding_id: The rounding of the grand total, e.g. ``1``.
+        rounding_id: The rounding of the grand total, an ``id`` from ``list_roundings``,
+            e.g. ``1``.
         notes: Notes, limited HTML allowed, e.g. ``"<p>Lieferung im November</p>"``.
         attachments: Files to attach, replacing the stored ones, e.g. ``[{"file_id": 24}]``.
         recurrence: How often the order repeats: ``MONTHLY``, ``WEEKLY``, ``DAILY``,
