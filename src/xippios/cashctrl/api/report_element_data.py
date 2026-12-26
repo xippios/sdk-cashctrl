@@ -9,7 +9,8 @@ YYYY-MM-DD"), ``fiscalPeriod`` ("The ID of the fiscal period. This overrides the
 ``language`` ("The language of the report.") and ``sort`` ("The column to sort the list
 by."). The documentation gives no response schema. Its answer for the balance sheet of
 fiscal period 2025, as
-``docs/upstream/OBSERVED.md`` notes: ``{"total": 2, "data": [...], "properties": {...}}``.
+``docs/upstream/OBSERVED.md`` notes: ``{"total": 2, "data": [...], "properties": {...}}``,
+its texts and column titles in German with ``lang`` ``de`` and in English without ``lang``.
 """
 
 from datetime import date

@@ -74,7 +74,9 @@ Every read task that sends a request takes ``lang``, the parameter of every requ
 (``docs/upstream/language.md``), checked before anything is sent (``_check_lang``). It goes
 with the task's own request, a walk's every page, and ``meta.request`` records it. The fiscal
 periods and the report tree that a task reads first are read without it, as the file tasks
-read them.
+read them. The docstrings of ``get_account`` and ``get_report_data`` say what it changes in
+their answers, as two recordings in German show (``docs/upstream/OBSERVED.md``); every other
+read's docstring says that it is sent and promises no effect.
 """
 
 import os
@@ -800,7 +802,9 @@ async def get_account_async(
         id: The account's ``id`` as ``list_accounts`` gives it, e.g. ``100``; not the
             account number.
         lang: The language asked of upstream, ``de``, ``fr``, ``it`` or ``en``, e.g. ``de``;
-            not sent when left out.
+            not sent when left out. An unknown id is refused in German with ``de`` and in
+            English without ``lang``; the other languages, and an account read with
+            ``lang``, were not tried.
     """
     _check_lang(lang)
     answer = await api.account_read(org, id, lang=lang)
@@ -1918,9 +1922,11 @@ async def get_report_data_async(
         sort: The column to sort the rows by, a ``dataIndex`` of
             ``properties.columns``, e.g. ``text``.
         lang: The language asked of upstream, ``de``, ``fr``, ``it`` or ``en``, e.g. ``de``;
-            not sent when left out. Every request's own parameter, beside the report's
-            ``language``, and sent with the data alone: the fiscal periods and the report
-            tree are read without it.
+            not sent when left out. The balance sheet's row texts, its account names among
+            them, and its column titles come in German with ``de`` and in English without
+            ``lang``, its amounts the same; other languages and reports were not tried, nor
+            the report's ``language`` beside it. Sent with the data alone: the fiscal
+            periods and the report tree are read without it.
     """
     _check_report_ids({"element_id": element_id})
     _check_report_period(

@@ -2,7 +2,9 @@
 
 Reference: ``docs/upstream/account.md``, "Read account" ("Returns a single account by
 ID."), one parameter, ``id`` (mandatory, NUMBER). An unknown id is answered with HTTP 200
-and ``"success": false``, which ``_client.classify`` raises as ``NotFoundError``.
+and ``"success": false``, which ``_client.classify`` raises as ``NotFoundError``, its message
+in German with ``lang`` ``de`` and in English without ``lang``
+(``docs/upstream/OBSERVED.md``).
 """
 
 from xippios.core import Answer

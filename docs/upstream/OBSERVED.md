@@ -364,12 +364,27 @@ writes no file.
 `account/list.json` with `lang=fr` answers account 1020 as without `lang`, field for field:
 its `name` and its `categoryDisplay` are the XML of every language,
 `<values><de>Bank</de><en>Bank account</en><fr>Compte courant</fr><it>Conto corrente</it></values>`
-for the name, not the French text alone. `lang` names the language of a refusal's messages
-(the note on them below), not of a record's names.
+for the name, not the French text alone. The same account's name in the balance sheet's row
+does come in one language (the next note). Whether another list or a record's read changes
+with `lang` was not seen.
 
 Probe: 2026-12-18, `GET account/list.json?lang=fr` with `filter` on number 1020; sample
 `tests/fixtures/account_list/lang_fr.json`, beside
 `tests/fixtures/account_list/filter_number_eq.json`, recorded 2026-10-23 without `lang`.
+
+### The balance sheet's texts and column titles follow `lang`
+
+`report/element/data.json` answers the balance sheet of 2025 in German with `lang` `de` and
+in English without `lang`. The `text` of each of its 25 rows differs, an account's name among
+them, "1020 Bank" for "1020 Bank account" and "Aktiven" for "Assets", and so do the `title`,
+`defaultTitle` and `menuTitle` of three of its four columns, "Bezeichnung" for "Label", a
+date in a title written `01.01.2025` for `01/01/2025`. Every other value is the same, each
+key, id and amount. Not seen: `fr`, `it` and `en`, any other report, and the report's own
+`language`, alone or beside `lang`.
+
+Probe: 2026-12-26, `GET report/element/data.json?elementId=1&fiscalPeriod=2&lang=de`; sample
+`tests/fixtures/report_element_data/balance_fp2025_lang_de.json`, beside
+`tests/fixtures/report_element_data/balance_fp2025.json`, recorded 2026-10-27 without `lang`.
 
 ### The discovery lists
 
@@ -405,23 +420,31 @@ A write's field errors come in the language `lang` names: a journal entry's crea
 `debitId` answers "This field cannot be empty." with `lang` `en` and "Dieses Feld darf
 nicht leer sein." with `de`, and without `lang` the English text, the same answer as the
 create that sent none on 2026-10-24: HTTP 200, `success` false, `message` `null` and the
-one error under `debitId`, whatever the language. `fr` and `it` were not sent.
+one error under `debitId`, whatever the language. A read's refusal does the same:
+`account/read.json` by an id no account has answers "Dieses Konto existiert nicht." with
+`lang` `de` and "This account does not exist." without `lang`, HTTP 200, `success` false and
+`data` `null` in both. `fr` and `it` were not sent, `en` with no read, and no other read's
+refusal was asked with `lang`.
 
 Probe: 2026-12-04, `POST journal/create.json` without `debitId`, sent with `lang` `en`,
-with `de` and without `lang`, one request each; samples
+with `de` and without `lang`, one request each, and 2026-12-26,
+`GET account/read.json?id=999999999&lang=de`; samples
 `tests/fixtures/journal_create/rejected_lang_en.json`,
-`tests/fixtures/journal_create/rejected_lang_de.json` and
-`tests/fixtures/journal_create/rejected_no_lang.json`.
+`tests/fixtures/journal_create/rejected_lang_de.json`,
+`tests/fixtures/journal_create/rejected_no_lang.json` and
+`tests/fixtures/account_read/unknown_id_lang_de.json`, beside
+`tests/fixtures/account_read/unknown_id.json`, recorded 2026-10-23 without `lang`.
 
 ### An unknown id on a read is a refusal at HTTP 200
 
-A `read.json` by an id no record has answers HTTP 200, `success` false and an
-`errorMessage` that names the record: "This account does not exist.", "This book entry does
-not exist.", "This fiscal period does not exist.", "This person does not exist.", and for
-an order "This document does not exist."; the text follows `lang`. A book entry's read
-after its order's delete answers the same. `order/document/read.json` sends the text under
-`message`, without `data`, and `order/bookentry/list.json`, which reads one order's book
-entries by the order's `id`, answers an id no order has as the document's read does.
+A `read.json` by an id no record has answers HTTP 200, `success` false and an `errorMessage`
+that names the record: "This account does not exist.", "This book entry does not exist.",
+"This fiscal period does not exist.", "This person does not exist.", and for an order "This
+document does not exist.", each asked without `lang`, which the account's text follows (the
+note above). A book entry's read after its order's delete answers the same.
+`order/document/read.json` sends the text under `message`, without `data`, and
+`order/bookentry/list.json`, which reads one order's book entries by the order's `id`,
+answers an id no order has as the document's read does.
 
 Probe: 2026-10-23, 2026-11-17 and 2026-12-04, `GET account/read.json?id=999999999`,
 `GET journal/read.json?id=999999999`, `GET fiscalperiod/read.json?id=999999999`,
