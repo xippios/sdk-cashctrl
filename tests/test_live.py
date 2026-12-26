@@ -896,35 +896,34 @@ async def test_list_locations(demo_org: str) -> None:
 
 
 async def test_list_cost_center_categories(demo_org: str) -> None:
+    # The demo organisation holds none, so nothing is asserted of a record (ADR-0001).
     result = await tasks.list_cost_center_categories_async(demo_org)
     assert result.meta.request == {"org": demo_org}
+    assert result.meta.tenant == demo_org
     assert result.meta.total == len(result.data)
-    ids = {category.id for category in result.data}
-    assert all(category.parent_id in ids for category in result.data if category.parent_id)
 
 
 async def test_list_roundings(demo_org: str) -> None:
     result = await tasks.list_roundings_async(demo_org)
     assert result.meta.request == {"org": demo_org}
-    assert result.meta.total == len(result.data)
-    assert all(isinstance(rounding.rounding, Decimal | None) for rounding in result.data)
+    assert result.meta.total == len(result.data) > 0, "a new organisation holds two"
+    assert all(rounding.name and rounding.rounding > 0 for rounding in result.data)
 
 
 async def test_list_sequence_numbers(demo_org: str) -> None:
     result = await tasks.list_sequence_numbers_async(demo_org)
     assert result.meta.request == {"org": demo_org}
-    assert result.meta.total == len(result.data)
-    assert all(isinstance(sequence.pattern, str | None) for sequence in result.data)
+    assert result.meta.total == len(result.data) > 0, "a new organisation holds seventeen"
+    assert all(sequence.pattern and sequence.current_value for sequence in result.data)
 
 
 async def test_list_bank_accounts(demo_org: str) -> None:
-    # No fiscal period, so no read of the periods before the list: one request.
+    # The demo organisation holds none, so nothing is asserted of a record (ADR-0001). No fiscal
+    # period is given, so none is read before the list: one request.
     result = await tasks.list_bank_accounts_async(demo_org)
     assert result.meta.request == {"org": demo_org}
+    assert result.meta.tenant == demo_org
     assert result.meta.total == len(result.data)
-    assert all(
-        not hasattr(account, name) for account in result.data for name in ("iban", "qr_iban")
-    )
 
 
 async def test_get_report_tree(demo_org: str) -> None:

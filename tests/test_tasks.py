@@ -1136,22 +1136,25 @@ def test_a_task_carries_its_answers_time(
     assert one.meta.retrieved_at == times[10].replace(tzinfo=UTC), "the one page's"
 
 
-UNFILTERED_LISTS: dict[str, Callable[[str], Result[typing.Any]]] = {
-    "account_category_list": tasks.list_account_categories,
-    "currency_list": tasks.list_currencies,
-    "fiscalperiod_list": tasks.list_fiscal_periods,
-    "location_list": tasks.list_locations,
-    "person_category_list": tasks.list_person_categories,
-    "person_title_list": tasks.list_person_titles,
-    "report_tree": tasks.get_report_tree,
-    "tax_list": tasks.list_tax_codes,
+UNFILTERED_LISTS = {
+    "account_category_list": "list_account_categories",
+    "account_costcenter_category_list": "list_cost_center_categories",
+    "currency_list": "list_currencies",
+    "fiscalperiod_list": "list_fiscal_periods",
+    "location_list": "list_locations",
+    "person_category_list": "list_person_categories",
+    "person_title_list": "list_person_titles",
+    "report_tree": "get_report_tree",
+    "rounding_list": "list_roundings",
+    "sequencenumber_list": "list_sequence_numbers",
+    "tax_list": "list_tax_codes",
 }
 """The wrapper of each task that takes ``org`` and ``lang`` alone and returns every record."""
 
 
 @pytest.mark.parametrize(("wrapper", "task"), UNFILTERED_LISTS.items(), ids=UNFILTERED_LISTS)
 def test_a_list_without_a_filter_carries_its_answers_time(
-    wrapper: str, task: Callable[[str], Result[typing.Any]], monkeypatch: pytest.MonkeyPatch
+    wrapper: str, task: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """``meta.retrieved_at`` is the client's time of the one answer (conventions §4).
 
@@ -1164,7 +1167,7 @@ def test_a_list_without_a_filter_carries_its_answers_time(
         return Answer(models.ListResponse[JsonValue](total=0, data=[]), answered)
 
     monkeypatch.setattr(api, wrapper, fetch)
-    assert task(DEMO).meta.retrieved_at == answered
+    assert getattr(tasks, task)(DEMO).meta.retrieved_at == answered
 
 
 @pytest.mark.anyio
@@ -2913,11 +2916,12 @@ async def test_list_cost_centers_as_a_tool_takes_the_fiscal_period(
         ({"query": 1}, "query must be a string, not int"),
     ],
 )
-def test_list_cost_centers_refuses_what_upstream_would_ignore(
-    respx_mock: respx.MockRouter, arguments: dict[str, typing.Any], message: str
+@pytest.mark.parametrize("name", ["list_cost_centers", "list_bank_accounts"])
+def test_a_list_with_filters_refuses_what_upstream_would_ignore(
+    respx_mock: respx.MockRouter, name: str, arguments: dict[str, typing.Any], message: str
 ) -> None:
     with pytest.raises(InvalidRequestError, match=re.escape(message)):
-        tasks.list_cost_centers(DEMO, **arguments)
+        getattr(tasks, name)(DEMO, **arguments)
     assert not respx_mock.calls
 
 
@@ -3022,78 +3026,174 @@ async def test_list_locations_as_a_tool_leaves_out_the_bank_account_numbers(
     assert not {"iban", "qr_iban", "qrIban"} & set(main)
 
 
-# The lists of the groups already wrapped (https://github.com/xippios/sdk-cashctrl/issues/81):
-# cost center categories, roundings, sequence numbers and bank accounts.
-
-GROUP_LISTS = {
-    "account_bank_list": "account/bank/list.json",
-    "account_costcenter_category_list": "account/costcenter/category/list.json",
-    "rounding_list": "rounding/list.json",
-    "sequencenumber_list": "sequencenumber/list.json",
-}
-"""The operation of each list's wrapper."""
+# The lists of the groups already wrapped (https://github.com/xippios/sdk-cashctrl/issues/81),
+# recorded on 2026-12-26: CashCtrl's default roundings and sequence numbers, and the cost
+# center categories and bank accounts, of which the demo organisation holds none (ADR-0001).
 
 
-@pytest.mark.anyio
-@pytest.mark.parametrize(("name", "path"), GROUP_LISTS.items(), ids=GROUP_LISTS)
-async def test_a_wrapper_sends_its_operation_with_lang_only_when_given(
-    replay_fixture: ReplayFixture, name: str, path: str
+def test_list_roundings_replays_the_recorded_list(
+    replay_fixture: ReplayFixture, fixtures_dir: Path
 ) -> None:
-    """What is sent, and to which path; the answer is unchecked.
+    route = replay_fixture("rounding_list", "default")
+    result = tasks.list_roundings(DEMO)
+    assert sent_query(route) == recorded_query(recorded(fixtures_dir, "rounding_list", "default"))
+    assert sent_query(route) == {}, "the operation documents no parameters"
+    assert result.meta.endpoint == "rounding/list.json"
+    assert result.meta.request == {"org": DEMO}
+    assert (result.meta.tenant, result.meta.total) == (DEMO, 2)
+    assert [(r.id, r.rounding, r.mode, r.account_id) for r in result.data] == [
+        (1, Decimal("0.05"), "HALF_UP", 172),
+        (2, Decimal(1), "HALF_UP", 172),
+    ]
+    five_cents = result.data[0]
+    assert five_cents.name == "<values><de>Auf 0.05 runden</de><en>Round to 0.05</en></values>"
+    assert (five_cents.text, five_cents.value) == (None, None)
+    assert (five_cents.created, five_cents.created_by) == (
+        datetime(2026, 10, 23, 7, 6, 40),
+        "SYSTEM",
+    )
 
-    The empty list recorded of ``history/list.json`` is served at each operation's path, in a
-    test that asserts only what was sent (conventions §10, kind 3).
-    """
-    wrapper = getattr(api, name)
-    route = replay_fixture("history_list", "deleted_order", url=f"{BASE}/{path}")
-    await wrapper(DEMO)
-    assert sent_query(route) == {}
-    await wrapper(DEMO, lang="de")
-    assert sent_query(route) == {"lang": "de"}
-    assert route.call_count == 2
+
+def test_list_sequence_numbers_replays_the_recorded_list(
+    replay_fixture: ReplayFixture, fixtures_dir: Path
+) -> None:
+    route = replay_fixture("sequencenumber_list", "default")
+    result = tasks.list_sequence_numbers(DEMO)
+    recording = recorded(fixtures_dir, "sequencenumber_list", "default")
+    assert sent_query(route) == recorded_query(recording)
+    assert sent_query(route) == {}, "the operation documents no parameters"
+    assert result.meta.endpoint == "sequencenumber/list.json"
+    assert result.meta.request == {"org": DEMO}
+    assert (result.meta.tenant, result.meta.total, len(result.data)) == (DEMO, 17, 17)
+    by_id = {sequence.id: sequence for sequence in result.data}
+    persons = by_id[5]
+    assert persons.name == "<values><de>Personen</de><en>People</en></values>", "verbatim"
+    assert (persons.pattern, persons.current_value) == ("P-$nn", "P-00011")
+    assert (persons.current_infinite_number, persons.infinite_number_digits) == (11, 5)
+    assert (persons.current_daily_number, persons.current_monthly_number) == (1, 1)
+    assert (persons.current_yearly_number, persons.year_digits) == (11, 4)
+    assert (persons.last_increment, persons.created) == (
+        datetime(2026, 10, 23, 10, 29, 23),
+        datetime(2026, 10, 23, 7, 6, 39),
+    )
+    invoices = by_id[1]
+    assert (invoices.pattern, invoices.current_value) == ("RE-$y$m$d$nd", "RE-2612261"), (
+        "the day of the recording, the year in two digits, then the day's number"
+    )
+    assert (invoices.year_digits, invoices.month_digits, invoices.day_digits) == (2, 2, 2)
+    assert all(s.current_value == s.value == s.text for s in result.data)
+    assert all(s.skip_existing is s.is_skip_existing for s in result.data)
+    assert [s.id for s in result.data if not s.is_skip_existing] == [6], "the journal's"
 
 
-@pytest.mark.anyio
-async def test_the_bank_account_wrapper_sends_its_parameters_as_upstream_reads_them(
+def test_an_order_category_s_sequence_is_one_of_the_sequence_numbers(
+    replay_fixture: ReplayFixture, fixtures_dir: Path
+) -> None:
+    """The ``sequence_nr_id`` of each recorded order category, sales and purchase, is listed."""
+    replay_fixture("sequencenumber_list", "default")
+    listed = {sequence.id for sequence in tasks.list_sequence_numbers(DEMO).data}
+    named = {
+        category["sequenceNrId"]
+        for case in ("default", "purchase")
+        for category in recorded_body(fixtures_dir, "order_category_list", case)["data"]
+    } - {None}
+    assert named
+    assert named <= listed
+
+
+EMPTY_LISTS = {
+    "list_bank_accounts": ("account_bank_list", "account/bank/list.json"),
+    "list_cost_center_categories": (
+        "account_costcenter_category_list",
+        "account/costcenter/category/list.json",
+    ),
+}
+"""Each task whose list the demo organisation leaves empty: its wrapper and its operation."""
+
+
+@pytest.mark.parametrize(("name", "case"), EMPTY_LISTS.items(), ids=EMPTY_LISTS)
+def test_a_list_recorded_empty_is_replayed(
+    replay_fixture: ReplayFixture, fixtures_dir: Path, name: str, case: tuple[str, str]
+) -> None:
+    wrapper, endpoint = case
+    route = replay_fixture(wrapper, "default")
+    result = getattr(tasks, name)(DEMO)
+    assert sent_query(route) == recorded_query(recorded(fixtures_dir, wrapper, "default")) == {}
+    assert result.meta.endpoint == endpoint
+    assert result.meta.request == {"org": DEMO}
+    assert (result.meta.tenant, result.meta.total, result.data) == (DEMO, 0, [])
+
+
+@pytest.mark.usefixtures("periods")
+def test_list_bank_accounts_sends_its_parameters_as_upstream_reads_them(
     replay_fixture: ReplayFixture,
 ) -> None:
-    """The seven that ``account/bank/list.json`` documents, then ``lang``, the last.
+    """The seven that ``account/bank/list.json`` documents, and no other.
 
-    The empty list recorded of ``history/list.json`` is served at the operation's path, in a
-    test that asserts only what was sent (conventions §10, kind 3).
+    The recorded empty list answers a request with every parameter within the one operation, in
+    a test that asserts only what was sent (conventions §10, kind 3).
     """
-    route = replay_fixture("history_list", "deleted_order", url=f"{BASE}/account/bank/list.json")
-    await api.account_bank_list(
+    route = replay_fixture("account_bank_list", "default")
+    result = tasks.list_bank_accounts(
         DEMO,
-        dir="DESC",
+        query="Kontokorrent",
         filter=[Filter(comparison="eq", field="type", value="ORDER")],
         fiscal_period_id=FP2025,
-        lang="de",
         only_active=True,
         only_notes=True,
-        query="Kontokorrent",
         sort="name",
+        dir="DESC",
     )
-    assert list(sent_query(route).items()) == [
-        ("dir", "DESC"),
-        ("filter", '[{"comparison":"eq","field":"type","value":"ORDER"}]'),
-        ("fiscalPeriodId", str(FP2025)),
-        ("onlyActive", "true"),
-        ("onlyNotes", "true"),
-        ("query", "Kontokorrent"),
-        ("sort", "name"),
-        ("lang", "de"),
-    ]
+    sent = sent_query(route)
+    assert sent == {
+        "dir": "DESC",
+        "filter": '[{"comparison":"eq","field":"type","value":"ORDER"}]',
+        "fiscalPeriodId": str(FP2025),
+        "onlyActive": "true",
+        "onlyNotes": "true",
+        "query": "Kontokorrent",
+        "sort": "name",
+    }
     documented = [name for name, _ in documented_parameters()["account/bank/list.json"]]
-    top_level = {name for name in documented if "." not in name}
-    assert set(sent_query(route)) == {*top_level, "lang"}
+    assert set(sent) == {name for name in documented if "." not in name}
+    assert result.meta.request == {"org": DEMO, **sent, "fiscalPeriodId": FP2025}
+
+
+@pytest.mark.anyio
+async def test_a_bank_account_comes_back_without_its_numbers(
+    respx_mock: respx.MockRouter, fixtures_dir: Path
+) -> None:
+    """The organisation's own account numbers stay out of the task's result and the tool's
+    (sdk-core ADR-0017), and the wrapper keeps them.
+
+    The recorded empty list is given one record in memory (conventions §10, kind 4), under the
+    names of the create table: an input of the test, not an answer from CashCtrl.
+    """
+    body = recorded_body(fixtures_dir, "account_bank_list", "default")
+    account = {"id": 1, "name": "Kontokorrent", "type": "ORDER", "iban": IBAN, "qrIban": IBAN}
+    answer = answer_with({**body, "total": 1, "data": [account]})
+    respx_mock.get(f"{BASE}/account/bank/list.json").mock(return_value=answer)
+    (faithful,) = (await api.account_bank_list(DEMO)).payload.data
+    assert (faithful.iban, faithful.qr_iban) == (IBAN, IBAN)
+    (listed,) = (await tasks.list_bank_accounts_async(DEMO)).data
+    assert isinstance(listed, models.OrgBankAccountProjection)
+    assert (listed.id, listed.name, listed.type) == (1, "Kontokorrent", "ORDER")
+    text = await mcp_call_text(server, "cashctrl_list_bank_accounts", {"org": DEMO})
+    assert "Kontokorrent" in text
+    assert IBAN not in listed.model_dump_json() + text
+    assert "iban" not in (listed.model_dump_json() + text).lower()
+
+
+def test_the_bank_account_projection_leaves_out_iban_and_qr_iban_and_nothing_else() -> None:
+    left_out = {"iban", "qr_iban"}
+    account, projection = models.OrgBankAccount, models.OrgBankAccountProjection
+    assert set(account.model_fields) - set(projection.model_fields) == left_out
+    assert set(projection.model_fields) < set(account.model_fields)
 
 
 UNOBSERVED_MODELS = {
     "OrgBankAccount": "account/bank/create.json",
     "CostCenterCategory": "account/costcenter/category/create.json",
-    "Rounding": "rounding/create.json",
-    "SequenceNumber": "sequencenumber/create.json",
 }
 """The model of each list no record was observed of (ADR-0001), and the operation whose table
 the model is typed from."""
@@ -3118,13 +3218,33 @@ def test_an_unobserved_model_claims_what_its_create_table_documents_and_no_more(
     assert {value for _, value in alone} == {1, None}
 
 
-def test_the_bank_account_projection_leaves_out_iban_and_qr_iban_and_nothing_else() -> None:
-    """The organisation's own account numbers stay out of what the list task returns
-    (sdk-core ADR-0017)."""
-    left_out = {"iban", "qr_iban"}
-    account, projection = models.OrgBankAccount, models.OrgBankAccountProjection
-    assert set(account.model_fields) - set(projection.model_fields) == left_out
-    assert set(projection.model_fields) < set(account.model_fields)
+RECORDED_MODELS = {
+    "Rounding": ("rounding_list", "rounding/create.json"),
+    "SequenceNumber": ("sequencenumber_list", "sequencenumber/create.json"),
+}
+"""The model of each list recorded with its rows: the list's wrapper and the create operation."""
+
+
+@pytest.mark.parametrize(("name", "case"), RECORDED_MODELS.items(), ids=RECORDED_MODELS)
+def test_a_recorded_model_holds_every_field_of_its_rows(
+    fixtures_dir: Path, name: str, case: tuple[str, str]
+) -> None:
+    """Under upstream's names, a twin such as ``skipExisting`` included, and every parameter
+    of the create table is among the rows' fields."""
+    wrapper, create = case
+    rows = recorded_body(fixtures_dir, wrapper, "default")["data"]
+    model = getattr(models, name)
+    spelled = {field.validation_alias or name for name, field in model.model_fields.items()}
+    assert all(set(row) == spelled for row in rows)
+    assert {name for name, _ in documented_parameters()[create]} <= spelled
+
+
+@pytest.mark.anyio
+async def test_the_category_of_a_cost_center_names_the_list_its_id_comes_from() -> None:
+    """The write tools' id arguments are held in ``tests/test_tasks_write.py``."""
+    (tool,) = [t for t in await server.list_tools() if t.name == "cashctrl_list_cost_centers"]
+    category = tool.input_schema["properties"]["category_id"]
+    assert "``list_cost_center_categories``" in category["description"]
 
 
 # A task that takes fiscal_period_id and is called without it says so in meta.notes
@@ -3142,18 +3262,20 @@ NO_PERIOD_ASSUMED = (
     "cashctrl_get_fiscal_period) names when called without an id."
 )
 """Each note is one sentence for its one fact and names the MCP tool of the task it points
-to, since it reaches the tools' answers (conventions §4 and §8); the cost centers' leaves out
-that no period was sent, which ``meta.request`` shows."""
+to, since it reaches the tools' answers (conventions §4 and §8); the cost centers' and the bank
+accounts' leaves out that no period was sent, which ``meta.request`` shows."""
 PERIOD_TASKS: dict[str, tuple[str, str, dict[str, typing.Any], str]] = {
     "list_accounts": ("account_list", "only_active_finanz", {}, NO_PERIOD),
     "list_journal_entries": ("journal_list", "fp2025_start_0_limit_5", {"limit": 5}, NO_PERIOD),
     "list_orders": ("order_list", "fp2026_sales", {"limit": 5}, NO_PERIOD),
     "list_order_categories": ("order_category_list", "default", {}, NO_PERIOD),
     "list_cost_centers": ("account_costcenter_list", "default", {}, NO_PERIOD_ASSUMED),
+    "list_bank_accounts": ("account_bank_list", "default", {}, NO_PERIOD_ASSUMED),
 }
 """Each read task that takes ``fiscal_period_id``: its recording, its paging and its note.
 
-The cost centers' default period is assumed, since upstream documents none, where
+The cost centers' and the bank accounts' default period is assumed, since upstream documents
+none, where
 ``docs/upstream/OBSERVED.md`` and ``docs/upstream/order.md`` hold the others'.
 """
 
@@ -4157,6 +4279,10 @@ async def test_the_discovery_lists_and_reports_are_read_tools_and_routes() -> No
         "get_report_data",
         "list_order_book_entries",
         "list_history",
+        "list_bank_accounts",
+        "list_cost_center_categories",
+        "list_roundings",
+        "list_sequence_numbers",
     ]
     read_tools = {tool.name for tool in await server.list_tools()}
     write_tools = {tool.name for tool in await write_server.list_tools()}
@@ -4281,6 +4407,8 @@ RECORDED_LISTS: dict[str, tuple[Callable[..., typing.Any], dict[str, typing.Any]
     "report_tree/default": (api.report_tree, {}),
     "order_bookentry_list/booked": (api.order_bookentry_list, {"id": BOOKED_ORDER}),
     "history_list/order": (api.history_list, {"order_id": BOOKED_ORDER, "start": 0, "limit": 100}),
+    "rounding_list/default": (api.rounding_list, {}),
+    "sequencenumber_list/default": (api.sequencenumber_list, {}),
 }
 
 
@@ -4350,11 +4478,15 @@ TOOL_CASES: dict[str, tuple[str, dict[str, typing.Any]]] = {
     ),
     "cashctrl_list_order_book_entries": ("order_bookentry_list/booked", {"id": 5}),
     "cashctrl_list_history": ("history_list/order", {"order_id": 5}),
+    "cashctrl_list_bank_accounts": ("account_bank_list/default", {}),
+    "cashctrl_list_cost_center_categories": ("account_costcenter_category_list/default", {}),
+    "cashctrl_list_roundings": ("rounding_list/default", {}),
+    "cashctrl_list_sequence_numbers": ("sequencenumber_list/default", {}),
 }
-UNOBSERVED: frozenset[str] = frozenset()
+UNOBSERVED = frozenset({"cashctrl_list_bank_accounts", "cashctrl_list_cost_center_categories"})
 """Tools whose recorded answer is an empty list, left out of the snake_case checks on results:
-none since 2026-10-28, when the custom field and cost center lists, the last two, were
-recorded with a record each. Every model's field names are checked on its schema as well
+the demo organisation holds no such record, so each model is typed from its create table
+(ADR-0001). Every model's field names are checked on its schema as well
 (``test_every_model_serialises_under_snake_case_names``)."""
 AS_SENT: dict[str, frozenset[str]] = {
     "cashctrl_get_report_data": frozenset({"data", "summary", "properties"})
@@ -4381,6 +4513,16 @@ def replay_case(replay_fixture: Callable[[str, str], respx.Route], fixture: str)
     for first in READ_FIRST.get(endpoint, ()):
         replay_fixture(*first.split("/"))
     return replay_fixture(endpoint, case)
+
+
+def test_the_unobserved_tools_are_those_recorded_empty(fixtures_dir: Path) -> None:
+    """A tool leaves ``UNOBSERVED`` once its recording holds a record (ADR-0001, decision 4)."""
+    empty = {
+        tool
+        for tool, (fixture, _) in TOOL_CASES.items()
+        if recorded_body(fixtures_dir, *fixture.split("/"))["data"] == []
+    }
+    assert empty == UNOBSERVED
 
 
 def test_every_task_has_a_tool_case() -> None:
@@ -4794,6 +4936,7 @@ PERIOD_CHECKED = {
     "download_report_collection",
     "get_report_data",
     "list_accounts",
+    "list_bank_accounts",
     "list_cost_centers",
     "list_journal_entries",
     "list_order_categories",
@@ -4811,6 +4954,7 @@ PERIOD_REFUSALS: dict[str, tuple[str, dict[str, typing.Any]]] = {
     "list_orders": ("fiscal_period_id", {"limit": 5}),
     "list_order_categories": ("fiscal_period_id", {}),
     "list_cost_centers": ("fiscal_period_id", {}),
+    "list_bank_accounts": ("fiscal_period_id", {}),
     "get_report_data": ("fiscal_period", {"element_id": 1}),
 }
 """Each read task with a tool, beside ``list_journal_entries``: the argument that names its

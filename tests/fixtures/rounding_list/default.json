@@ -1,0 +1,45 @@
+{
+  "recorded_at": "2026-12-26T07:55:24.296162Z",
+  "request": {
+    "body": null,
+    "body_base64": false,
+    "content_type": null,
+    "method": "GET",
+    "url": "https://demo.cashctrl.com/api/v1/rounding/list.json"
+  },
+  "response": {
+    "body": "{\"total\":2,\"data\":[{\"id\":1,\"created\":\"2026-10-23 07:06:40.0\",\"createdBy\":\"SYSTEM\",\"lastUpdated\":\"2026-10-23 07:06:40.0\",\"lastUpdatedBy\":\"SYSTEM\",\"accountId\":172,\"name\":\"<values><de>Auf 0.05 runden</de><en>Round to 0.05</en></values>\",\"rounding\":0.05,\"mode\":\"HALF_UP\",\"text\":null,\"value\":null},{\"id\":2,\"created\":\"2026-10-23 07:06:40.0\",\"createdBy\":\"SYSTEM\",\"lastUpdated\":\"2026-10-23 07:06:40.0\",\"lastUpdatedBy\":\"SYSTEM\",\"accountId\":172,\"name\":\"<values><de>Auf 1.00 runden</de><en>Round to 1.00</en></values>\",\"rounding\":1,\"mode\":\"HALF_UP\",\"text\":null,\"value\":null}]}",
+    "body_base64": false,
+    "headers": [
+      [
+        "cache-control",
+        "must-revalidate"
+      ],
+      [
+        "content-type",
+        "application/json;charset=utf-8"
+      ],
+      [
+        "date",
+        "Sat, 26 Dec 2026 07:55:27 GMT"
+      ],
+      [
+        "etag",
+        "\"1797571065907-gzip\""
+      ],
+      [
+        "vary",
+        "Accept-Encoding"
+      ],
+      [
+        "via",
+        "1.1 Caddy"
+      ],
+      [
+        "x-cashctrl-requests-left",
+        "299"
+      ]
+    ],
+    "status": 200
+  }
+}

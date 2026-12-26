@@ -2,10 +2,11 @@
 
 An answer's keys follow a model's field order, over MCP and HTTP too, and so do the columns
 of ``tasks.PERSON_COLUMNS``, so a field that moves changes what a caller reads.
-``model_fields.json`` beside this file holds each such model as 0.8.0 released it: ``fields``,
-its field names in order, and for each that ends on the four ``schema``, its JSON schema without
-the docstrings (``description``). No line of it is written by hand. A change that means to alter
-one of these models writes the file again, and its diff names the fields that changed::
+``model_fields.json`` beside this file holds each such model as 0.8.0 released it, or as it stood
+when it was added since: ``fields``, its field names in order, and for each that ends on the four
+``schema``, its JSON schema without the docstrings (``description``). No line of it is written by
+hand. A change that means to alter one of these models, or adds one, writes the file again, and
+its diff names the fields that changed::
 
     uv run python tests/test_models.py
 """
@@ -63,6 +64,8 @@ RECORDS: dict[str, tuple[str | int, ...]] = {
     "_LocationFields": ("location_list", "default", 0),
     "Location": ("location_list", "default", 0),
     "LocationProjection": ("location_list", "default", 0),
+    "Rounding": ("rounding_list", "default", 0),
+    "SequenceNumber": ("sequencenumber_list", "default", 0),
 }
 """Where a recorded record of each model stands: the fixture's wrapper and case, then the way
 into the answer's ``data``."""
@@ -79,6 +82,10 @@ def schema_of(model: type[UpstreamModel]) -> dict[str, Any]:
     for part in (schema, *schema.get("$defs", {}).values()):
         part.pop("description", None)
     return schema
+
+
+def test_the_pins_hold_each_model_that_has_a_record() -> None:
+    assert list(PINS) == list(RECORDS)
 
 
 @pytest.mark.parametrize("name", PINS)

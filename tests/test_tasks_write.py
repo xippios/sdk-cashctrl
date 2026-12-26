@@ -3123,6 +3123,22 @@ async def test_the_write_tool_schemas_show_snake_case_inside_lists() -> None:
     assert {"additionalProperties": {"type": "string"}, "type": "object"} in custom["anyOf"]
 
 
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("parameter", "source"),
+    [("rounding_id", "list_roundings"), ("sequence_number_id", "list_sequence_numbers")],
+)
+async def test_an_id_argument_names_the_list_its_id_comes_from(parameter: str, source: str) -> None:
+    """On its own line of each write tool that takes it (``docs/write-tools.md``)."""
+    taking = {
+        tool.name: tool.input_schema["properties"][parameter]["description"]
+        for tool in await write_server.list_tools()
+        if parameter in tool.input_schema["properties"]
+    }
+    assert {"cashctrl_create_order", "cashctrl_update_order"} <= set(taking)
+    assert {name for name, line in taking.items() if f"``{source}``" not in line} == set()
+
+
 SNAKE_CASE = re.compile(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*")
 UPSTREAM_FIELDS = frozenset({"payload", "changes"})
 """Form fields under upstream's names, as ``meta.request``; their keys are not checked."""
