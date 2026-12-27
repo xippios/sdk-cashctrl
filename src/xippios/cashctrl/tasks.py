@@ -1932,7 +1932,7 @@ async def list_certificate_templates_async(
     ``is_inactive``, ``mail_subject`` and its own ``elements``, ``element_count`` of them: each a
     text or an amount printed on the form, with its ``code`` (``1``, ``13.1.1``), its
     ``description`` (localised), its position ``x`` and ``y`` in centimetres, and ``calculation``
-    or ``text``, which name variables such as ``$grossSalarySum``, never a person's value.
+    or ``text``, where a variable such as ``$grossSalarySum`` stands for an employee's value.
     CashCtrl creates five in a new organisation: Form 11 of Switzerland and four that inherit
     from it, one per place of the window and set of languages.
 

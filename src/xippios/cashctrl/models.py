@@ -2125,8 +2125,8 @@ class CertificateTemplateElement(UpstreamModel):
     Typed from the nested table of ``salary/certificate/template/create.json``: ``code``, the
     form's own (``A``, ``1``, ``13.1.1``), and ``description`` (localised); ``x`` and ``y``, the
     position in centimetres, and ``alignment`` (``LEFT`` or ``RIGHT``, a string);
-    ``calculation``, the formula of the amount, and ``text``, printed in its place, both with
-    variables such as ``$grossSalarySum`` and ``$employeeSsn``, never a person's value;
+    ``calculation``, the formula of the amount, and ``text``, printed in its place, where a
+    variable such as ``$grossSalarySum`` or ``$employeeSsn`` stands for an employee's value;
     ``is_overridable``, whether a user may edit the value, with ``data_type`` (``TEXT`` or
     ``CHECKBOX``, a string) and ``field_info``, the tooltip, only seen ``null``; and
     ``is_inactive``. Typed from observation (``docs/upstream/OBSERVED.md``, CashCtrl's five
