@@ -173,18 +173,18 @@ tests, and the docstring of `tasks_write.py` holds the decisions taken for them.
 ## Personal identifiers (sdk-core ADR-0017)
 
 CashCtrl documents two personal identifiers, a person's `ssn` and the `iban` of each of a
-person's `bankAccounts`. The rule is `ssn` and `iban` wherever it appears, the
-organisation's locations' `iban` and `qrIban` alike, as sdk-core ADR-0017's "bank account
-number", since conventions §3 leaves to the source what it judges equivalent to a personal
-identifier: kept out of every projection a task returns and dropped from the raw report
-rows `get_report_data` returns. The docstring of `tasks.py` and the README say where each
-stays out.
+person's `bankAccounts`. The rule is `ssn` and `iban` wherever it appears, the `iban` and
+`qrIban` of the organisation's locations and of its own bank accounts alike, as sdk-core
+ADR-0017's "bank account number", since conventions §3 leaves to the source what it judges
+equivalent to a personal identifier: kept out of every projection a task returns and dropped
+from the raw report rows `get_report_data` returns. The docstring of `tasks.py` and the
+README say where each stays out.
 
 - The endpoint wrappers' read models stay faithful and carry them (sdk-core ADR-0028,
   decision 1). The tasks return projections without them, built with `UpstreamModel.project`
   in `tasks.py` (`PersonProjection`, `PersonDetailProjection`,
-  `JournalEntryDetailProjection`, `LocationProjection`, `OrderDocumentProjection`). A
-  write preview's `before` is the same projection.
+  `JournalEntryDetailProjection`, `LocationProjection`, `OrgBankAccountProjection`,
+  `OrderDocumentProjection`). A write preview's `before` is the same projection.
 - `create_person` and `update_person` take `ssn` and, in `bank_accounts`, `iban`, and
   send them as given; a preview's `payload` and `changes` and a performed write's
   `meta.request` show `REDACTED` instead.
@@ -273,17 +273,23 @@ above its status table); steps 2 to 4 and 6 read here:
    `Field(alias=...)`: the adapters serialise by alias, and results stay snake_case.
    `created_by`, `last_updated_by` and every other field that names a user (`sent_by`,
    `downloaded_by`, `imported_by`) are `AuditUser`, which masks CashCtrl's API user tag to
-   `API:REDACTED`, the fixtures' value.
+   `API:REDACTED`, the fixtures' value. A model whose record carries all four audit fields
+   takes `_AuditFields` in place of `UpstreamModel` and declares none of them, and
+   `tests/model_fields.json` holds its fields in their order: `uv run python
+   tests/test_models.py` writes the file again, never a hand.
 3. `api/<operation>.py`: one async wrapper that takes `org` first, reads through
    `_client.client_for(org).get_answer` with `parse=` and returns core's `Answer` of its
-   models, the payload with the time it was retrieved.
+   models, the payload with the time it was retrieved. A read's wrapper takes `lang` by
+   keyword, not sent when `None`.
 4. `tasks.py`: an async task, `org` its first parameter, that composes wrappers and
    returns `Result[T]` with full `ResultMeta` through `_meta(org, ...)`, its
    `retrieved_at` the answer's, as the docstring of `tasks.py` lays the meta out. Derive the sync one with `sync()`, add its name to
    `__all__`, re-export it from `__init__.py`. What it returns leaves out documented
    personal identifiers (`ssn`, `iban` and their like) unless it fetches them
    deliberately and says so, and a write task does not echo one in `meta.request`
-   (sdk-core ADR-0017).
+   (sdk-core ADR-0017). A read task takes `lang: Lang | None = None` by keyword and last,
+   checks it with `_check_lang` before anything is sent and names it in `meta.request`,
+   and a list that takes `org` and `lang` alone returns `_unfiltered_list`.
 
 Step 5, the docstring for agents, is the command's; then:
 
@@ -292,18 +298,21 @@ Step 5, the docstring for agents, is the command's; then:
    `xippios.core.testing.mcp_call` (and compares what was sent through
    `sent_urls(route)` or `sent_query(route)` with `recorded_query(fixture)`, never a
    request from `route.calls`), a case in `TOOL_CASES`, which checks `meta.tenant` and
-   snake_case keys for every tool (an empty recorded answer goes into `UNOBSERVED`, a
-   field kept as upstream sends it into `AS_SENT`), a live smoke test in `test_live.py`
-   that takes the `demo_org` fixture.
+   snake_case keys for every tool (an empty recorded answer goes into `UNOBSERVED`, its
+   model typed from upstream's create table as ADR-0001 in `docs/adr/` has it, a field kept
+   as upstream sends it into `AS_SENT`), a live smoke test in `test_live.py` that takes the
+   `demo_org` fixture.
 
-A list that documents `start` and `limit` (journal, persons, orders, history) pages through
-`_offset_pages` in `tasks.py` (conventions §4, sdk-core ADR-0034), which hands a walk to
+A list that documents `start` and `limit` (journal, persons, orders, history, articles) pages
+through `_offset_pages` in `tasks.py` (conventions §4, sdk-core ADR-0034), which hands a walk to
 core's `fetch_pages` with the bound `WALK_PAGES`, 24 pages for Python and MCP alike, as the
 docstring of `tasks.py` says. `meta.total` is upstream's `total` on every list task, never
 `len(data)`.
 
 Lookups (accounts, currencies, tax codes, fiscal periods, account and person categories,
-titles, cost centers, locations, custom fields) are tasks too, named `list_<thing>`, so
+titles, cost centers and their categories, locations, custom fields, roundings, sequence
+numbers, the organisation's bank accounts, units, articles, certificate templates,
+insurance types) are tasks too, named `list_<thing>`, so
 agents can form valid calls; they serve the organisation's own data live and are never
 packaged: a multi-tenant source packages no tenant data, and a value set
 `docs/upstream/` fixes is a `Literal` in `models.py`, written by hand. A lookup whose
