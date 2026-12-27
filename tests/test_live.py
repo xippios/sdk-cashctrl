@@ -139,7 +139,9 @@ holds, which adds one (https://github.com/xippios/sdk-cashctrl/issues/201), and
 ``test_get_account_refuses_an_unknown_id_asked_in_german``, a read with ``lang``, adds one
 (https://github.com/xippios/sdk-cashctrl/issues/188). The lists of cost center categories,
 roundings, sequence numbers and bank accounts, the last without a fiscal period, add four, one
-request each (https://github.com/xippios/sdk-cashctrl/issues/81).
+request each, and those of units, articles, certificate templates and insurance types, the
+articles one page of at most five, four more, one request each
+(https://github.com/xippios/sdk-cashctrl/issues/81).
 """
 
 import csv
@@ -924,6 +926,42 @@ async def test_list_bank_accounts(demo_org: str) -> None:
     assert result.meta.request == {"org": demo_org}
     assert result.meta.tenant == demo_org
     assert result.meta.total == len(result.data)
+
+
+async def test_list_units(demo_org: str) -> None:
+    result = await tasks.list_units_async(demo_org)
+    assert result.meta.request == {"org": demo_org}
+    assert result.meta.tenant == demo_org
+    assert result.meta.total == len(result.data)
+    assert all(isinstance(unit.name, str | None) for unit in result.data)
+
+
+async def test_list_articles(demo_org: str) -> None:
+    # One page: a limit sends one request, whatever the list holds.
+    result = await tasks.list_articles_async(demo_org, limit=5)
+    assert result.meta.request == {"org": demo_org, "start": 0, "limit": 5}
+    assert result.meta.tenant == demo_org
+    assert len(result.data) <= 5
+    assert result.meta.total is not None
+    assert result.meta.total >= len(result.data)
+    assert all(isinstance(article.sales_price, Decimal | None) for article in result.data)
+
+
+async def test_list_certificate_templates(demo_org: str) -> None:
+    result = await tasks.list_certificate_templates_async(demo_org)
+    assert result.meta.request == {"org": demo_org}
+    assert result.meta.tenant == demo_org
+    assert result.meta.total == len(result.data)
+    ids = {template.id for template in result.data}
+    assert all(template.parent_id in ids for template in result.data if template.parent_id)
+
+
+async def test_list_insurance_types(demo_org: str) -> None:
+    result = await tasks.list_insurance_types_async(demo_org)
+    assert result.meta.request == {"org": demo_org}
+    assert result.meta.tenant == demo_org
+    assert result.meta.total == len(result.data)
+    assert all(isinstance(insurance.name, str | None) for insurance in result.data)
 
 
 async def test_get_report_tree(demo_org: str) -> None:
