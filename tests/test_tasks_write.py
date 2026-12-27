@@ -83,6 +83,7 @@ from xippios.cashctrl.mcp_write import server as write_server
 from xippios.cashctrl.models import (
     AllocationInput,
     BankAccountInput,
+    InsuranceContractInput,
     JournalEntryDetail,
     JournalEntryDetailProjection,
     JournalItemInput,
@@ -3125,18 +3126,55 @@ async def test_the_write_tool_schemas_show_snake_case_inside_lists() -> None:
 
 @pytest.mark.anyio
 @pytest.mark.parametrize(
-    ("parameter", "source"),
-    [("rounding_id", "list_roundings"), ("sequence_number_id", "list_sequence_numbers")],
+    ("parameter", "source", "record"),
+    [
+        ("certificate_template_id", "list_certificate_templates", "person"),
+        ("group_id", "list_orders", "order"),
+        ("notify_user_id", "list_journal_entries", "journal_entry"),
+        ("notify_user_id", "list_orders", "order"),
+        ("notify_user_id", "list_persons", "order"),
+        ("rounding_id", "list_roundings", "order"),
+        ("sequence_number_id", "list_sequence_numbers", "order"),
+        ("user_id", "list_persons", "person"),
+    ],
 )
-async def test_an_id_argument_names_the_list_its_id_comes_from(parameter: str, source: str) -> None:
+async def test_an_id_argument_names_the_list_its_id_comes_from(
+    parameter: str, source: str, record: str
+) -> None:
     """On its own line of each write tool that takes it (``docs/write-tools.md``)."""
     taking = {
         tool.name: tool.input_schema["properties"][parameter]["description"]
         for tool in await write_server.list_tools()
         if parameter in tool.input_schema["properties"]
     }
-    assert {"cashctrl_create_order", "cashctrl_update_order"} <= set(taking)
+    assert {f"cashctrl_create_{record}", f"cashctrl_update_{record}"} <= set(taking)
     assert {name for name, line in taking.items() if f"``{source}``" not in line} == set()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("parameter", "field", "source", "record"),
+    [
+        ("items", "inventory_id", "list_articles", "order"),
+        ("items", "unit_id", "list_units", "order"),
+        ("insurance_contracts", "type_id", "list_insurance_types", "person"),
+    ],
+)
+async def test_an_id_inside_a_list_names_the_list_its_id_comes_from(
+    parameter: str, field: str, source: str, record: str
+) -> None:
+    """On the line of the parameter that holds the list, as the next code span after the field's
+    but for ``id``, and in the field's own line of the list's model."""
+    tools = {tool.name: tool for tool in await write_server.list_tools()}
+    for name in (f"cashctrl_create_{record}", f"cashctrl_update_{record}"):
+        line = tools[name].input_schema["properties"][parameter]["description"]
+        spans = [span for span in re.findall(r"``([^`]+)``", line) if span != "id"]
+        assert source in spans[spans.index(field) + 1 : spans.index(field) + 2], name
+    model = {"items": OrderItemInput, "insurance_contracts": InsuranceContractInput}[parameter]
+    attributes = (inspect.getdoc(model) or "").split("Attributes:")[1]
+    described = re.split(r"\n    (?=\w+: )", attributes)
+    (own,) = [text for text in described if text.startswith(f"{field}: ")]
+    assert f"``{source}``" in own
 
 
 SNAKE_CASE = re.compile(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*")

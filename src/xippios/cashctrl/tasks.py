@@ -26,7 +26,7 @@ depth (``_report``); the endpoint wrappers' read models keep them. ``get_report_
 refuses payroll and people reports by their type, read from ``report/tree.json`` before each
 report (``_report_type``), as the report files read it (``_tree_now``).
 
-The journal, person, order and history lists page by offset (``start``, ``limit``),
+The journal, person, order, history and article lists page by offset (``start``, ``limit``),
 resolved once in ``_offset_pages`` (conventions §4). With ``limit`` the task sends one
 request, ``start`` (default 0) and ``limit``, and returns that page; ``meta.total`` tells
 the caller how many there are in all. Without ``limit`` it collects every page from
@@ -104,6 +104,8 @@ from xippios.cashctrl.models import (
     Account,
     AccountCategory,
     AccountDetail,
+    Article,
+    CertificateTemplate,
     Comparison,
     CostCenter,
     CostCenterCategory,
@@ -115,6 +117,7 @@ from xippios.cashctrl.models import (
     Filter,
     FiscalPeriod,
     HistoryEntry,
+    InsuranceType,
     JournalEntry,
     JournalEntryDetail,
     JournalEntryDetailProjection,
@@ -147,6 +150,7 @@ from xippios.cashctrl.models import (
     Rounding,
     SequenceNumber,
     TaxCode,
+    Unit,
     is_identifier_key,
 )
 
@@ -169,13 +173,16 @@ __all__ = [
     "get_report_tree",
     "list_account_categories",
     "list_accounts",
+    "list_articles",
     "list_bank_accounts",
+    "list_certificate_templates",
     "list_cost_center_categories",
     "list_cost_centers",
     "list_currencies",
     "list_custom_fields",
     "list_fiscal_periods",
     "list_history",
+    "list_insurance_types",
     "list_journal_entries",
     "list_locations",
     "list_order_book_entries",
@@ -188,6 +195,7 @@ __all__ = [
     "list_roundings",
     "list_sequence_numbers",
     "list_tax_codes",
+    "list_units",
 ]
 
 # A task named here is Python-only: no tool, no route; the adapters skip it (sdk-core ADR-0040,
@@ -219,6 +227,12 @@ MCP_CAPS: Mapping[str, ResultCap] = {
         max_rows=400,
         max_bytes=393_216,
         note="narrow the chart with query, filter, category_id or only_active to see the rest",
+    ),
+    "list_articles": ResultCap(
+        note=(
+            "narrow the list with query, filter, category_id, only_active or only_restock, "
+            "or page it with limit"
+        )
     ),
     "list_bank_accounts": ResultCap(
         note="narrow the list with query, filter, only_active or only_notes to see the rest"
@@ -256,9 +270,9 @@ and adds the note. The demo organisation's balance sheet of 2025, 25 rows with
 its totals, is about 17 KB, some 650 bytes a row, so 64 KB holds a report of about 100
 rows and 128 KB one of about 200; the note names the period parameters (a raised bound
 for a tool that is no reference list). ``list_bank_accounts`` and ``list_cost_centers``
-keep the default bound and name their filters, and so does ``list_history``, whose whole
-log may hold far more than the bound: a cut is resumed at ``start`` (sdk-core ADR-0038,
-decision 3), or narrowed to one record's history.
+keep the default bound and name their filters, and so do ``list_history`` and
+``list_articles``, whose whole answer may hold far more than the bound: a cut is resumed at
+``start`` (sdk-core ADR-0038, decision 3), or the list narrowed, the history to one record's.
 """
 
 MCP_INSTRUCTIONS = (
@@ -318,8 +332,9 @@ PERSON_DEFAULT_COLUMNS: tuple[str, ...] | None = None
 PAGE_SIZE = 100
 """Records per request when a list task collects every page.
 
-Upstream's documented default for ``limit`` on the journal, person, order and history
-lists ("Defaults to 100."), sent explicitly so the page size never depends on that default.
+Upstream's documented default for ``limit`` on the journal, person, order, history and
+article lists ("Defaults to 100."), sent explicitly so the page size never depends on that
+default.
 """
 WALK_PAGES = 24
 """The most pages, so the most requests, that one call of a walking list task sends.
@@ -1174,8 +1189,9 @@ async def list_orders_async(
         status_id: Only the orders in one status, e.g. ``12``.
         person_id: Only the orders of one person, an ``id`` from ``list_persons``,
             e.g. ``10``.
-        group_id: Only the orders of one order group (dossier), e.g. ``3``. An id that
-            no category, status, person or group has answers no order, ``total`` 0.
+        group_id: Only the orders of one order group (dossier), the ``group_id`` of an
+            order listed here, e.g. ``3``, since upstream documents no list of groups. An
+            id that no category, status, person or group has answers no order, ``total`` 0.
         only_open: ``true`` for open orders only (a status like Open, not Paid).
         only_overdue: ``true`` for orders past their due date only.
         only_cost_centers: ``true`` for orders with cost centers only.
@@ -1388,7 +1404,8 @@ async def list_history_async(
             e.g. ``5``; the whole organisation's history is long.
         person_id: Only the history of one person, an ``id`` from ``list_persons``,
             e.g. ``3``.
-        statement_id: Only the history of one salary statement, its id, e.g. ``4``.
+        statement_id: Only the history of one salary statement, its id, e.g. ``4``. No
+            task lists the statements, which are payroll records.
         query: Full-text search, e.g. ``"EK-2026-001"``.
         filter: Filters that must all match, each with ``comparison`` (``eq``, ``like``,
             ``gt`` or ``lt``; ``like`` when left out), ``field`` (a field of
@@ -1798,6 +1815,157 @@ async def list_sequence_numbers_async(
             not sent when left out.
     """
     return await _unfiltered_list(org, "sequencenumber/list.json", api.sequencenumber_list, lang)
+
+
+async def list_units_async(org: str, *, lang: Lang | None = None) -> Result[list[Unit]]:
+    """List an organisation's units, what its articles and order items are counted in.
+
+    Every unit comes back with its ``id`` (the ``unit_id`` of an order's item and of an article)
+    and its ``name``, localised as ``<values><de>Std.</de><en>hrs.</en>...</values>``. CashCtrl
+    creates five in a new organisation: minutes, hours, days, pieces and years.
+
+    Args:
+        org: A declared organisation name, e.g. ``demo``.
+        lang: The language asked of upstream, ``de``, ``fr``, ``it`` or ``en``, e.g. ``de``;
+            not sent when left out.
+    """
+    return await _unfiltered_list(org, "inventory/unit/list.json", api.inventory_unit_list, lang)
+
+
+async def list_articles_async(
+    org: str,
+    *,
+    query: str | None = None,
+    filter: list[Filter] | None = None,
+    category_id: int | None = None,
+    only_active: bool = False,
+    only_cost_centers: bool = False,
+    only_notes: bool = False,
+    only_restock: bool = False,
+    only_with_images: bool = False,
+    only_without_category: bool = False,
+    sort: str | None = None,
+    dir: Direction | None = None,
+    start: int = 0,
+    limit: int | None = None,
+    lang: Lang | None = None,
+) -> Result[list[Article]]:
+    """List an organisation's articles, the products and services it buys and sells.
+
+    Every article comes back with its ``id`` (the ``inventory_id`` of an order's item), ``nr``,
+    ``name`` (localised), ``category_id``, ``unit_id`` (from ``list_units``), ``sales_price``,
+    ``last_purchase_price``, ``is_stock_article`` with its ``stock``, and ``is_inactive``. No
+    article was observed: the fields are those upstream documents for creating one, each empty
+    where the answer lacks it.
+
+    With ``limit``, one page of at most ``limit`` articles from ``start``, one request; without
+    it, every matching article from ``start`` on, at most 24 pages of 100: 24 requests, 96 with
+    the client's retries, and where upstream counts more the call is refused after its first
+    request. ``meta.total`` is upstream's count of all matching articles. MCP agents should pass
+    ``limit`` (about 20).
+
+    Args:
+        org: A declared organisation name, e.g. ``demo``.
+        query: Full-text search, e.g. ``"Schraube"``.
+        filter: Filters that must all match, each with ``comparison`` (``eq``, ``like``,
+            ``gt`` or ``lt``; ``like`` when left out), ``field`` (a field of
+            ``inventory/article/list.json`` as upstream spells it, e.g. ``salesPrice``) and
+            ``value`` (a text, or a list of texts of which any may match), e.g.
+            ``[{"comparison": "gt", "field": "salesPrice", "value": "100"}]``. Each
+            ``comparison`` is checked first and a wrong one is refused.
+        category_id: Only the articles of one article category, the ``category_id`` of an
+            article, e.g. ``1``. No task lists the article categories.
+        only_active: ``true`` to leave out inactive articles.
+        only_cost_centers: ``true`` to list only articles with cost centers.
+        only_notes: ``true`` to list only articles with notes.
+        only_restock: ``true`` to list only articles that need to be restocked.
+        only_with_images: ``true`` to list only articles with images.
+        only_without_category: ``true`` to list only articles without a category.
+        sort: The field to sort by, as the list's ``list.json`` spells it, e.g. ``nr``
+            (upstream's default).
+        dir: ``ASC`` (upstream's default) or ``DESC``, checked first and a wrong one refused.
+        start: The offset of the first article, ``0`` (the default) for the first page;
+            for the next, ``start`` plus the number of articles received, e.g. ``20``,
+            which can be fewer than ``limit``: never advance by ``limit``. Offset pages
+            over a list that changes meanwhile can repeat or skip articles.
+        limit: One page of at most this many articles, e.g. ``20``; every article when
+            left out, at most 24 pages, about 1 s per 100 articles.
+        lang: The language asked of upstream, ``de``, ``fr``, ``it`` or ``en``, e.g. ``de``;
+            not sent when left out.
+    """
+    filters = _check_list_arguments(
+        dir=dir, filter=filter, texts={"query": query, "sort": sort}, start=start, limit=limit
+    )
+    _check_lang(lang)
+    arguments: dict[str, Any] = {
+        "category_id": category_id,
+        "dir": dir,
+        "filter": filters,
+        "lang": lang,
+        "only_active": only_active or None,
+        "only_cost_centers": only_cost_centers or None,
+        "only_notes": only_notes or None,
+        "only_restock": only_restock or None,
+        "only_with_images": only_with_images or None,
+        "only_without_category": only_without_category or None,
+        "query": query,
+        "sort": sort,
+    }
+
+    async def page(offset: int, size: int) -> Answer[ListResponse[Article]]:
+        return await api.inventory_article_list(org, **arguments, start=offset, limit=size)
+
+    articles, total, retrieved_at = await _offset_pages(page, start=start, limit=limit)
+    sent = api.inventory_article_list_params(**arguments, start=start, limit=limit)
+    meta = _meta(org, "inventory/article/list.json", sent, total=total, retrieved_at=retrieved_at)
+    return Result(data=articles, meta=meta)
+
+
+async def list_certificate_templates_async(
+    org: str, *, lang: Lang | None = None
+) -> Result[list[CertificateTemplate]]:
+    """List an organisation's salary certificate templates, how the form is filled in.
+
+    A setting, no employee's certificate. Every template comes back with its ``id`` (the
+    ``certificate_template_id`` of ``create_person`` and ``update_person``), ``name``,
+    ``parent_id`` (the template it inherits its form and elements from), ``is_default``,
+    ``is_inactive``, ``mail_subject`` and its own ``elements``, ``element_count`` of them: each a
+    text or an amount printed on the form, with its ``code`` (``1``, ``13.1.1``), its
+    ``description`` (localised), its position ``x`` and ``y`` in centimetres, and ``calculation``
+    or ``text``, where a variable such as ``$grossSalarySum`` stands for an employee's value.
+    CashCtrl creates five in a new organisation: Form 11 of Switzerland and four that inherit
+    from it, one per place of the window and set of languages.
+
+    Args:
+        org: A declared organisation name, e.g. ``demo``.
+        lang: The language asked of upstream, ``de``, ``fr``, ``it`` or ``en``, e.g. ``de``;
+            not sent when left out.
+    """
+    return await _unfiltered_list(
+        org, "salary/certificate/template/list.json", api.salary_certificate_template_list, lang
+    )
+
+
+async def list_insurance_types_async(
+    org: str, *, lang: Lang | None = None
+) -> Result[list[InsuranceType]]:
+    """List an organisation's insurance types, the kinds of insurance on its salaries.
+
+    A setting, no person's insurance. Every type comes back with its ``id`` (the ``type_id`` of an
+    insurance contract of ``create_person`` and ``update_person``), its ``name`` and
+    ``description``, localised as ``<values><de>BVG</de><en>OPP</en>...</values>``, and its
+    ``codes``, each with a ``name`` (``A1``) and a ``description``, none for most types;
+    ``codes_csv`` holds their names (``A1, A2, B1``). CashCtrl creates seven in a new
+    organisation, AHV and BVG among them.
+
+    Args:
+        org: A declared organisation name, e.g. ``demo``.
+        lang: The language asked of upstream, ``de``, ``fr``, ``it`` or ``en``, e.g. ``de``;
+            not sent when left out.
+    """
+    return await _unfiltered_list(
+        org, "salary/insurance/type/list.json", api.salary_insurance_type_list, lang
+    )
 
 
 def _location(location: Location) -> LocationProjection:
@@ -2634,7 +2802,9 @@ async def download_orders_async(
         status_id: Only the orders in one status, e.g. ``12``.
         person_id: Only the orders of one person, an ``id`` from ``list_persons``,
             e.g. ``10``.
-        group_id: Only the orders of one order group (dossier), e.g. ``3``.
+        group_id: Only the orders of one order group (dossier), the ``group_id`` of an
+            order from ``list_orders``, e.g. ``3``, since upstream documents no list of
+            groups.
         only_open: ``True`` for open orders only (a status like Open, not Paid).
         only_overdue: ``True`` for orders past their due date only.
         only_cost_centers: ``True`` for orders with cost centers only.
@@ -3039,6 +3209,10 @@ list_cost_center_categories = sync(list_cost_center_categories_async)
 list_bank_accounts = sync(list_bank_accounts_async)
 list_roundings = sync(list_roundings_async)
 list_sequence_numbers = sync(list_sequence_numbers_async)
+list_units = sync(list_units_async)
+list_articles = sync(list_articles_async)
+list_certificate_templates = sync(list_certificate_templates_async)
+list_insurance_types = sync(list_insurance_types_async)
 list_locations = sync(list_locations_async)
 get_report_tree = sync(get_report_tree_async)
 get_report_data = sync(get_report_data_async)

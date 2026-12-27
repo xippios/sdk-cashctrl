@@ -39,7 +39,7 @@ from xippios.core.testing import (
 )
 
 from xippios.cashctrl import api, models, tasks, tasks_write
-from xippios.cashctrl._client import DEMO, SOURCE, TENANTS
+from xippios.cashctrl._client import DEMO, SOURCE, TENANTS, client_for
 from xippios.cashctrl.errors import RequestRejected
 from xippios.cashctrl.mcp import server
 from xippios.cashctrl.models import (
@@ -1141,11 +1141,14 @@ UNFILTERED_LISTS = {
     "account_costcenter_category_list": "list_cost_center_categories",
     "currency_list": "list_currencies",
     "fiscalperiod_list": "list_fiscal_periods",
+    "inventory_unit_list": "list_units",
     "location_list": "list_locations",
     "person_category_list": "list_person_categories",
     "person_title_list": "list_person_titles",
     "report_tree": "get_report_tree",
     "rounding_list": "list_roundings",
+    "salary_certificate_template_list": "list_certificate_templates",
+    "salary_insurance_type_list": "list_insurance_types",
     "sequencenumber_list": "list_sequence_numbers",
     "tax_list": "list_tax_codes",
 }
@@ -3101,26 +3104,33 @@ def test_an_order_category_s_sequence_is_one_of_the_sequence_numbers(
     assert named <= listed
 
 
-EMPTY_LISTS = {
-    "list_bank_accounts": ("account_bank_list", "account/bank/list.json"),
+EMPTY_LISTS: dict[str, tuple[str, str, dict[str, int]]] = {
+    "list_articles": ("inventory_article_list", "inventory/article/list.json", {"start": 0}),
+    "list_bank_accounts": ("account_bank_list", "account/bank/list.json", {}),
     "list_cost_center_categories": (
         "account_costcenter_category_list",
         "account/costcenter/category/list.json",
+        {},
     ),
 }
-"""Each task whose list the demo organisation leaves empty: its wrapper and its operation."""
+"""Each task whose list the demo organisation leaves empty: its wrapper, its operation and what
+``meta.request`` holds beside ``org``."""
 
 
 @pytest.mark.parametrize(("name", "case"), EMPTY_LISTS.items(), ids=EMPTY_LISTS)
 def test_a_list_recorded_empty_is_replayed(
-    replay_fixture: ReplayFixture, fixtures_dir: Path, name: str, case: tuple[str, str]
+    replay_fixture: ReplayFixture,
+    fixtures_dir: Path,
+    name: str,
+    case: tuple[str, str, dict[str, int]],
 ) -> None:
-    wrapper, endpoint = case
+    wrapper, endpoint, request = case
     route = replay_fixture(wrapper, "default")
     result = getattr(tasks, name)(DEMO)
-    assert sent_query(route) == recorded_query(recorded(fixtures_dir, wrapper, "default")) == {}
+    assert sent_query(route) == recorded_query(recorded(fixtures_dir, wrapper, "default"))
+    assert route.call_count == 1
     assert result.meta.endpoint == endpoint
-    assert result.meta.request == {"org": DEMO}
+    assert result.meta.request == {"org": DEMO, **request}
     assert (result.meta.tenant, result.meta.total, result.data) == (DEMO, 0, [])
 
 
@@ -3191,9 +3201,206 @@ def test_the_bank_account_projection_leaves_out_iban_and_qr_iban_and_nothing_els
     assert set(projection.model_fields) < set(account.model_fields)
 
 
+# The lists of inventory and salary, two groups no module wrapped before
+# (https://github.com/xippios/sdk-cashctrl/issues/81), recorded on 2026-12-27: CashCtrl's
+# default units, certificate templates and insurance types, and the articles, of which the demo
+# organisation holds none (ADR-0001).
+
+
+def test_list_units_replays_the_recorded_list(
+    replay_fixture: ReplayFixture, fixtures_dir: Path
+) -> None:
+    route = replay_fixture("inventory_unit_list", "default")
+    result = tasks.list_units(DEMO)
+    recording = recorded(fixtures_dir, "inventory_unit_list", "default")
+    assert sent_query(route) == recorded_query(recording)
+    assert sent_query(route) == {}, "the operation documents no parameters"
+    assert result.meta.endpoint == "inventory/unit/list.json"
+    assert result.meta.request == {"org": DEMO}
+    assert (result.meta.tenant, result.meta.total) == (DEMO, 5)
+    assert [(unit.id, unit.name) for unit in result.data] == [
+        (1, "<values><de>Min.</de><en>min.</en><fr>min.</fr><it>min.</it></values>"),
+        (2, "<values><de>Std.</de><en>hrs.</en><fr>hrs.</fr><it>ore</it></values>"),
+        (3, "<values><de>Tage</de><en>days</en><fr>jours</fr><it>giorni</it></values>"),
+        (4, "<values><de>Stk.</de><en>pcs.</en><fr>pcs.</fr><it>pz.</it></values>"),
+        (5, "<values><de>Jahre</de><en>years</en><fr>années</fr><it>anni</it></values>"),
+    ]
+    assert {(unit.created, unit.created_by) for unit in result.data} == {
+        (datetime(2026, 10, 23, 7, 6, 39), "SYSTEM")
+    }
+
+
+def test_list_certificate_templates_replays_the_recorded_list(
+    replay_fixture: ReplayFixture, fixtures_dir: Path
+) -> None:
+    route = replay_fixture("salary_certificate_template_list", "default")
+    result = tasks.list_certificate_templates(DEMO)
+    recording = recorded(fixtures_dir, "salary_certificate_template_list", "default")
+    assert sent_query(route) == recorded_query(recording)
+    assert sent_query(route) == {}, "the operation documents no parameters"
+    assert result.meta.endpoint == "salary/certificate/template/list.json"
+    assert result.meta.request == {"org": DEMO}
+    assert (result.meta.tenant, result.meta.total) == (DEMO, 5)
+    assert [(t.id, t.name, t.parent_id, t.system_id, t.is_default) for t in result.data] == [
+        (1, "Form 11", None, None, False),
+        (5, "Form 11, window left, d/f/e", 1, "FORM11_LEFT_DFE", False),
+        (4, "Form 11, window left, d/f/i", 1, "FORM11_LEFT_DFI", False),
+        (3, "Form 11, window right, d/f/e", 1, "FORM11_RIGHT_DFE", False),
+        (2, "Form 11, window right, d/f/i", 1, "FORM11_RIGHT_DFI", True),
+    ]
+    assert [t.element_count for t in result.data] == [43, 1, 1, 1, 1]
+    form = result.data[0]
+    assert (form.mail_subject, form.file_id, form.org_location_id) == (
+        "$documentName $year",
+        None,
+        None,
+    )
+    for template in result.data:
+        assert len(template.elements) == template.element_count
+        assert {element.template_id for element in template.elements} == {template.id}
+        assert template.default is template.is_default
+        assert template.inactive is template.is_inactive is False
+        assert template.system is template.is_system is True
+    elements = {element.id: element for element in form.elements}
+    ssn, transport, gross = elements[3], elements[8], elements[24]
+    assert (ssn.code, ssn.text, ssn.calculation) == ("C", "$employeeSsn", "")
+    assert (ssn.x, ssn.y, ssn.alignment, ssn.pos) == (Decimal("2.2"), Decimal("1.87"), "LEFT", 2)
+    assert (ssn.data_type, ssn.field_info, ssn.is_overridable) == (None, None, False)
+    assert (transport.code, transport.data_type) == ("F", "CHECKBOX")
+    assert transport.overridable is transport.is_overridable is True
+    assert (gross.calculation, gross.alignment) == ("$grossSalarySum", "RIGHT")
+    assert elements[39].calculation is None
+
+
+def test_list_insurance_types_replays_the_recorded_list(
+    replay_fixture: ReplayFixture, fixtures_dir: Path
+) -> None:
+    route = replay_fixture("salary_insurance_type_list", "default")
+    result = tasks.list_insurance_types(DEMO)
+    recording = recorded(fixtures_dir, "salary_insurance_type_list", "default")
+    assert sent_query(route) == recorded_query(recording)
+    assert sent_query(route) == {}, "the operation documents no parameters"
+    assert result.meta.endpoint == "salary/insurance/type/list.json"
+    assert result.meta.request == {"org": DEMO}
+    assert (result.meta.tenant, result.meta.total) == (DEMO, 7)
+    assert [insurance.id for insurance in result.data] == [1, 2, 3, 4, 5, 6, 7]
+    pension = result.data[2]
+    assert pension.name == "<values><de>BVG</de><en>OPP</en><it>LPP</it><fr>LPP</fr></values>"
+    assert pension.description is not None
+    assert "<en>Occupational pension plan</en>" in pension.description
+    assert (pension.codes, pension.codes_csv) == ([], "")
+    assert {i.id: [code.name for code in i.codes] for i in result.data if i.codes} == {
+        5: ["A1", "A2", "B1", "B2"],
+        6: ["A1", "A2", "B1"],
+    }
+    for insurance in result.data:
+        assert ", ".join(code.name for code in insurance.codes) == insurance.codes_csv
+        assert all(code.type_id == insurance.id for code in insurance.codes)
+        assert [code.pos for code in insurance.codes] == list(range(len(insurance.codes)))
+
+
+def test_list_articles_sends_its_parameters_as_upstream_reads_them(
+    replay_fixture: ReplayFixture,
+) -> None:
+    """The thirteen that ``inventory/article/list.json`` documents, and no other.
+
+    The recorded empty list answers a request with every parameter within the one operation, in
+    a test that asserts only what was sent (conventions §10, kind 3).
+    """
+    route = replay_fixture("inventory_article_list", "default")
+    result = tasks.list_articles(
+        DEMO,
+        query="Schraube",
+        filter=[Filter(comparison="gt", field="salesPrice", value="100")],
+        category_id=7,
+        only_active=True,
+        only_cost_centers=True,
+        only_notes=True,
+        only_restock=True,
+        only_with_images=True,
+        only_without_category=True,
+        sort="name",
+        dir="DESC",
+        start=100,
+        limit=50,
+    )
+    sent = sent_query(route)
+    assert sent == {
+        "categoryId": "7",
+        "dir": "DESC",
+        "filter": '[{"comparison":"gt","field":"salesPrice","value":"100"}]',
+        "onlyActive": "true",
+        "onlyCostCenters": "true",
+        "onlyNotes": "true",
+        "onlyRestock": "true",
+        "onlyWithImages": "true",
+        "onlyWithoutCategory": "true",
+        "query": "Schraube",
+        "sort": "name",
+        "start": "100",
+        "limit": "50",
+    }
+    documented = [name for name, _ in documented_parameters()["inventory/article/list.json"]]
+    assert set(sent) == {name for name in documented if "." not in name}
+    assert result.meta.request == {
+        "org": DEMO,
+        **sent,
+        "categoryId": 7,
+        "start": 100,
+        "limit": 50,
+    }
+
+
+def serve_articles(respx_mock: respx.MockRouter, fixtures_dir: Path, total: int) -> respx.Route:
+    """A route cutting ``total`` articles by each request's ``start`` and ``limit``.
+
+    The recorded empty list is given records in memory (conventions §10, kind 4), under the
+    names of the create table.
+    """
+    body = recorded_body(fixtures_dir, "inventory_article_list", "default")
+    articles = [{"id": n, "nr": f"A-{n}", "name": "Schraube"} for n in range(1, total + 1)]
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        start, limit = (int(request.url.params[name]) for name in ("start", "limit"))
+        return answer_with({**body, "total": total, "data": articles[start : start + limit]})
+
+    return respx_mock.get(f"{BASE}/inventory/article/list.json").mock(side_effect=answer)
+
+
+def test_list_articles_collects_every_page_and_with_limit_one(
+    respx_mock: respx.MockRouter, fixtures_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(tasks, "PAGE_SIZE", 2)
+    route = serve_articles(respx_mock, fixtures_dir, total=3)
+    every = tasks.list_articles(DEMO)
+    assert starts(route) == [0, 2]
+    assert ([article.id for article in every.data], every.meta.total) == ([1, 2, 3], 3)
+    assert every.meta.request == {"org": DEMO, "start": 0}
+    page = tasks.list_articles(DEMO, start=1, limit=1)
+    assert starts(route) == [0, 2, 1]
+    assert ([article.nr for article in page.data], page.meta.total) == (["A-2"], 3)
+    assert page.meta.request == {"org": DEMO, "start": 1, "limit": 1}
+
+
+@pytest.mark.anyio
+async def test_articles_over_their_cap_name_the_filters_and_where_to_resume(
+    respx_mock: respx.MockRouter, fixtures_dir: Path
+) -> None:
+    """``MCP_CAPS``'s note for ``list_articles``, the bound lowered to a row and the note kept;
+    the cut and the resume hint are core's (sdk-core ADR-0038, decision 3)."""
+    serve_articles(respx_mock, fixtures_dir, total=3)
+    cap = dataclasses.replace(tasks.MCP_CAPS["list_articles"], max_rows=1)
+    capped = build_server(ToolSet(SOURCE, [tasks.list_articles], caps={"list_articles": cap}))
+    payload = json.loads(await mcp_call_text(capped, "cashctrl_list_articles", {"org": DEMO}))
+    assert [article["nr"] for article in payload["data"]] == ["A-1"]
+    assert payload["note"].startswith("showing 1 of 3 rows")
+    assert payload["note"].endswith(f"{cap.note}; resume with start=1")
+
+
 UNOBSERVED_MODELS = {
     "OrgBankAccount": "account/bank/create.json",
     "CostCenterCategory": "account/costcenter/category/create.json",
+    "Article": "inventory/article/create.json",
 }
 """The model of each list no record was observed of (ADR-0001), and the operation whose table
 the model is typed from."""
@@ -3221,6 +3428,12 @@ def test_an_unobserved_model_claims_what_its_create_table_documents_and_no_more(
 RECORDED_MODELS = {
     "Rounding": ("rounding_list", "rounding/create.json"),
     "SequenceNumber": ("sequencenumber_list", "sequencenumber/create.json"),
+    "Unit": ("inventory_unit_list", "inventory/unit/create.json"),
+    "CertificateTemplate": (
+        "salary_certificate_template_list",
+        "salary/certificate/template/create.json",
+    ),
+    "InsuranceType": ("salary_insurance_type_list", "salary/insurance/type/create.json"),
 }
 """The model of each list recorded with its rows: the list's wrapper and the create operation."""
 
@@ -3236,7 +3449,33 @@ def test_a_recorded_model_holds_every_field_of_its_rows(
     model = getattr(models, name)
     spelled = {field.validation_alias or name for name, field in model.model_fields.items()}
     assert all(set(row) == spelled for row in rows)
-    assert {name for name, _ in documented_parameters()[create]} <= spelled
+    assert {name for name, _ in documented_parameters()[create] if "." not in name} <= spelled
+
+
+NESTED_MODELS = {
+    "CertificateTemplateElement": ("CertificateTemplate", "elements"),
+    "InsuranceCode": ("InsuranceType", "codes"),
+}
+"""The model of each object inside a recorded row: the row's model and the field that holds it."""
+
+
+@pytest.mark.parametrize(("name", "case"), NESTED_MODELS.items(), ids=NESTED_MODELS)
+def test_a_nested_model_holds_every_field_of_its_objects(
+    fixtures_dir: Path, name: str, case: tuple[str, str]
+) -> None:
+    """As the rows' own model does: upstream's names, and every parameter of the nested table."""
+    outer, holder = case
+    wrapper, create = RECORDED_MODELS[outer]
+    rows = recorded_body(fixtures_dir, wrapper, "default")["data"]
+    objects = [item for row in rows for item in row[holder]]
+    model = getattr(models, name)
+    spelled = {field.validation_alias or name for name, field in model.model_fields.items()}
+    assert objects
+    assert all(set(item) == spelled for item in objects)
+    documented = [name for name, _ in documented_parameters()[create]]
+    nested = {n.removeprefix(f"{holder}.") for n in documented if n.startswith(f"{holder}.")}
+    assert nested
+    assert nested <= spelled
 
 
 @pytest.mark.anyio
@@ -3829,6 +4068,18 @@ def documented_value_sets() -> dict[str, list[tuple[str, tuple[str, ...]]]]:
     }
 
 
+def test_upstream_documents_no_list_of_users_and_none_of_order_groups() -> None:
+    """The docstrings of ``user_id``, ``notify_user_id`` and ``group_id`` say so: a refreshed
+    snapshot that documents such a list fails here."""
+    paths = documented_parameters()
+    assert [path for path in paths if "user" in path] == []
+    assert {path for path in paths if re.match(r"order/.*(?:dossier|group)", path)} == {
+        "order/dossier.json",
+        "order/dossier_add.json",
+        "order/dossier_remove.json",
+    }
+
+
 PERSON_WRITES = ("person/create.json", "person/update.json")
 ORDER_WRITES = ("order/create.json", "order/update.json")
 RECURRING = ("journal/create.json", "journal/update.json", *ORDER_WRITES)
@@ -3836,9 +4087,13 @@ VALUE_SETS: dict[str, tuple[object, str, tuple[str, ...]]] = {
     "Comparison": (
         models.Comparison,
         "filter.comparison",
-        ("account/list.json", "journal/list.json"),
+        ("account/list.json", "journal/list.json", "inventory/article/list.json"),
     ),
-    "Direction": (models.Direction, "dir", ("account/list.json", "history/list.json")),
+    "Direction": (
+        models.Direction,
+        "dir",
+        ("account/list.json", "history/list.json", "inventory/article/list.json"),
+    ),
     "OrderType": (models.OrderType, "type", ("order/list.json", "order/category/list.json")),
     "CustomFieldType": (models.CustomFieldType, "type", ("customfield/list.json",)),
     "NotifyType": (models.NotifyType, "notifyType", RECURRING),
@@ -4248,6 +4503,9 @@ def test_every_cap_names_a_task_and_only_parameters_it_takes() -> None:
     for name, cap in tasks.MCP_CAPS.items():
         named = set(re.findall(r"[a-z]+(?:_[a-z]+)*", cap.note or "")) & every_parameter
         assert named <= set(inspect.signature(getattr(tasks, name)).parameters), name
+    assert {"query", "filter", "category_id", "only_active", "limit"} <= set(
+        re.findall(r"[a-z]+(?:_[a-z]+)*", tasks.MCP_CAPS["list_articles"].note or "")
+    )
     assert {"query", "filter", "only_active", "only_notes"} <= set(
         re.findall(r"[a-z]+(?:_[a-z]+)*", tasks.MCP_CAPS["list_bank_accounts"].note or "")
     )
@@ -4286,6 +4544,10 @@ async def test_the_discovery_lists_and_reports_are_read_tools_and_routes() -> No
         "list_cost_center_categories",
         "list_roundings",
         "list_sequence_numbers",
+        "list_articles",
+        "list_certificate_templates",
+        "list_insurance_types",
+        "list_units",
     ]
     read_tools = {tool.name for tool in await server.list_tools()}
     write_tools = {tool.name for tool in await write_server.list_tools()}
@@ -4296,15 +4558,35 @@ async def test_the_discovery_lists_and_reports_are_read_tools_and_routes() -> No
         assert f"/{SOURCE}/{name}" in routes
 
 
-PAGED_LISTS: dict[str, Callable[..., typing.Any]] = {
-    "list_journal_entries": tasks.list_journal_entries,
-    "list_persons": tasks.list_persons,
-    "list_orders": tasks.list_orders,
-    "list_history": tasks.list_history,
-}
+PAGED_LISTS = (
+    "list_articles",
+    "list_history",
+    "list_journal_entries",
+    "list_orders",
+    "list_persons",
+)
+"""The tasks that page by ``start`` and ``limit``."""
 
 
-@pytest.mark.parametrize("task", PAGED_LISTS.values(), ids=PAGED_LISTS.keys())
+def test_the_paged_lists_are_the_tasks_that_take_start() -> None:
+    taking = {
+        n for n in TOOL_TASK_NAMES if "start" in inspect.signature(getattr(tasks, n)).parameters
+    }
+    assert taking == set(PAGED_LISTS)
+
+
+@pytest.mark.parametrize("name", PAGED_LISTS)
+def test_a_paged_list_states_the_most_requests_of_one_call(name: str) -> None:
+    """Conventions §8: the text before ``Args:`` counts a walk's pages, the read of the fiscal
+    periods where the task takes a period, and both again with the client's retries."""
+    task = getattr(tasks, name)
+    most = tasks.WALK_PAGES + ("fiscal_period_id" in inspect.signature(task).parameters)
+    attempts = client_for(DEMO).config.retry.max_attempts
+    stated = set(re.findall(r"\d+", (inspect.getdoc(task) or "").split("Args:")[0]))
+    assert {str(most), str(most * attempts)} <= stated
+
+
+@pytest.mark.parametrize("name", PAGED_LISTS)
 @pytest.mark.parametrize(
     ("arguments", "message"),
     [
@@ -4323,12 +4605,12 @@ PAGED_LISTS: dict[str, Callable[..., typing.Any]] = {
 )
 def test_the_paged_lists_refuse_what_upstream_would_ignore(
     respx_mock: respx.MockRouter,
-    task: Callable[..., typing.Any],
+    name: str,
     arguments: dict[str, typing.Any],
     message: str,
 ) -> None:
     with pytest.raises(InvalidRequestError, match=re.escape(message)):
-        task(DEMO, **arguments)
+        getattr(tasks, name)(DEMO, **arguments)
     assert not respx_mock.calls
 
 
@@ -4361,6 +4643,7 @@ PAGED_ROUTES: dict[str, tuple[str, dict[str, typing.Any], int]] = {
     "list_persons": ("person_list/only_vendors", {"only_vendors": True}, 4),
     "list_orders": ("order_list/fp2026_sales", {"type": "SALES", "fiscal_period_id": FP2026}, 4),
     "list_history": ("history_list/order", {"order_id": BOOKED_ORDER}, 2),
+    "list_articles": ("inventory_article_list/default", {}, 0),
 }
 
 
@@ -4412,6 +4695,9 @@ RECORDED_LISTS: dict[str, tuple[Callable[..., typing.Any], dict[str, typing.Any]
     "history_list/order": (api.history_list, {"order_id": BOOKED_ORDER, "start": 0, "limit": 100}),
     "rounding_list/default": (api.rounding_list, {}),
     "sequencenumber_list/default": (api.sequencenumber_list, {}),
+    "inventory_unit_list/default": (api.inventory_unit_list, {}),
+    "salary_certificate_template_list/default": (api.salary_certificate_template_list, {}),
+    "salary_insurance_type_list/default": (api.salary_insurance_type_list, {}),
 }
 
 
@@ -4485,8 +4771,18 @@ TOOL_CASES: dict[str, tuple[str, dict[str, typing.Any]]] = {
     "cashctrl_list_cost_center_categories": ("account_costcenter_category_list/default", {}),
     "cashctrl_list_roundings": ("rounding_list/default", {}),
     "cashctrl_list_sequence_numbers": ("sequencenumber_list/default", {}),
+    "cashctrl_list_articles": ("inventory_article_list/default", {}),
+    "cashctrl_list_certificate_templates": ("salary_certificate_template_list/default", {}),
+    "cashctrl_list_insurance_types": ("salary_insurance_type_list/default", {}),
+    "cashctrl_list_units": ("inventory_unit_list/default", {}),
 }
-UNOBSERVED = frozenset({"cashctrl_list_bank_accounts", "cashctrl_list_cost_center_categories"})
+UNOBSERVED = frozenset(
+    {
+        "cashctrl_list_articles",
+        "cashctrl_list_bank_accounts",
+        "cashctrl_list_cost_center_categories",
+    }
+)
 """Tools whose recorded answer is an empty list, left out of the snake_case checks on results:
 the demo organisation holds no such record, so each model is typed from its create table
 (ADR-0001). Every model's field names are checked on its schema as well

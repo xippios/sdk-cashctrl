@@ -837,5 +837,76 @@
       "title": "SequenceNumber",
       "type": "object"
     }
+  },
+  "Unit": {
+    "fields": ["id", "name", "created", "created_by", "last_updated", "last_updated_by"],
+    "schema": {
+      "properties": {
+        "id": {"title": "Id", "type": "integer"},
+        "name": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Name"},
+        "created": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Created"},
+        "createdBy": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Createdby"},
+        "lastUpdated": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Lastupdated"},
+        "lastUpdatedBy": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Lastupdatedby"}
+      },
+      "required": ["id"],
+      "title": "Unit",
+      "type": "object"
+    }
+  },
+  "CertificateTemplate": {
+    "fields": ["id", "name", "parent_id", "system_id", "file_id", "elements", "element_count", "org_location_id", "mail_subject", "mail_template_id", "default", "is_default", "inactive", "is_inactive", "system", "is_system", "created", "created_by", "last_updated", "last_updated_by"],
+    "schema": {
+      "$defs": {
+        "CertificateTemplateElement": {"properties": {"id": {"title": "Id", "type": "integer"}, "templateId": {"title": "Templateid", "type": "integer"}, "code": {"title": "Code", "type": "string"}, "description": {"title": "Description", "type": "string"}, "calculation": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Calculation"}, "text": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Text"}, "x": {"anyOf": [{"type": "number"}, {"type": "string"}], "title": "X"}, "y": {"anyOf": [{"type": "number"}, {"type": "string"}], "title": "Y"}, "alignment": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Alignment"}, "dataType": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Datatype"}, "fieldInfo": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Fieldinfo"}, "pos": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Pos"}, "fieldLabel": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Fieldlabel"}, "rowLabel": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Rowlabel"}, "overridable": {"title": "Overridable", "type": "boolean"}, "isOverridable": {"title": "Isoverridable", "type": "boolean"}, "inactive": {"title": "Inactive", "type": "boolean"}, "isInactive": {"title": "Isinactive", "type": "boolean"}}, "required": ["id", "templateId", "code", "description", "x", "y", "overridable", "isOverridable", "inactive", "isInactive"], "title": "CertificateTemplateElement", "type": "object"}
+      },
+      "properties": {
+        "id": {"title": "Id", "type": "integer"},
+        "name": {"title": "Name", "type": "string"},
+        "parentId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Parentid"},
+        "systemId": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Systemid"},
+        "fileId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Fileid"},
+        "elements": {"items": {"$ref": "#/$defs/CertificateTemplateElement"}, "title": "Elements", "type": "array"},
+        "elementCount": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Elementcount"},
+        "orgLocationId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Orglocationid"},
+        "mailSubject": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Mailsubject"},
+        "mailTemplateId": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Mailtemplateid"},
+        "default": {"type": "boolean", "title": "Default"},
+        "isDefault": {"title": "Isdefault", "type": "boolean"},
+        "inactive": {"title": "Inactive", "type": "boolean"},
+        "isInactive": {"title": "Isinactive", "type": "boolean"},
+        "system": {"title": "System", "type": "boolean"},
+        "isSystem": {"title": "Issystem", "type": "boolean"},
+        "created": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Created"},
+        "createdBy": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Createdby"},
+        "lastUpdated": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Lastupdated"},
+        "lastUpdatedBy": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Lastupdatedby"}
+      },
+      "required": ["id", "name", "default", "isDefault", "inactive", "isInactive", "system", "isSystem"],
+      "title": "CertificateTemplate",
+      "type": "object"
+    }
+  },
+  "InsuranceType": {
+    "fields": ["id", "name", "description", "codes", "codes_csv", "created", "created_by", "last_updated", "last_updated_by"],
+    "schema": {
+      "$defs": {
+        "InsuranceCode": {"properties": {"id": {"title": "Id", "type": "integer"}, "typeId": {"title": "Typeid", "type": "integer"}, "name": {"title": "Name", "type": "string"}, "description": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Description"}, "pos": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Pos"}}, "required": ["id", "typeId", "name"], "title": "InsuranceCode", "type": "object"}
+      },
+      "properties": {
+        "id": {"title": "Id", "type": "integer"},
+        "name": {"title": "Name", "type": "string"},
+        "description": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Description"},
+        "codes": {"items": {"$ref": "#/$defs/InsuranceCode"}, "title": "Codes", "type": "array"},
+        "codesCsv": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Codescsv"},
+        "created": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Created"},
+        "createdBy": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Createdby"},
+        "lastUpdated": {"anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}], "default": null, "title": "Lastupdated"},
+        "lastUpdatedBy": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Lastupdatedby"}
+      },
+      "required": ["id", "name"],
+      "title": "InsuranceType",
+      "type": "object"
+    }
   }
 }

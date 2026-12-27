@@ -116,22 +116,26 @@ model's docstring names them: the balances of `account/list.json` and its `accou
 tax code's components and rates, a journal entry's `rows` with their `fc*`, `ac*` and `dc*`
 amounts, an order's items with `baseValue` and `taxCalcType`, a person's derived names, the
 order categories with their statuses and book templates, the discovery lists' records, a
-sequence number's `currentValue` and `lastIncrement`, and an order document's fields. A
-field only ever seen as `null` or `[]` is kept as upstream sends it, but for five times,
-only seen `null` too: an order's `sent`, `downloaded` and `dateReceived`, an order
-document's `dateReceived` and a journal entry's `imported` are read as a time where
-upstream's text reads as one, and kept as sent where it does not, a number or a text of one
-included.
+sequence number's `currentValue` and `lastIncrement`, a certificate template's `systemId` and
+`elementCount` with the `pos`, `fieldLabel` and `rowLabel` of its elements, an insurance type's
+`codesCsv`, and an order document's fields. A field only ever seen as `null` or `[]` is kept
+as upstream sends it, but for five times, only seen `null` too: an order's `sent`,
+`downloaded` and `dateReceived`, an order document's `dateReceived` and a journal entry's
+`imported` are read as a time where upstream's text reads as one, and kept as sent where it
+does not, a number or a text of one included.
 
-Probe: 2026-10-23, 2026-10-24, 2026-10-27, 2026-10-28, 2026-10-29 and 2026-12-26,
+Probe: 2026-10-23, 2026-10-24, 2026-10-27, 2026-10-28, 2026-10-29, 2026-12-26 and 2026-12-27,
 `GET account/list.json`, `GET tax/list.json`, `GET journal/read.json`, `GET order/read.json`,
 `GET order/category/list.json`, `GET person/category/list.json`,
-`GET sequencenumber/list.json` and `GET order/document/read.json`; samples
+`GET sequencenumber/list.json`, `GET salary/certificate/template/list.json`,
+`GET salary/insurance/type/list.json` and `GET order/document/read.json`; samples
 `tests/fixtures/account_list/only_active_finanz.json`, `tests/fixtures/tax_list/default.json`,
 `tests/fixtures/journal_read/collective.json`, `tests/fixtures/order_read/by_id.json`,
 `tests/fixtures/order_category_list/default.json`, recorded 2026-10-24,
 `tests/fixtures/person_category_list/default.json`,
-`tests/fixtures/sequencenumber_list/default.json`, recorded 2026-12-26, and
+`tests/fixtures/sequencenumber_list/default.json`, recorded 2026-12-26,
+`tests/fixtures/salary_certificate_template_list/default.json` and
+`tests/fixtures/salary_insurance_type_list/default.json`, recorded 2026-12-27, and
 `tests/fixtures/order_document_read/by_id.json`, recorded 2026-10-28 UTC, 2026-10-29 CET.
 
 ### The default lists of a new organisation
@@ -142,20 +146,47 @@ The lists of an organisation's defaults answer every record at once:
 `person/title/list.json` the three default titles; `order/category/list.json` without `type`
 the six default sales categories, `total` equal to the records; `rounding/list.json` two
 roundings, to 0.05 and to 1.00, and `sequencenumber/list.json` 17 sequences, each
-`createdBy` `SYSTEM` in the minute of the person categories; and `location/list.json` the
-one location created in the app. `account/category/tree.json` answers the same 38 categories
-nested, with display fields alone and without the list's `accountClass` and `fullName`.
+`createdBy` `SYSTEM` in the minute of the person categories; `inventory/unit/list.json` five
+units, `salary/certificate/template/list.json` five certificate templates and
+`salary/insurance/type/list.json` seven insurance types, all `createdBy` `SYSTEM` too; and
+`location/list.json` the one location created in the app. `account/category/tree.json`
+answers the same 38 categories nested, with display fields alone and without the list's
+`accountClass` and `fullName`.
 
-Probe: 2026-10-24, 2026-10-27 and 2026-12-26, `GET account/category/list.json`,
+Probe: 2026-10-24, 2026-10-27, 2026-12-26 and 2026-12-27, `GET account/category/list.json`,
 `GET person/category/list.json`, `GET person/title/list.json`,
-`GET order/category/list.json`, `GET location/list.json`, `GET rounding/list.json` and
-`GET sequencenumber/list.json`; samples `tests/fixtures/account_category_list/default.json`,
+`GET order/category/list.json`, `GET location/list.json`, `GET rounding/list.json`,
+`GET sequencenumber/list.json`, `GET inventory/unit/list.json`,
+`GET salary/certificate/template/list.json` and `GET salary/insurance/type/list.json`;
+samples `tests/fixtures/account_category_list/default.json`,
 `tests/fixtures/person_category_list/default.json`,
 `tests/fixtures/person_title_list/default.json`,
 `tests/fixtures/order_category_list/default.json`, recorded 2026-10-24,
-`tests/fixtures/location_list/default.json`, and `tests/fixtures/rounding_list/default.json`
-and `tests/fixtures/sequencenumber_list/default.json`, recorded 2026-12-26. The tree, of
+`tests/fixtures/location_list/default.json`, `tests/fixtures/rounding_list/default.json` and
+`tests/fixtures/sequencenumber_list/default.json`, recorded 2026-12-26, and
+`tests/fixtures/inventory_unit_list/default.json`,
+`tests/fixtures/salary_certificate_template_list/default.json` and
+`tests/fixtures/salary_insurance_type_list/default.json`, recorded 2026-12-27. The tree, of
 `GET account/category/tree.json` on 2026-10-27, kept no answer.
+
+### Certificate templates inherit, and an insurance type's codes are an array
+
+`salary/certificate/template/list.json` sends five templates of Form 11. The first, `id` 1,
+has no parent, no `systemId` and 43 `elements`; the other four have `parentId` 1, a
+`systemId` such as `FORM11_LEFT_DFE` and one element each, the recipient's address, so an
+answer holds a template's own elements and not those it inherits. `elementCount` is the
+number of `elements` sent. An element's `text` and `calculation` hold variables
+(`$employeeSsn`, `$grossSalarySum`) and no person's value.
+
+`salary/insurance/type/list.json` sends an insurance type's `codes` as an array of objects,
+which the create table documents as a TEXT holding a JSON array, each object with an `id`, a
+`typeId` and a `pos` beside its `name` and `description`; five of the seven types hold none.
+`codesCsv` is their names, `A1, A2, B1`, and empty without codes.
+
+Probe: 2026-12-27, `GET salary/certificate/template/list.json` and
+`GET salary/insurance/type/list.json`; samples
+`tests/fixtures/salary_certificate_template_list/default.json` and
+`tests/fixtures/salary_insurance_type_list/default.json`.
 
 ### A sequence number's `currentValue` is its pattern filled in
 
@@ -421,14 +452,17 @@ of `GET account/costcenter/list.json` and `GET customfield/list.json?type=PERSON
 
 ### The lists the demo organisation leaves empty
 
-`account/costcenter/category/list.json` and `account/bank/list.json` answer
-`{"total": 0, "data": []}`: the demo organisation holds no cost center category and no bank
-account of its own. So no answer shows the fields of either, and their models hold those of
-the create tables (`docs/adr/0001-the-type-of-a-list-task-whose-recorded-answer-is-empty.md`).
+`account/costcenter/category/list.json`, `account/bank/list.json` and
+`inventory/article/list.json` answer `{"total": 0, "data": []}`: the demo organisation holds
+no cost center category, no bank account of its own and no article. So no answer shows the
+fields of the three, and their models hold those of the create tables
+(`docs/adr/0001-the-type-of-a-list-task-whose-recorded-answer-is-empty.md`).
 
-Probe: 2026-12-26, `GET account/costcenter/category/list.json` and `GET account/bank/list.json`;
-samples `tests/fixtures/account_costcenter_category_list/default.json` and
-`tests/fixtures/account_bank_list/default.json`.
+Probe: 2026-12-26 and 2026-12-27, `GET account/costcenter/category/list.json`,
+`GET account/bank/list.json` and `GET inventory/article/list.json`; samples
+`tests/fixtures/account_costcenter_category_list/default.json` and
+`tests/fixtures/account_bank_list/default.json`, recorded 2026-12-26, and
+`tests/fixtures/inventory_article_list/default.json`, recorded 2026-12-27.
 
 ## Refusals
 

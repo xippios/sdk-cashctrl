@@ -106,10 +106,13 @@ to call the tool right, and what one argument needs stands on that argument's li
   `list_accounts`, `list_tax_codes`, `list_persons`,
   `list_order_categories`, `list_currencies` and the discovery lists:
   `list_person_categories` (a person's `category_id`), `list_person_titles` (`title_id`),
-  `list_locations` (an employee's `location_id`), `list_account_categories` (the
-  `category_id` that narrows `list_accounts`), `list_cost_centers` (an allocation's
-  `to_cost_center_id`), `list_sequence_numbers` (`sequence_number_id`), `list_roundings` (an
-  order's `rounding_id`) and `list_custom_fields` (`customField<id>`, by the module's `type`);
+  `list_locations` (an employee's `location_id`), `list_certificate_templates` (its
+  `certificate_template_id`), `list_insurance_types` (the `type_id` of an insurance contract),
+  `list_account_categories` (the `category_id` that narrows `list_accounts`),
+  `list_cost_centers` (an allocation's `to_cost_center_id`), `list_sequence_numbers`
+  (`sequence_number_id`), `list_roundings` (an order's `rounding_id`), `list_units` and
+  `list_articles` (an order item's `unit_id` and `inventory_id`) and `list_custom_fields`
+  (`customField<id>`, by the module's `type`);
 - upstream refuses with HTTP 200 and an `errors` list (`RequestRejected` naming the fields),
   and a delete of an id that no longer exists answers `success: false` with `message`
   (`RequestRejected`, not `NotFoundError`);

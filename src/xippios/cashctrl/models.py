@@ -46,9 +46,10 @@ as sent: no recorded message carries a tag.
 ``docs/upstream/`` shows no response bodies. Field types come from the create and update
 parameter tables where they describe the field, and from the answers recorded against
 the demo organisation where they do not: the ledger, journal, person and order models,
-the category, title, location, rounding, sequence number and report models, the custom
-field and cost center models, whose records ``scripts/seed_demo.py --discovery`` created,
-and the order document, each answer with its probe in ``docs/upstream/OBSERVED.md``.
+the category, title, location, rounding, sequence number, unit, certificate template,
+insurance type and report models, the custom field and cost center models, whose records
+``scripts/seed_demo.py --discovery`` created, and the order document, each answer with its
+probe in ``docs/upstream/OBSERVED.md``.
 The fields typed so are named in each model's docstring as typed from observation. The
 model of a list whose recorded answer is empty comes from its create table alone, every
 field but ``id`` optional, as its docstring says (ADR-0001). Two demo
@@ -98,12 +99,15 @@ __all__ = [
     "AddressType",
     "Allocation",
     "AllocationInput",
+    "Article",
     "AttachmentInput",
     "BankAccount",
     "BankAccountInput",
     "BankAccountProjection",
     "BankAccountType",
     "Canton",
+    "CertificateTemplate",
+    "CertificateTemplateElement",
     "ChildInput",
     "Color",
     "Comparison",
@@ -118,7 +122,9 @@ __all__ = [
     "Filter",
     "FiscalPeriod",
     "HistoryEntry",
+    "InsuranceCode",
     "InsuranceContractInput",
+    "InsuranceType",
     "JournalEntry",
     "JournalEntryDetail",
     "JournalEntryDetailProjection",
@@ -171,6 +177,7 @@ __all__ = [
     "TaxCode",
     "TaxComponent",
     "TaxRate",
+    "Unit",
     "WriteAnswer",
     "WritePreview",
     "WriteResult",
@@ -2055,6 +2062,173 @@ class SequenceNumber(_AuditFields):
     is_skip_existing: bool = Field(validation_alias="isSkipExisting")
 
 
+class Unit(_AuditFields):
+    """One unit, an entry of ``inventory/unit/list.json`` (``docs/upstream/inventory.md``).
+
+    What an article or an order item is counted in, such as pieces or hours. Its ``id`` is the
+    ``unit_id`` of an article and of an order's item. Typed from the table of
+    ``inventory/unit/create.json``: ``name`` (localised,
+    ``<values><de>Std.</de><en>hrs.</en><fr>hrs.</fr><it>ore</it></values>``). Typed from
+    observation (``docs/upstream/OBSERVED.md``, CashCtrl's five default units): ``id`` and the
+    ``created*``/``last_updated*`` bookkeeping fields.
+    """
+
+    id: int
+    name: str | None = None
+
+
+class Article(UpstreamModel):
+    """One article, an entry of ``inventory/article/list.json`` (``docs/upstream/inventory.md``).
+
+    A physical product that can have a stock, or a service. Its ``id`` is the ``inventory_id`` of
+    an order's item. No record was observed, so it is typed from the table of
+    ``inventory/article/create.json`` alone, every field but ``id`` optional (ADR-0001): ``nr``
+    (the article number, text), ``name`` and ``description`` (localised); ``category_id``,
+    ``currency_id``, ``sequence_number_id`` (the sequence that generates ``nr``) and
+    ``location_id`` (the building), with ``bin_location`` the place in it; ``sales_price`` and
+    ``last_purchase_price``, net unless ``is_sales_price_gross`` or ``is_purchase_price_gross``;
+    ``is_stock_article``, whether a stock is tracked, with ``stock``, ``min_stock`` and
+    ``max_stock``; ``is_inactive``, ``notes`` (HTML), ``custom`` (the custom fields' XML) and
+    ``attachments`` (documented as a list of ``{fileId}``, its items kept as sent). ``unit_id``
+    is documented as a TEXT that holds a unit's id and is kept as sent.
+    """
+
+    id: int
+    nr: str | None = None
+    name: str | None = None
+    description: str | None = None
+    category_id: int | None = Field(default=None, validation_alias="categoryId")
+    unit_id: JsonValue = Field(default=None, validation_alias="unitId")
+    currency_id: int | None = Field(default=None, validation_alias="currencyId")
+    sales_price: Decimal | None = Field(default=None, validation_alias="salesPrice")
+    is_sales_price_gross: bool | None = Field(default=None, validation_alias="isSalesPriceGross")
+    last_purchase_price: Decimal | None = Field(default=None, validation_alias="lastPurchasePrice")
+    is_purchase_price_gross: bool | None = Field(
+        default=None, validation_alias="isPurchasePriceGross"
+    )
+    is_stock_article: bool | None = Field(default=None, validation_alias="isStockArticle")
+    stock: Decimal | None = None
+    min_stock: Decimal | None = Field(default=None, validation_alias="minStock")
+    max_stock: Decimal | None = Field(default=None, validation_alias="maxStock")
+    location_id: int | None = Field(default=None, validation_alias="locationId")
+    bin_location: str | None = Field(default=None, validation_alias="binLocation")
+    sequence_number_id: int | None = Field(default=None, validation_alias="sequenceNumberId")
+    notes: str | None = None
+    custom: str | None = None
+    attachments: list[JsonValue] | None = None
+    is_inactive: bool | None = Field(default=None, validation_alias="isInactive")
+
+
+class CertificateTemplateElement(UpstreamModel):
+    """One text or amount that a certificate template prints on the form, of its ``elements``.
+
+    Typed from the nested table of ``salary/certificate/template/create.json``: ``code``, the
+    form's own (``A``, ``1``, ``13.1.1``), and ``description`` (localised); ``x`` and ``y``, the
+    position in centimetres, and ``alignment`` (``LEFT`` or ``RIGHT``, a string);
+    ``calculation``, the formula of the amount, and ``text``, printed in its place, where a
+    variable such as ``$grossSalarySum`` or ``$employeeSsn`` stands for an employee's value;
+    ``is_overridable``, whether a user may edit the value, with ``data_type`` (``TEXT`` or
+    ``CHECKBOX``, a string) and ``field_info``, the tooltip, only seen ``null``; and
+    ``is_inactive``. Typed from observation (``docs/upstream/OBSERVED.md``, CashCtrl's five
+    default templates): ``id``; ``template_id``, the template that holds the element; ``pos``,
+    its place from 0; ``field_label`` and ``row_label``, which held the description and the
+    code; and the twins ``overridable`` and ``inactive``.
+    """
+
+    id: int
+    template_id: int = Field(validation_alias="templateId")
+    code: str
+    description: str
+    calculation: str | None = None
+    text: str | None = None
+    x: Decimal
+    y: Decimal
+    alignment: str | None = None
+    data_type: str | None = Field(default=None, validation_alias="dataType")
+    field_info: str | None = Field(default=None, validation_alias="fieldInfo")
+    pos: int | None = None
+    field_label: str | None = Field(default=None, validation_alias="fieldLabel")
+    row_label: str | None = Field(default=None, validation_alias="rowLabel")
+    overridable: bool
+    is_overridable: bool = Field(validation_alias="isOverridable")
+    inactive: bool
+    is_inactive: bool = Field(validation_alias="isInactive")
+
+
+class CertificateTemplate(_AuditFields):
+    """One certificate template, an entry of ``salary/certificate/template/list.json``.
+
+    How the salary certificate form (Form 11 in Switzerland) is filled in, a setting and no
+    payroll record (``docs/upstream/salary.md``, "Certificate template"). Its ``id`` is the
+    ``certificate_template_id`` of ``create_person`` and ``update_person``. Typed from the table
+    of ``salary/certificate/template/create.json``: ``name``; ``elements``, the texts and
+    amounts printed on the form; ``parent_id``, the template that PDF and elements are inherited
+    from; ``mail_subject``, which can contain variables (``$documentName $year``);
+    ``is_default`` and ``is_inactive``; and, only seen ``null``, ``file_id``, the form's PDF,
+    ``mail_template_id``, the text of the e-mail, and ``org_location_id``, the location that
+    gives the organisation's address and phone number.
+
+    Typed from observation (``docs/upstream/OBSERVED.md``, CashCtrl's five default templates):
+    ``id``; ``element_count``, how many ``elements`` the template holds itself; ``system_id``
+    (``FORM11_LEFT_DFE``, ``null`` on the parent of the other four) and ``is_system``; the twins
+    ``default``, ``inactive`` and ``system``; and the ``created*``/``last_updated*`` bookkeeping
+    fields.
+    """
+
+    id: int
+    name: str
+    parent_id: int | None = Field(default=None, validation_alias="parentId")
+    system_id: str | None = Field(default=None, validation_alias="systemId")
+    file_id: int | None = Field(default=None, validation_alias="fileId")
+    elements: list[CertificateTemplateElement] = Field(default_factory=list)
+    element_count: int | None = Field(default=None, validation_alias="elementCount")
+    org_location_id: int | None = Field(default=None, validation_alias="orgLocationId")
+    mail_subject: str | None = Field(default=None, validation_alias="mailSubject")
+    mail_template_id: int | None = Field(default=None, validation_alias="mailTemplateId")
+    default: bool
+    is_default: bool = Field(validation_alias="isDefault")
+    inactive: bool
+    is_inactive: bool = Field(validation_alias="isInactive")
+    system: bool
+    is_system: bool = Field(validation_alias="isSystem")
+
+
+class InsuranceCode(UpstreamModel):
+    """One code of an insurance type, such as A1 or B2, an entry of its ``codes``.
+
+    Typed from the nested table of ``salary/insurance/type/create.json``: ``name``, the code,
+    and ``description`` (localised). Typed from observation (``docs/upstream/OBSERVED.md``,
+    CashCtrl's seven default insurance types): ``id``; ``type_id``, the insurance type that
+    holds the code; and ``pos``, its place from 0.
+    """
+
+    id: int
+    type_id: int = Field(validation_alias="typeId")
+    name: str
+    description: str | None = None
+    pos: int | None = None
+
+
+class InsuranceType(_AuditFields):
+    """One insurance type, an entry of ``salary/insurance/type/list.json``.
+
+    A kind of insurance on salaries, such as AHV or BVG, a setting and no payroll record
+    (``docs/upstream/salary.md``, "Insurance type"). Its ``id`` is the ``type_id`` of an
+    insurance contract of ``create_person`` and ``update_person``. Typed from the table of
+    ``salary/insurance/type/create.json``: ``name`` and ``description`` (localised), and
+    ``codes``, documented as a TEXT that holds a JSON array and sent as an array. Typed from
+    observation (``docs/upstream/OBSERVED.md``, CashCtrl's seven default insurance types):
+    ``id``; ``codes_csv``, the names of the codes (``A1, A2, B1``, empty without codes); and the
+    ``created*``/``last_updated*`` bookkeeping fields.
+    """
+
+    id: int
+    name: str
+    description: str | None = None
+    codes: list[InsuranceCode] = Field(default_factory=list)
+    codes_csv: str | None = Field(default=None, validation_alias="codesCsv")
+
+
 class _LocationFields(_AuditFields):
     """The fields of a ``location/list.json`` entry that ``LocationProjection`` keeps."""
 
@@ -2381,11 +2555,11 @@ class OrderItemInput(_Input):
         article_nr: ``articleNr``, the article number.
         description: ``description``, a description of the item.
         discount_percentage: ``discountPercentage``, a discount on the item price.
-        inventory_id: ``inventoryId``, an inventory article.
+        inventory_id: ``inventoryId``, an inventory article's id from ``list_articles``.
         quantity: ``quantity``, the number of units; upstream's default is 1.
         tax_id: ``taxId``, a tax code's id from ``list_tax_codes``.
         type: ``type``; upstream's default is ``ARTICLE``.
-        unit_id: ``unitId``, the unit (pcs., hours); documented as TEXT holding an id.
+        unit_id: ``unitId``, a unit's id from ``list_units``; documented as TEXT holding it.
     """
 
     account_id: int = Field(
@@ -2542,7 +2716,8 @@ class InsuranceContractInput(_Input):
     """One insurance contract, an item of ``insuranceContracts`` (``person/create.json``).
 
     Attributes:
-        type_id: ``typeId``, the insurance type (AHV, BVG, ...).
+        type_id: ``typeId``, an insurance type's id (AHV, BVG, ...) from
+            ``list_insurance_types``.
         contract_nr: ``contractNr``, the contract number.
         sub_nr: ``subNr``, a sub-contract number.
     """

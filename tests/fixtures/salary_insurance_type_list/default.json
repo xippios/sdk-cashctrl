@@ -1,0 +1,45 @@
+{
+  "recorded_at": "2026-12-27T01:05:21.931526Z",
+  "request": {
+    "body": null,
+    "body_base64": false,
+    "content_type": null,
+    "method": "GET",
+    "url": "https://demo.cashctrl.com/api/v1/salary/insurance/type/list.json"
+  },
+  "response": {
+    "body": "{\"total\":7,\"data\":[{\"id\":1,\"created\":\"2026-10-23 07:06:40.0\",\"createdBy\":\"SYSTEM\",\"lastUpdated\":\"2026-10-23 07:06:40.0\",\"lastUpdatedBy\":\"SYSTEM\",\"codes\":[],\"name\":\"<values><de>AHV/IV/EO/ALV</de><en>OASI/DI/IC/UI</en><fr>AVS/AI/APG/AC</fr><it>AVS/AI/IPG/AD</it></values>\",\"description\":\"<values><de>Sozialversicherungen</de><en>Social security</en><fr>Assurances sociale</fr><it>Assicurazioni sociale</it></values>\",\"codesCsv\":\"\"},{\"id\":2,\"created\":\"2026-10-23 07:06:40.0\",\"createdBy\":\"SYSTEM\",\"lastUpdated\":\"2026-10-23 07:06:40.0\",\"lastUpdatedBy\":\"SYSTEM\",\"codes\":[],\"name\":\"<values><de>FAK</de><en>FCF</en><it>CAF</it><fr>CAF</fr></values>\",\"description\":\"<values><de>Familienausgleichskasse</de><en>Family compensation fund</en><it>Cassa d'assegni familiari</it><fr>Caisse d'allocations familiales</fr></values>\",\"codesCsv\":\"\"},{\"id\":3,\"created\":\"2026-10-23 07:06:40.0\",\"createdBy\":\"SYSTEM\",\"lastUpdated\":\"2026-10-23 07:06:40.0\",\"lastUpdatedBy\":\"SYSTEM\",\"codes\":[],\"name\":\"<values><de>BVG</de><en>OPP</en><it>LPP</it><fr>LPP</fr></values>\",\"description\":\"<values><de>Berufliche Vorsorge</de><en>Occupational pension plan</en><it>Previdenza professionale</it><fr>Pr\u00e9voyance professionnelle</fr></values>\",\"codesCsv\":\"\"},{\"id\":4,\"created\":\"2026-10-23 07:06:40.0\",\"createdBy\":\"SYSTEM\",\"lastUpdated\":\"2026-10-23 07:06:40.0\",\"lastUpdatedBy\":\"SYSTEM\",\"codes\":[],\"name\":\"<values><de>UVG</de><en>AIA</en><it>LAINF</it><fr>LAA</fr></values>\",\"description\":\"<values><de>Unfallversicherung</de><en>Accident insurance</en><it>Assicurazione infortuni</it><fr>Assurance-accidents</fr></values>\",\"codesCsv\":\"\"},{\"id\":5,\"created\":\"2026-10-23 07:06:40.0\",\"createdBy\":\"SYSTEM\",\"lastUpdated\":\"2026-10-23 07:06:40.0\",\"lastUpdatedBy\":\"SYSTEM\",\"codes\":[{\"id\":1,\"typeId\":5,\"name\":\"A1\",\"description\":\"<values><de>Personal, UVG-Lohn</de><en>Personnel, SAI salary</en><fr>Personnel, salaire LAA</fr><it>Personale, salario LAINF</it></values>\",\"pos\":0},{\"id\":2,\"typeId\":5,\"name\":\"A2\",\"description\":\"<values><de>Personal, \u00dcberschuss-Lohn</de><en>Personnel, excess salary</en><fr>Personnel, salaire exc\u00e9dentaire</fr><it>Personale, salario eccedente</it></values>\",\"pos\":1},{\"id\":3,\"typeId\":5,\"name\":\"B1\",\"description\":\"<values><de>Gesch\u00e4ftsleitung, UVG-Lohn</de><en>Executive management, AI salary</en><fr>Direction g\u00e9n\u00e9rale, salaire LAA</fr><it>Direzione aziendale, salario LAINF</it></values>\",\"pos\":2},{\"id\":4,\"typeId\":5,\"name\":\"B2\",\"description\":\"<values><de>Gesch\u00e4ftsleitung, \u00dcberschuss-Lohn</de><en>Executive management, excess salary</en><fr>Direction g\u00e9n\u00e9rale, salaire exc\u00e9dentaire</fr><it>Direzione aziendale, salario eccedente</it></values>\",\"pos\":3}],\"name\":\"<values><de>UVGZ</de><en>SAI</en><it>LAIC</it><fr>LAAC</fr></values>\",\"description\":\"<values><de>Unfall-Zusatzversicherung</de><en>Supplementary accident insurance</en><it>Assicurazione infortuni complementare</it><fr>Assurance-accidents compl\u00e9mentaire</fr></values>\",\"codesCsv\":\"A1, A2, B1, B2\"},{\"id\":6,\"created\":\"2026-10-23 07:06:40.0\",\"createdBy\":\"SYSTEM\",\"lastUpdated\":\"2026-10-23 07:06:40.0\",\"lastUpdatedBy\":\"SYSTEM\",\"codes\":[{\"id\":5,\"typeId\":6,\"name\":\"A1\",\"description\":\"<values><de>Personal</de><en>Personnel</en><fr>Personnel</fr><it>Personale</it></values>\",\"pos\":0},{\"id\":6,\"typeId\":6,\"name\":\"A2\",\"description\":\"<values><de>Mutterschaft \u00fcberobligatorisch</de><en>Maternity beyond mandatory</en><fr>Maternit\u00e9 surobligatoire</fr><it>Maternit\u00e0 oltre l'obbligo</it></values>\",\"pos\":1},{\"id\":7,\"typeId\":6,\"name\":\"B1\",\"description\":\"<values><de>Gesch\u00e4ftsleitung</de><en>Executive management</en><fr>Direction g\u00e9n\u00e9rale</fr><it>Direzione aziendale</it></values>\",\"pos\":2}],\"name\":\"<values><de>KTG</de><en>DIB</en><it>ACIG</it><fr>ACIJ</fr></values>\",\"description\":\"<values><de>Krankentaggeldversicherung</de><en>Daily indemnity benefit</en><it>Assicurazione d'indennit\u00e0 giornaliera in caso di malattia</it><fr>Assurance d'une indemnit\u00e9 journali\u00e8re en cas de maladie</fr></values>\",\"codesCsv\":\"A1, A2, B1\"},{\"id\":7,\"created\":\"2026-10-23 07:06:40.0\",\"createdBy\":\"SYSTEM\",\"lastUpdated\":\"2026-10-23 07:06:40.0\",\"lastUpdatedBy\":\"SYSTEM\",\"codes\":[],\"name\":\"<values><de>ALVZ</de><en>UI supplementary</en><it>AC aggiuntivo</it><fr>AC compl\u00e9mentaire</fr></values>\",\"description\":\"<values><de>Arbeitslosen-Zusatzversicherung</de><en>Supplementary unemployment insurance</en><it>Assicurazione contro la disoccupazione aggiuntiva</it><fr>Assurance-ch\u00f4mage compl\u00e9mentaire</fr></values>\",\"codesCsv\":\"\"}]}",
+    "body_base64": false,
+    "headers": [
+      [
+        "cache-control",
+        "must-revalidate"
+      ],
+      [
+        "content-type",
+        "application/json;charset=utf-8"
+      ],
+      [
+        "date",
+        "Sun, 27 Dec 2026 01:05:23 GMT"
+      ],
+      [
+        "etag",
+        "\"1797571065907-gzip\""
+      ],
+      [
+        "vary",
+        "Accept-Encoding"
+      ],
+      [
+        "via",
+        "1.1 Caddy"
+      ],
+      [
+        "x-cashctrl-requests-left",
+        "299"
+      ]
+    ],
+    "status": 200
+  }
+}
