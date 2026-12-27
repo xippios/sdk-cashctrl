@@ -1342,12 +1342,14 @@ async def create_person_async(
             ``REDACTED`` in the preview and in ``meta.request``.
         children: Children of an employee or family, each with ``name``.
         service_periods: Service periods of an employee, each with ``date_entry``.
-        certificate_template_id: The salary certificate template of an employee.
+        certificate_template_id: The salary certificate template of an employee, an ``id`` from
+            ``list_certificate_templates``.
         certificate_values: Values printed on the salary certificate, e.g.
             ``{"F": true, "2.3a": "Bonus"}``.
         insurance_nr: The insurance number of an insurance.
         insurance_member_nr: The member number at an insurance.
-        insurance_contracts: Insurance contracts, each with ``type_id``.
+        insurance_contracts: Insurance contracts, each with ``type_id``, an ``id`` from
+            ``list_insurance_types``.
         custom: Custom field values by upstream's name, ``customField<id>`` with an
             ``id`` from ``list_custom_fields`` (``type`` ``PERSON``), e.g.
             ``{"customField2": "Gold"}``.
@@ -1527,13 +1529,14 @@ async def update_person_async(
         children: Children replacing the stored ones, each with ``name``.
         service_periods: Service periods replacing the stored ones, each with
             ``date_entry``.
-        certificate_template_id: The salary certificate template of an employee.
+        certificate_template_id: The salary certificate template of an employee, an ``id`` from
+            ``list_certificate_templates``.
         certificate_values: Values printed on the salary certificate, replacing the
             stored ones, e.g. ``{"F": true}``.
         insurance_nr: The insurance number of an insurance.
         insurance_member_nr: The member number at an insurance.
         insurance_contracts: Insurance contracts replacing the stored ones, each with
-            ``type_id``.
+            ``type_id``, an ``id`` from ``list_insurance_types``.
         custom: Custom field values to set by upstream's name, ``customField<id>`` with
             an ``id`` from ``list_custom_fields`` (``type`` ``PERSON``), e.g.
             ``{"customField2": "Silber"}``; the other stored values are kept.
@@ -1749,10 +1752,11 @@ async def create_order_async(
         items: The items, each with ``account_id`` (an ``id`` from ``list_accounts``:
             revenue for sales, expense for purchase), ``name`` and ``unit_price``,
             optionally ``quantity`` (default 1), ``tax_id`` (from ``list_tax_codes``),
-            ``description``, ``article_nr``, ``discount_percentage``, ``unit_id``,
-            ``inventory_id``, ``type`` (``ARTICLE``, ``TEXT``, ``PAGEBREAK``,
-            ``SUBTOTAL``, ``TITLE``, ``OPTIONTOTAL``) and ``allocations`` (each a
-            ``share`` and a ``to_cost_center_id`` from ``list_cost_centers``), e.g.
+            ``description``, ``article_nr``, ``discount_percentage``, ``unit_id`` (from
+            ``list_units``), ``inventory_id`` (from ``list_articles``), ``type``
+            (``ARTICLE``, ``TEXT``, ``PAGEBREAK``, ``SUBTOTAL``, ``TITLE``,
+            ``OPTIONTOTAL``) and ``allocations`` (each a ``share`` and a
+            ``to_cost_center_id`` from ``list_cost_centers``), e.g.
             ``[{"account_id": 42, "name": "Beratung", "unit_price": 150, "quantity": 2,
             "tax_id": 9}]``.
         nr: The order number, at most 50 characters, e.g. ``"RE-2026-201"``.
@@ -2057,8 +2061,9 @@ async def update_order_async(
             ``list_accounts``: revenue for sales, expense for purchase), ``name`` and
             ``unit_price``, optionally ``quantity`` (default 1), ``tax_id`` (from
             ``list_tax_codes``), ``description``, ``article_nr``, ``discount_percentage``,
-            ``unit_id``, ``inventory_id``, ``type`` (``ARTICLE``, ``TEXT``, ``PAGEBREAK``,
-            ``SUBTOTAL``, ``TITLE``, ``OPTIONTOTAL``) and ``allocations`` (each a ``share`` and a
+            ``unit_id`` (from ``list_units``), ``inventory_id`` (from ``list_articles``),
+            ``type`` (``ARTICLE``, ``TEXT``, ``PAGEBREAK``, ``SUBTOTAL``, ``TITLE``,
+            ``OPTIONTOTAL``) and ``allocations`` (each a ``share`` and a
             ``to_cost_center_id`` from ``list_cost_centers``), e.g. ``[{"account_id": 42, "name":
             "Beratung", "unit_price": 150, "quantity": 2, "tax_id": 9}]``. Without ``items`` the
             stored items are sent back unchanged, in their position, each with the keys the items

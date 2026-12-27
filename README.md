@@ -57,7 +57,7 @@ bank = tasks.list_accounts("demo", filter=[Filter(comparison="eq", field="number
 record = tasks.get_account("demo", bank.data[0].id)
 print(record.meta.endpoint, record.meta.request, record.meta.retrieved_at)
 
-# The journal, persons, orders and history page by offset: limit gives one page, and
+# The journal, persons, orders, history and articles page by offset: limit gives one page, and
 # meta.total says how many match; without limit every page is collected, and a list of
 # more than 24 pages is refused after its first request.
 page = tasks.list_journal_entries("demo", fiscal_period_id=current.id, limit=20)
@@ -120,8 +120,9 @@ organisation;
 `--org`, a server serves every declared organisation and the agent picks one per call,
 after `cashctrl_list_organisations` has named them. Its tools are read-only and named
 `cashctrl_<verb>_<noun>`. Results are capped at 200 rows or 64 KB with a note on how to
-narrow the query (`cashctrl_list_bank_accounts`, `cashctrl_list_cost_centers` and
-`cashctrl_list_history` name their filters, and a paged list says where to resume);
+narrow the query (`cashctrl_list_articles`, `cashctrl_list_bank_accounts`,
+`cashctrl_list_cost_centers` and `cashctrl_list_history` name their filters, and a paged
+list says where to resume);
 `cashctrl_list_custom_fields` at 500 rows or 128 KB, `cashctrl_get_report_data` at 128 KB
 and `cashctrl_list_accounts` at 400 rows or 384 KB, a chart of 300 accounts, since an agent
 needs them whole. `--http` serves streamable HTTP instead of stdio.
@@ -254,8 +255,11 @@ write server only: never by the read server, never as an HTTP route.
   `cashctrl_list_persons`, order categories and their statuses from
   `cashctrl_list_order_categories`, currencies from `cashctrl_list_currencies`, a
   person's `category_id` from `cashctrl_list_person_categories`, its `title_id` from
-  `cashctrl_list_person_titles` and an employee's `location_id` from
-  `cashctrl_list_locations`, an allocation's `to_cost_center_id` from
+  `cashctrl_list_person_titles`, an employee's `location_id` from
+  `cashctrl_list_locations`, its `certificate_template_id` from
+  `cashctrl_list_certificate_templates` and the `type_id` of its insurance contracts from
+  `cashctrl_list_insurance_types`, an order item's `unit_id` from `cashctrl_list_units` and
+  its `inventory_id` from `cashctrl_list_articles`, an allocation's `to_cost_center_id` from
   `cashctrl_list_cost_centers`, a `sequence_number_id` from
   `cashctrl_list_sequence_numbers`, an order's `rounding_id` from
   `cashctrl_list_roundings`, a book entry's `template_id` from the `book_templates`
@@ -381,9 +385,9 @@ every route but `GET /cashctrl/list_organisations` takes `org`, and the consumer
 it explicitly on each request. A deployment that must reach one organisation only
 declares only that one. A task whose
 parameters are all scalars is a `GET /cashctrl/<task>` with query parameters; the list
-tasks that take a `filter`, a list (`list_accounts`, `list_bank_accounts`,
-`list_cost_centers`, `list_journal_entries`, `list_persons`, `list_orders`,
-`list_history`), are a `POST` with a JSON body keyed by parameter name.
+tasks that take a `filter`, a list (`list_accounts`, `list_articles`,
+`list_bank_accounts`, `list_cost_centers`, `list_journal_entries`, `list_persons`,
+`list_orders`, `list_history`), are a `POST` with a JSON body keyed by parameter name.
 The records of the `httpx` and `httpcore` loggers name `cashctrl.com` in place of an
 organisation's host, so a consumer that logs at INFO logs httpx's request lines without
 the organisation's subdomain.
@@ -392,20 +396,23 @@ the organisation's subdomain.
 
 CashCtrl documents 376 operations in ten groups, of which `docs/upstream/` keeps a page
 each: account, common, file, inventory, journal, meta, order, person, report and salary.
-The package wraps 66 of them, from seven of the groups: the journal, the accounts with
+The package wraps 70 of them, from nine of the groups: the journal, the accounts with
 their categories, the cost centers with theirs, the organisation's bank accounts, the
 fiscal periods, currencies, tax codes, roundings, sequence numbers, locations, custom fields
 and history, the persons with their categories and titles, the orders with
-their categories, documents, book entries, statuses and payments, and the reports, as data
-and as files. The table under Status below lists 65, and the 66th,
+their categories, documents, book entries, statuses and payments, the reports, as data
+and as files, and the lists of articles, units, salary certificate templates and insurance
+types. The table under Status below lists 69, and the 70th,
 `order/bookentry/read.json`, has no task of its own: `update_order_book_entry` and
 `delete_order_book_entry` read the entry through it
-(https://github.com/xippios/sdk-cashctrl/issues/150). It leaves out salary, 90 operations,
-since a payroll record holds personal data beyond `ssn` and `iban` and no policy yet says
-what a task may return of it, which is why `get_report_data` refuses payroll reports;
-inventory, 42 operations, which no order needs, since an order item's `inventory_id` is
-optional; the file module and the journal and person imports, 39 operations, since a file
-is binary, which the fixture recorder does not record, and an import reads an uploaded
+(https://github.com/xippios/sdk-cashctrl/issues/150). It leaves out the rest of salary, 88
+operations, since a payroll record holds personal data beyond `ssn` and `iban` and no policy
+yet says what a task may return of it, which is why `get_report_data` refuses payroll
+reports, while the two lists it takes from there are settings; the rest of inventory, 40
+operations, its reads by id, writes, exports, categories, fixed assets and imports,
+which no order needs, since an order item's `inventory_id` is optional; the file module
+and the journal and person imports, 39 operations, since a file is binary, which the
+fixture recorder does not record, and an import reads an uploaded
 file; the fiscal period writes and tasks, 15 operations, since fiscal periods stay
 read-only: a switch or a completed period would change what every later call reads; an
 organisation's configuration, which every record shares, 42 operations of its settings,
@@ -456,6 +463,10 @@ other language of these three reads was tried, nor `lang` on any other read
 | `GET account/bank/list.json` (List bank accounts) | `list_bank_accounts` | `cashctrl_list_bank_accounts` | available; HTTP route is `POST`; without `iban` and `qr_iban`; no record observed, so the fields are those of upstream's create table |
 | `GET rounding/list.json` (List roundings) | `list_roundings` | `cashctrl_list_roundings` | available |
 | `GET sequencenumber/list.json` (List sequence numbers) | `list_sequence_numbers` | `cashctrl_list_sequence_numbers` | available |
+| `GET inventory/unit/list.json` (List units) | `list_units` | `cashctrl_list_units` | available |
+| `GET inventory/article/list.json` (List articles) | `list_articles` | `cashctrl_list_articles` | available; paged; HTTP route is `POST`; no record observed, so the fields are those of upstream's create table |
+| `GET salary/certificate/template/list.json` (List templates) | `list_certificate_templates` | `cashctrl_list_certificate_templates` | available; settings, no employee's certificate; each with its `elements` |
+| `GET salary/insurance/type/list.json` (List insurance types) | `list_insurance_types` | `cashctrl_list_insurance_types` | available; settings, no person's insurance; each with its `codes` |
 | `GET location/list.json` (List locations) | `list_locations` | `cashctrl_list_locations` | available; without `iban` and `qr_iban` |
 | `GET report/tree.json` (Get tree of reports) | `get_report_tree` | `cashctrl_get_report_tree` | available |
 | `GET report/element/data.json` (Read JSON data) | `get_report_data` | `cashctrl_get_report_data` | available; rows as upstream sends them; payroll and people reports refused |
@@ -484,14 +495,14 @@ list file's `columns` name fields of the list's own `list.json` as upstream spel
 checked: upstream answers a filter or a sort by a name it does not know as if it were not
 given, and leaves the name out of a file (`docs/upstream/OBSERVED.md`).
 
-The paged lists (`list_journal_entries`, `list_persons`, `list_orders`, `list_history`)
-take `start` (default 0) and `limit`. With `limit` they return one page of at most
-`limit` records from `start`; without it, every record from `start` on, fetched 100 at a
-time (upstream's documented page size, about 1 s per 100 at the self-imposed pace) and 24
-pages at most, for Python and MCP alike. Where upstream counts more records from `start`
-than 24 pages hold, the call is refused after its first request with `InvalidRequestError`
-and returns nothing, naming the count, the bound, the paging arguments, the page reached and
-the total of pages.
+The paged lists (`list_journal_entries`, `list_persons`, `list_orders`, `list_history`,
+`list_articles`) take `start` (default 0) and `limit`. With `limit` they return one page
+of at most `limit` records from `start`; without it, every record from `start` on,
+fetched 100 at a time (upstream's documented page size, about 1 s per 100 at the
+self-imposed pace) and 24 pages at most, for Python and MCP alike. Where upstream counts
+more records from `start` than 24 pages hold, the call is refused after its first request
+with `InvalidRequestError` and returns nothing, naming the count, the bound, the paging
+arguments, the page reached and the total of pages.
 `meta.total` is upstream's count of every record the request matches. The next page
 starts at `start` plus the number of records received: over MCP the result cap (200 rows
 or 64 KB) may return fewer than `limit`, so never advance by `limit`. MCP agents should
@@ -547,8 +558,8 @@ what comes back, in any letter case and at any depth.
 `list_account_categories` is the flat `account/category/list.json`, each category with
 its `parent_id`; `account/category/tree.json` nests the same categories with display
 fields only. `list_custom_fields` takes the module (`type`: `JOURNAL`, `PERSON`,
-`ORDER`, ...) and refuses any other value; `list_cost_centers` and `list_bank_accounts`
-check `dir` and the filters as `list_accounts` does.
+`ORDER`, ...) and refuses any other value; `list_cost_centers`, `list_bank_accounts` and
+`list_articles` check `dir` and the filters as `list_accounts` does.
 
 ## Upstream terms and attribution
 
