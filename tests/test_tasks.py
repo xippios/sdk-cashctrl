@@ -3917,6 +3917,18 @@ def documented_value_sets() -> dict[str, list[tuple[str, tuple[str, ...]]]]:
     }
 
 
+def test_upstream_documents_no_list_of_users_and_none_of_order_groups() -> None:
+    """The docstrings of ``user_id``, ``notify_user_id`` and ``group_id`` say so: a refreshed
+    snapshot that documents such a list fails here."""
+    paths = documented_parameters()
+    assert [path for path in paths if "user" in path] == []
+    assert {path for path in paths if re.match(r"order/.*(?:dossier|group)", path)} == {
+        "order/dossier.json",
+        "order/dossier_add.json",
+        "order/dossier_remove.json",
+    }
+
+
 PERSON_WRITES = ("person/create.json", "person/update.json")
 ORDER_WRITES = ("order/create.json", "order/update.json")
 RECURRING = ("journal/create.json", "journal/update.json", *ORDER_WRITES)
