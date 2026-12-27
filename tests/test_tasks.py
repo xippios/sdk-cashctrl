@@ -3191,9 +3191,97 @@ def test_the_bank_account_projection_leaves_out_iban_and_qr_iban_and_nothing_els
     assert set(projection.model_fields) < set(account.model_fields)
 
 
+# The lists of inventory and salary, two groups no module wrapped before
+# (https://github.com/xippios/sdk-cashctrl/issues/81): units and articles, certificate
+# templates and insurance types.
+
+INVENTORY_AND_SALARY_LISTS = {
+    "inventory_article_list": "inventory/article/list.json",
+    "inventory_unit_list": "inventory/unit/list.json",
+    "salary_certificate_template_list": "salary/certificate/template/list.json",
+    "salary_insurance_type_list": "salary/insurance/type/list.json",
+}
+"""The operation of each list's wrapper."""
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("name", "path"), INVENTORY_AND_SALARY_LISTS.items(), ids=INVENTORY_AND_SALARY_LISTS
+)
+async def test_a_wrapper_sends_its_operation_with_lang_only_when_given(
+    replay_fixture: ReplayFixture, name: str, path: str
+) -> None:
+    """What is sent, and to which path; the answer is unchecked.
+
+    The empty list recorded of ``history/list.json`` is served at each operation's path, in a
+    test that asserts only what was sent (conventions §10, kind 3).
+    """
+    wrapper = getattr(api, name)
+    route = replay_fixture("history_list", "deleted_order", url=f"{BASE}/{path}")
+    await wrapper(DEMO)
+    assert sent_query(route) == {}
+    await wrapper(DEMO, lang="de")
+    assert sent_query(route) == {"lang": "de"}
+    assert route.call_count == 2
+
+
+@pytest.mark.anyio
+async def test_the_article_wrapper_sends_its_parameters_as_upstream_reads_them(
+    replay_fixture: ReplayFixture,
+) -> None:
+    """The thirteen that ``inventory/article/list.json`` documents, then ``lang``, the last.
+
+    The empty list recorded of ``history/list.json`` is served at the operation's path, in a
+    test that asserts only what was sent (conventions §10, kind 3).
+    """
+    path = "inventory/article/list.json"
+    route = replay_fixture("history_list", "deleted_order", url=f"{BASE}/{path}")
+    await api.inventory_article_list(
+        DEMO,
+        category_id=7,
+        dir="DESC",
+        filter=[Filter(comparison="gt", field="salesPrice", value="100")],
+        lang="de",
+        limit=50,
+        only_active=True,
+        only_cost_centers=False,
+        only_notes=True,
+        only_restock=True,
+        only_with_images=True,
+        only_without_category=False,
+        query="Schraube",
+        sort="name",
+        start=100,
+    )
+    assert list(sent_query(route).items()) == [
+        ("categoryId", "7"),
+        ("dir", "DESC"),
+        ("filter", '[{"comparison":"gt","field":"salesPrice","value":"100"}]'),
+        ("onlyActive", "true"),
+        ("onlyCostCenters", "false"),
+        ("onlyNotes", "true"),
+        ("onlyRestock", "true"),
+        ("onlyWithImages", "true"),
+        ("onlyWithoutCategory", "false"),
+        ("query", "Schraube"),
+        ("sort", "name"),
+        ("start", "100"),
+        ("limit", "50"),
+        ("lang", "de"),
+    ]
+    documented = [name for name, _ in documented_parameters()[path]]
+    top_level = {name for name in documented if "." not in name}
+    assert len(top_level) == 13
+    assert set(sent_query(route)) == {*top_level, "lang"}
+
+
 UNOBSERVED_MODELS = {
     "OrgBankAccount": "account/bank/create.json",
     "CostCenterCategory": "account/costcenter/category/create.json",
+    "Unit": "inventory/unit/create.json",
+    "Article": "inventory/article/create.json",
+    "CertificateTemplate": "salary/certificate/template/create.json",
+    "InsuranceType": "salary/insurance/type/create.json",
 }
 """The model of each list no record was observed of (ADR-0001), and the operation whose table
 the model is typed from."""
@@ -3836,9 +3924,13 @@ VALUE_SETS: dict[str, tuple[object, str, tuple[str, ...]]] = {
     "Comparison": (
         models.Comparison,
         "filter.comparison",
-        ("account/list.json", "journal/list.json"),
+        ("account/list.json", "journal/list.json", "inventory/article/list.json"),
     ),
-    "Direction": (models.Direction, "dir", ("account/list.json", "history/list.json")),
+    "Direction": (
+        models.Direction,
+        "dir",
+        ("account/list.json", "history/list.json", "inventory/article/list.json"),
+    ),
     "OrderType": (models.OrderType, "type", ("order/list.json", "order/category/list.json")),
     "CustomFieldType": (models.CustomFieldType, "type", ("customfield/list.json",)),
     "NotifyType": (models.NotifyType, "notifyType", RECURRING),
