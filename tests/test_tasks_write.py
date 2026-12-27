@@ -3130,8 +3130,12 @@ async def test_the_write_tool_schemas_show_snake_case_inside_lists() -> None:
     [
         ("certificate_template_id", "list_certificate_templates", "person"),
         ("group_id", "list_orders", "order"),
+        ("notify_user_id", "list_journal_entries", "journal_entry"),
+        ("notify_user_id", "list_orders", "order"),
+        ("notify_user_id", "list_persons", "order"),
         ("rounding_id", "list_roundings", "order"),
         ("sequence_number_id", "list_sequence_numbers", "order"),
+        ("user_id", "list_persons", "person"),
     ],
 )
 async def test_an_id_argument_names_the_list_its_id_comes_from(
