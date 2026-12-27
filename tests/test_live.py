@@ -137,7 +137,9 @@ upstream answers the VAT settlement's XML with the server error it answered befo
 marked order once more after the create, created with ``due_days``, for the due date its row
 holds, which adds one (https://github.com/xippios/sdk-cashctrl/issues/201), and
 ``test_get_account_refuses_an_unknown_id_asked_in_german``, a read with ``lang``, adds one
-(https://github.com/xippios/sdk-cashctrl/issues/188).
+(https://github.com/xippios/sdk-cashctrl/issues/188). The lists of cost center categories,
+roundings, sequence numbers and bank accounts, the last without a fiscal period, add four, one
+request each (https://github.com/xippios/sdk-cashctrl/issues/81).
 """
 
 import csv
@@ -891,6 +893,37 @@ async def test_list_locations(demo_org: str) -> None:
     assert result.meta.total == len(result.data) > 0
     assert "MAIN" in {location.type for location in result.data}
     assert all(not hasattr(location, "iban") for location in result.data)
+
+
+async def test_list_cost_center_categories(demo_org: str) -> None:
+    # The demo organisation holds none, so nothing is asserted of a record (ADR-0001).
+    result = await tasks.list_cost_center_categories_async(demo_org)
+    assert result.meta.request == {"org": demo_org}
+    assert result.meta.tenant == demo_org
+    assert result.meta.total == len(result.data)
+
+
+async def test_list_roundings(demo_org: str) -> None:
+    result = await tasks.list_roundings_async(demo_org)
+    assert result.meta.request == {"org": demo_org}
+    assert result.meta.total == len(result.data) > 0, "a new organisation holds two"
+    assert all(rounding.name and rounding.rounding > 0 for rounding in result.data)
+
+
+async def test_list_sequence_numbers(demo_org: str) -> None:
+    result = await tasks.list_sequence_numbers_async(demo_org)
+    assert result.meta.request == {"org": demo_org}
+    assert result.meta.total == len(result.data) > 0, "a new organisation holds seventeen"
+    assert all(sequence.pattern and sequence.current_value for sequence in result.data)
+
+
+async def test_list_bank_accounts(demo_org: str) -> None:
+    # The demo organisation holds none, so nothing is asserted of a record (ADR-0001). No fiscal
+    # period is given, so none is read before the list: one request.
+    result = await tasks.list_bank_accounts_async(demo_org)
+    assert result.meta.request == {"org": demo_org}
+    assert result.meta.tenant == demo_org
+    assert result.meta.total == len(result.data)
 
 
 async def test_get_report_tree(demo_org: str) -> None:

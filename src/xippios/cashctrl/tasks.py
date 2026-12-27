@@ -17,15 +17,14 @@ stay empty. Every list task sets ``meta.total`` to upstream's ``total``, its cou
 records matching the request (sdk-core ADR-0034); it is never computed from ``len(data)``.
 
 The persons a task returns are projections without the personal identifiers ``ssn`` and
-``iban`` (sdk-core ADR-0017, ``_person`` and its neighbours), the locations and an order's
-document projections without their bank account numbers (``_location``,
-``_order_document``), an order's detail without its ``hash`` (``_order_detail``), and
-the rows of a
-report, kept as upstream sends them, lose every key named ``ssn`` or ending in ``iban``
-in any letter case and at any depth (``_report``); the endpoint wrappers' read
-models keep them. ``get_report_data`` refuses payroll and people reports by their type,
-read from ``report/tree.json`` before each report (``_report_type``), as the report files read
-it (``_tree_now``).
+``iban`` (sdk-core ADR-0017, ``_person`` and its neighbours), the locations, the
+organisation's bank accounts and an order's document projections without their bank account
+numbers (``_location``, ``_org_bank_account``, ``_order_document``), an order's detail
+without its ``hash`` (``_order_detail``), and the rows of a report, kept as upstream sends
+them, lose every key named ``ssn`` or ending in ``iban`` in any letter case and at any
+depth (``_report``); the endpoint wrappers' read models keep them. ``get_report_data``
+refuses payroll and people reports by their type, read from ``report/tree.json`` before each
+report (``_report_type``), as the report files read it (``_tree_now``).
 
 The journal, person, order and history lists page by offset (``start``, ``limit``),
 resolved once in ``_offset_pages`` (conventions §4). With ``limit`` the task sends one
@@ -107,6 +106,7 @@ from xippios.cashctrl.models import (
     AccountDetail,
     Comparison,
     CostCenter,
+    CostCenterCategory,
     Currency,
     CustomField,
     CustomFieldType,
@@ -131,6 +131,8 @@ from xippios.cashctrl.models import (
     OrderDocumentFormat,
     OrderDocumentProjection,
     OrderType,
+    OrgBankAccount,
+    OrgBankAccountProjection,
     Person,
     PersonCategory,
     PersonDetail,
@@ -142,6 +144,8 @@ from xippios.cashctrl.models import (
     ReportData,
     ReportFormat,
     ReportTreeNode,
+    Rounding,
+    SequenceNumber,
     TaxCode,
     is_identifier_key,
 )
@@ -165,6 +169,8 @@ __all__ = [
     "get_report_tree",
     "list_account_categories",
     "list_accounts",
+    "list_bank_accounts",
+    "list_cost_center_categories",
     "list_cost_centers",
     "list_currencies",
     "list_custom_fields",
@@ -179,6 +185,8 @@ __all__ = [
     "list_person_categories",
     "list_person_titles",
     "list_persons",
+    "list_roundings",
+    "list_sequence_numbers",
     "list_tax_codes",
 ]
 
@@ -212,6 +220,9 @@ MCP_CAPS: Mapping[str, ResultCap] = {
         max_bytes=393_216,
         note="narrow the chart with query, filter, category_id or only_active to see the rest",
     ),
+    "list_bank_accounts": ResultCap(
+        note="narrow the list with query, filter, only_active or only_notes to see the rest"
+    ),
     "list_cost_centers": ResultCap(
         note="narrow the list with query, filter, category_id or only_active to see the rest"
     ),
@@ -244,10 +255,10 @@ the cap cuts those rows of one over its bound, keeps ``total`` and ``properties`
 and adds the note. The demo organisation's balance sheet of 2025, 25 rows with
 its totals, is about 17 KB, some 650 bytes a row, so 64 KB holds a report of about 100
 rows and 128 KB one of about 200; the note names the period parameters (a raised bound
-for a tool that is no reference list). ``list_cost_centers`` keeps the default
-bound and names its filters, and so does ``list_history``, whose whole log may hold far
-more than the bound: a cut is resumed at ``start`` (sdk-core ADR-0038, decision 3), or
-narrowed to one record's history.
+for a tool that is no reference list). ``list_bank_accounts`` and ``list_cost_centers``
+keep the default bound and name their filters, and so does ``list_history``, whose whole
+log may hold far more than the bound: a cut is resumed at ``start`` (sdk-core ADR-0038,
+decision 3), or narrowed to one record's history.
 """
 
 MCP_INSTRUCTIONS = (
@@ -336,7 +347,8 @@ NO_PERIOD_ASSUMED_NOTE = (
     "be for the API user's current one, which get_fiscal_period (over MCP, the tool "
     "cashctrl_get_fiscal_period) names when called without an id."
 )
-"""``NO_PERIOD_NOTE`` for ``list_cost_centers``, whose default period upstream documents nowhere.
+"""``NO_PERIOD_NOTE`` for ``list_cost_centers`` and ``list_bank_accounts``, whose default period
+upstream documents nowhere.
 
 One sentence for its one fact, the assumed period; that no period was sent stands in
 ``meta.request`` (https://github.com/xippios/sdk-cashctrl/issues/191).
@@ -1605,7 +1617,8 @@ async def list_cost_centers_async(
             upstream ignores one it does not know) and ``value`` (a text, or a list of texts
             of which any may match), e.g.
             ``[{"comparison": "eq", "field": "number", "value": "100"}]``.
-        category_id: Only the cost centers of one cost center category, e.g. ``1``.
+        category_id: Only the cost centers of one cost center category, an ``id`` from
+            ``list_cost_center_categories``, e.g. ``1``.
         fiscal_period_id: The fiscal period whose balances are returned, an ``id`` from
             ``list_fiscal_periods``, e.g. ``2``; the current fiscal period, assumed, when left out,
             as ``meta.notes`` then says. The fiscal periods are read first, and an id they lack
@@ -1648,6 +1661,145 @@ async def list_cost_centers_async(
     return Result(data=response.data, meta=meta)
 
 
+async def list_cost_center_categories_async(
+    org: str, *, lang: Lang | None = None
+) -> Result[list[CostCenterCategory]]:
+    """List an organisation's cost center categories, the groups its cost centers are filed in.
+
+    Every category comes back with its ``id`` (the ``category_id`` a cost center carries and
+    ``list_cost_centers`` takes), ``name`` (localised as ``<values><de>...</de></values>``),
+    ``number`` (as text, used for sorting) and ``parent_id``, the category it belongs to. An
+    organisation without categories answers an empty list. No category was observed: the fields
+    are those upstream documents for creating one, each empty where the answer lacks it.
+
+    Args:
+        org: A declared organisation name, e.g. ``demo``.
+        lang: The language asked of upstream, ``de``, ``fr``, ``it`` or ``en``, e.g. ``de``;
+            not sent when left out.
+    """
+    return await _unfiltered_list(
+        org, "account/costcenter/category/list.json", api.account_costcenter_category_list, lang
+    )
+
+
+def _org_bank_account(account: OrgBankAccount) -> OrgBankAccountProjection:
+    """An ``account/bank/list.json`` entry without ``iban`` and ``qr_iban`` (sdk-core ADR-0017)."""
+    return OrgBankAccountProjection.project(account)
+
+
+async def list_bank_accounts_async(
+    org: str,
+    *,
+    query: str | None = None,
+    filter: list[Filter] | None = None,
+    fiscal_period_id: int | None = None,
+    only_active: bool = False,
+    only_notes: bool = False,
+    sort: str | None = None,
+    dir: Direction | None = None,
+    lang: Lang | None = None,
+) -> Result[list[OrgBankAccountProjection]]:
+    """List an organisation's own bank accounts, not those of its persons.
+
+    Every matching bank account comes back with its ``id`` (the ``bank_account_id`` of a
+    location and the ``org_bank_account_id`` of an order's document), ``name`` (localised),
+    ``type`` (``DEFAULT``, ``ORDER``, ``SALARY``, ``HISTORICAL`` or ``OTHER``), ``bic``,
+    ``account_id`` (its account in the chart, whose balance ``list_accounts`` has),
+    ``currency_id``, ``url``, ``notes`` and ``is_inactive``. ``iban`` and ``qr_iban`` are left
+    out. No bank account was observed: the fields are those upstream documents for creating
+    one, each empty where the answer lacks it. ``meta.total`` is upstream's count. ``dir`` and
+    the filters' ``comparison`` are checked first and a wrong one is refused. A
+    ``fiscal_period_id`` reads the fiscal periods first: two requests, eight with the client's
+    retries.
+
+    Args:
+        org: A declared organisation name, e.g. ``demo``.
+        query: Full-text search, e.g. ``"Kontokorrent"``.
+        filter: Filters that must all match, each with ``comparison`` (``eq``, ``like``,
+            ``gt`` or ``lt``; ``like`` when left out), ``field`` (a field of
+            ``account/bank/list.json`` as upstream spells it, e.g. ``type``) and ``value`` (a
+            text, or a list of texts of which any may match), e.g.
+            ``[{"comparison": "eq", "field": "type", "value": "ORDER"}]``.
+        fiscal_period_id: The fiscal period of the balances, an ``id`` from
+            ``list_fiscal_periods``, e.g. ``2``; the current fiscal period, assumed, when left out,
+            as ``meta.notes`` then says. The fiscal periods are read first, and an id they lack
+            is refused with ``InvalidRequestError``.
+        only_active: ``true`` to leave out inactive bank accounts.
+        only_notes: ``true`` to list only bank accounts with notes.
+        sort: The field to sort by, as the list's ``list.json`` spells it, e.g. ``name``
+            (upstream's default).
+        dir: ``ASC`` (upstream's default) or ``DESC``.
+        lang: The language asked of upstream, ``de``, ``fr``, ``it`` or ``en``, e.g. ``de``;
+            not sent when left out. Sent with the list alone: the fiscal periods are read
+            without it.
+    """
+    filters = _check_list_arguments(dir=dir, filter=filter, texts={"query": query, "sort": sort})
+    _check_lang(lang)
+    _check_period_id(fiscal_period_id)
+    await _check_fiscal_period(org, fiscal_period_id)
+    arguments: dict[str, Any] = {
+        "dir": dir,
+        "filter": filters,
+        "fiscal_period_id": fiscal_period_id,
+        "lang": lang,
+        "only_active": only_active or None,
+        "only_notes": only_notes or None,
+        "query": query,
+        "sort": sort,
+    }
+    sent = api.account_bank_list_params(**arguments)
+    answer = await api.account_bank_list(org, **arguments)
+    response = answer.payload
+    meta = _meta(
+        org,
+        "account/bank/list.json",
+        sent,
+        total=response.total,
+        retrieved_at=answer.retrieved_at,
+        notes=_period_notes(fiscal_period_id, NO_PERIOD_ASSUMED_NOTE),
+    )
+    return Result(data=[_org_bank_account(account) for account in response.data], meta=meta)
+
+
+async def list_roundings_async(org: str, *, lang: Lang | None = None) -> Result[list[Rounding]]:
+    """List an organisation's roundings, the ways an order's grand total can be rounded.
+
+    Every rounding comes back with its ``id`` (the ``rounding_id`` of ``create_order`` and
+    ``update_order``), its ``name`` (localised, ``<values><de>Auf 0.05 runden</de><en>Round to
+    0.05</en></values>``), ``rounding`` (the amount rounded to, ``0.05`` for five cents),
+    ``mode`` (``HALF_UP``, ``UP``, ``DOWN``, ...) and ``account_id``, the account that the
+    rounding amount is booked to. CashCtrl creates two in a new organisation, to 0.05 and to 1.00.
+
+    Args:
+        org: A declared organisation name, e.g. ``demo``.
+        lang: The language asked of upstream, ``de``, ``fr``, ``it`` or ``en``, e.g. ``de``;
+            not sent when left out.
+    """
+    return await _unfiltered_list(org, "rounding/list.json", api.rounding_list, lang)
+
+
+async def list_sequence_numbers_async(
+    org: str, *, lang: Lang | None = None
+) -> Result[list[SequenceNumber]]:
+    """List an organisation's sequence numbers, the sequences that number its records.
+
+    Every sequence comes back with its ``id`` (the ``sequence_number_id`` of the write tasks and
+    the ``sequence_nr_id`` of an order category), its ``name`` (localised, what it numbers:
+    ``<values><de>Rechnungen</de><en>Invoices</en></values>``), its ``pattern``
+    (``RE-$y$m$d$nd``: ``$y``, ``$m`` and ``$d`` the date, ``$nd``, ``$nm`` and ``$ny`` a number
+    that starts again each day, month or year, ``$nn`` one that never does), ``current_value``,
+    the pattern filled in for the day of the request (``RE-2612261``), the
+    ``current_*_number`` of each counter, the digits each part is written with,
+    ``last_increment`` and ``is_skip_existing``, whether a number already in use is skipped.
+
+    Args:
+        org: A declared organisation name, e.g. ``demo``.
+        lang: The language asked of upstream, ``de``, ``fr``, ``it`` or ``en``, e.g. ``de``;
+            not sent when left out.
+    """
+    return await _unfiltered_list(org, "sequencenumber/list.json", api.sequencenumber_list, lang)
+
+
 def _location(location: Location) -> LocationProjection:
     """A ``location/list.json`` entry without ``iban`` and ``qr_iban`` (sdk-core ADR-0017)."""
     return LocationProjection.project(location)
@@ -1663,8 +1815,8 @@ async def list_locations_async(
     the headquarters, ``BRANCH``, ``STORAGE`` or ``OTHER``), the company name
     ``org_name``, the address (``address``, ``zip``, ``city``, ``canton``, ``country``,
     and ``full_address`` as printed), the contacts (``email``, ``phone_main``, ``url``),
-    ``vat_uid``, ``bur_nr``, ``bank_account_id`` and ``is_inactive``. The bank account
-    numbers ``iban`` and ``qr_iban`` are left out.
+    ``vat_uid``, ``bur_nr``, ``bank_account_id`` (an ``id`` of ``list_bank_accounts``) and
+    ``is_inactive``. The bank account numbers ``iban`` and ``qr_iban`` are left out.
 
     Args:
         org: A declared organisation name, e.g. ``demo``.
@@ -2883,6 +3035,10 @@ list_person_categories = sync(list_person_categories_async)
 list_person_titles = sync(list_person_titles_async)
 list_account_categories = sync(list_account_categories_async)
 list_cost_centers = sync(list_cost_centers_async)
+list_cost_center_categories = sync(list_cost_center_categories_async)
+list_bank_accounts = sync(list_bank_accounts_async)
+list_roundings = sync(list_roundings_async)
+list_sequence_numbers = sync(list_sequence_numbers_async)
 list_locations = sync(list_locations_async)
 get_report_tree = sync(get_report_tree_async)
 get_report_data = sync(get_report_data_async)
