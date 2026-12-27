@@ -1,0 +1,49 @@
+{
+  "recorded_at": "2026-12-27T01:05:19.529089Z",
+  "request": {
+    "body": null,
+    "body_base64": false,
+    "content_type": null,
+    "method": "GET",
+    "url": "https://demo.cashctrl.com/api/v1/inventory/unit/list.json"
+  },
+  "response": {
+    "body": "{\"total\":5,\"data\":[{\"id\":1,\"created\":\"2026-10-23 07:06:39.0\",\"createdBy\":\"SYSTEM\",\"lastUpdated\":\"2026-10-23 07:06:39.0\",\"lastUpdatedBy\":\"SYSTEM\",\"name\":\"<values><de>Min.</de><en>min.</en><fr>min.</fr><it>min.</it></values>\"},{\"id\":2,\"created\":\"2026-10-23 07:06:39.0\",\"createdBy\":\"SYSTEM\",\"lastUpdated\":\"2026-10-23 07:06:39.0\",\"lastUpdatedBy\":\"SYSTEM\",\"name\":\"<values><de>Std.</de><en>hrs.</en><fr>hrs.</fr><it>ore</it></values>\"},{\"id\":3,\"created\":\"2026-10-23 07:06:39.0\",\"createdBy\":\"SYSTEM\",\"lastUpdated\":\"2026-10-23 07:06:39.0\",\"lastUpdatedBy\":\"SYSTEM\",\"name\":\"<values><de>Tage</de><en>days</en><fr>jours</fr><it>giorni</it></values>\"},{\"id\":4,\"created\":\"2026-10-23 07:06:39.0\",\"createdBy\":\"SYSTEM\",\"lastUpdated\":\"2026-10-23 07:06:39.0\",\"lastUpdatedBy\":\"SYSTEM\",\"name\":\"<values><de>Stk.</de><en>pcs.</en><fr>pcs.</fr><it>pz.</it></values>\"},{\"id\":5,\"created\":\"2026-10-23 07:06:39.0\",\"createdBy\":\"SYSTEM\",\"lastUpdated\":\"2026-10-23 07:06:39.0\",\"lastUpdatedBy\":\"SYSTEM\",\"name\":\"<values><de>Jahre</de><en>years</en><fr>ann\u00e9es</fr><it>anni</it></values>\"}]}",
+    "body_base64": false,
+    "headers": [
+      [
+        "cache-control",
+        "must-revalidate"
+      ],
+      [
+        "content-type",
+        "application/json;charset=utf-8"
+      ],
+      [
+        "date",
+        "Sun, 27 Dec 2026 01:05:20 GMT"
+      ],
+      [
+        "etag",
+        "\"1797571065907-gzip\""
+      ],
+      [
+        "set-cookie",
+        "REDACTED"
+      ],
+      [
+        "vary",
+        "Accept-Encoding"
+      ],
+      [
+        "via",
+        "1.1 Caddy"
+      ],
+      [
+        "x-cashctrl-requests-left",
+        "299"
+      ]
+    ],
+    "status": 200
+  }
+}

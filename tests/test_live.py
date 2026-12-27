@@ -932,26 +932,27 @@ async def test_list_units(demo_org: str) -> None:
     result = await tasks.list_units_async(demo_org)
     assert result.meta.request == {"org": demo_org}
     assert result.meta.tenant == demo_org
-    assert result.meta.total == len(result.data)
-    assert all(isinstance(unit.name, str | None) for unit in result.data)
+    assert result.meta.total == len(result.data) > 0, "a new organisation holds five"
+    assert all(unit.name for unit in result.data)
 
 
 async def test_list_articles(demo_org: str) -> None:
-    # One page: a limit sends one request, whatever the list holds.
+    # The demo organisation holds none, so nothing is asserted of a record (ADR-0001). One page:
+    # a limit sends one request, whatever the list holds.
     result = await tasks.list_articles_async(demo_org, limit=5)
     assert result.meta.request == {"org": demo_org, "start": 0, "limit": 5}
     assert result.meta.tenant == demo_org
     assert len(result.data) <= 5
     assert result.meta.total is not None
     assert result.meta.total >= len(result.data)
-    assert all(isinstance(article.sales_price, Decimal | None) for article in result.data)
 
 
 async def test_list_certificate_templates(demo_org: str) -> None:
     result = await tasks.list_certificate_templates_async(demo_org)
     assert result.meta.request == {"org": demo_org}
     assert result.meta.tenant == demo_org
-    assert result.meta.total == len(result.data)
+    assert result.meta.total == len(result.data) > 0, "a new organisation holds five"
+    assert all(template.element_count == len(template.elements) for template in result.data)
     ids = {template.id for template in result.data}
     assert all(template.parent_id in ids for template in result.data if template.parent_id)
 
@@ -960,8 +961,8 @@ async def test_list_insurance_types(demo_org: str) -> None:
     result = await tasks.list_insurance_types_async(demo_org)
     assert result.meta.request == {"org": demo_org}
     assert result.meta.tenant == demo_org
-    assert result.meta.total == len(result.data)
-    assert all(isinstance(insurance.name, str | None) for insurance in result.data)
+    assert result.meta.total == len(result.data) > 0, "a new organisation holds seven"
+    assert any(insurance.codes for insurance in result.data), "two of the seven hold codes"
 
 
 async def test_get_report_tree(demo_org: str) -> None:

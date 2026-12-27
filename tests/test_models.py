@@ -66,6 +66,9 @@ RECORDS: dict[str, tuple[str | int, ...]] = {
     "LocationProjection": ("location_list", "default", 0),
     "Rounding": ("rounding_list", "default", 0),
     "SequenceNumber": ("sequencenumber_list", "default", 0),
+    "Unit": ("inventory_unit_list", "default", 0),
+    "CertificateTemplate": ("salary_certificate_template_list", "default", 0),
+    "InsuranceType": ("salary_insurance_type_list", "default", 0),
 }
 """Where a recorded record of each model stands: the fixture's wrapper and case, then the way
 into the answer's ``data``."""
