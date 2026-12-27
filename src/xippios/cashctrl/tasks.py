@@ -1174,8 +1174,9 @@ async def list_orders_async(
         status_id: Only the orders in one status, e.g. ``12``.
         person_id: Only the orders of one person, an ``id`` from ``list_persons``,
             e.g. ``10``.
-        group_id: Only the orders of one order group (dossier), e.g. ``3``. An id that
-            no category, status, person or group has answers no order, ``total`` 0.
+        group_id: Only the orders of one order group (dossier), the ``group_id`` of an
+            order listed here, e.g. ``3``, since upstream documents no list of groups. An
+            id that no category, status, person or group has answers no order, ``total`` 0.
         only_open: ``true`` for open orders only (a status like Open, not Paid).
         only_overdue: ``true`` for orders past their due date only.
         only_cost_centers: ``true`` for orders with cost centers only.
@@ -1388,7 +1389,8 @@ async def list_history_async(
             e.g. ``5``; the whole organisation's history is long.
         person_id: Only the history of one person, an ``id`` from ``list_persons``,
             e.g. ``3``.
-        statement_id: Only the history of one salary statement, its id, e.g. ``4``.
+        statement_id: Only the history of one salary statement, its id, e.g. ``4``. No
+            task lists the statements, which are payroll records.
         query: Full-text search, e.g. ``"EK-2026-001"``.
         filter: Filters that must all match, each with ``comparison`` (``eq``, ``like``,
             ``gt`` or ``lt``; ``like`` when left out), ``field`` (a field of
@@ -2634,7 +2636,9 @@ async def download_orders_async(
         status_id: Only the orders in one status, e.g. ``12``.
         person_id: Only the orders of one person, an ``id`` from ``list_persons``,
             e.g. ``10``.
-        group_id: Only the orders of one order group (dossier), e.g. ``3``.
+        group_id: Only the orders of one order group (dossier), the ``group_id`` of an
+            order from ``list_orders``, e.g. ``3``, since upstream documents no list of
+            groups.
         only_open: ``True`` for open orders only (a status like Open, not Paid).
         only_overdue: ``True`` for orders past their due date only.
         only_cost_centers: ``True`` for orders with cost centers only.

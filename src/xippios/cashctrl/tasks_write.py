@@ -759,7 +759,8 @@ async def create_journal_entry_async(
             ``RESPONSIBLE_PERSON`` or ``EMAIL``.
         notify_email: The address notified with ``notify_type`` ``EMAIL``.
         notify_person_id: The person notified with ``notify_type`` ``PERSON``.
-        notify_user_id: The user notified with ``notify_type`` ``USER``.
+        notify_user_id: The user notified with ``notify_type`` ``USER``. Upstream documents
+            no list of users, so no task gives the id.
         custom: Custom field values by upstream's name, ``customField<id>`` with an
             ``id`` from ``list_custom_fields`` (``type`` ``JOURNAL``), e.g.
             ``{"customField1": "Projekt A"}``.
@@ -889,7 +890,8 @@ async def update_journal_entry_async(
         notify_type: ``NONE``, ``USER``, ``PERSON``, ``RESPONSIBLE_PERSON`` or ``EMAIL``.
         notify_email: The address notified with ``notify_type`` ``EMAIL``.
         notify_person_id: The person notified with ``notify_type`` ``PERSON``.
-        notify_user_id: The user notified with ``notify_type`` ``USER``.
+        notify_user_id: The user notified with ``notify_type`` ``USER``. Upstream documents
+            no list of users, so no task gives the id.
         custom: Custom field values to set by upstream's name, ``customField<id>`` with
             an ``id`` from ``list_custom_fields`` (``type`` ``JOURNAL``), e.g.
             ``{"customField1": "Projekt B"}``; the other stored values are kept.
@@ -1331,7 +1333,8 @@ async def create_person_async(
         superior_id: The superior, an ``id`` from ``list_persons``.
         notes: Notes, limited HTML allowed.
         attachments: Files to attach, e.g. ``[{"file_id": 24}]``.
-        user_id: The CashCtrl user linked to an employee.
+        user_id: The CashCtrl user linked to an employee. Upstream documents no list of
+            users, so no task gives the id.
         is_auto_fill_responsible_person: ``true`` fills this person in as responsible
             person on order documents (with ``user_id``).
         location_id: The employee's workplace, an ``id`` from ``list_locations``.
@@ -1514,7 +1517,8 @@ async def update_person_async(
         superior_id: The superior, an ``id`` from ``list_persons``.
         notes: Notes, limited HTML allowed.
         attachments: Files to attach, replacing the stored ones, e.g. ``[{"file_id": 24}]``.
-        user_id: The CashCtrl user linked to an employee.
+        user_id: The CashCtrl user linked to an employee. Upstream documents no list of
+            users, so no task gives the id.
         is_auto_fill_responsible_person: ``true`` fills this person in as responsible
             person on order documents.
         location_id: The employee's workplace, an ``id`` from ``list_locations``.
@@ -1765,7 +1769,9 @@ async def create_order_async(
         currency_rate: The exchange rate into the default currency, e.g. ``0.92``.
         sequence_number_id: The sequence number that generates ``nr``, an ``id`` from
             ``list_sequence_numbers``; the category's when left out.
-        group_id: The order group (dossier) to put the order in, e.g. ``3``.
+        group_id: The order group (dossier) to put the order in, the ``group_id`` of an
+            order from ``list_orders``, e.g. ``3``, since upstream documents no list of
+            groups.
         previous_id: The order this one continues (offer to invoice), e.g. ``2``.
         responsible_person_id: The responsible person, an ``id`` from ``list_persons``.
         rounding_id: The rounding of the grand total, an ``id`` from ``list_roundings``,
@@ -1780,7 +1786,8 @@ async def create_order_async(
         notify_type: ``NONE``, ``USER``, ``PERSON``, ``RESPONSIBLE_PERSON`` or ``EMAIL``.
         notify_email: The address notified with ``notify_type`` ``EMAIL``.
         notify_person_id: The person notified with ``notify_type`` ``PERSON``.
-        notify_user_id: The user notified with ``notify_type`` ``USER``.
+        notify_user_id: The user notified with ``notify_type`` ``USER``. Upstream documents
+            no list of users, so no task gives the id.
         custom: Custom field values by upstream's name, ``customField<id>`` with an
             ``id`` from ``list_custom_fields`` (``type`` ``ORDER``), e.g.
             ``{"customField3": "A-17"}``.
@@ -2072,7 +2079,8 @@ async def update_order_async(
         currency_rate: The exchange rate into the default currency, e.g. ``0.92``.
         sequence_number_id: The sequence number that generates ``nr``, an ``id`` from
             ``list_sequence_numbers``, e.g. ``1``.
-        group_id: The order group (dossier) of the order, e.g. ``3``.
+        group_id: The order group (dossier) of the order, the ``group_id`` of an order
+            from ``list_orders``, e.g. ``3``, since upstream documents no list of groups.
         previous_id: The order this one continues (offer to invoice), e.g. ``2``.
         responsible_person_id: The responsible person, an ``id`` from ``list_persons``.
         rounding_id: The rounding of the grand total, an ``id`` from ``list_roundings``,
@@ -2087,7 +2095,8 @@ async def update_order_async(
         notify_type: ``NONE``, ``USER``, ``PERSON``, ``RESPONSIBLE_PERSON`` or ``EMAIL``.
         notify_email: The address notified with ``notify_type`` ``EMAIL``.
         notify_person_id: The person notified with ``notify_type`` ``PERSON``.
-        notify_user_id: The user notified with ``notify_type`` ``USER``.
+        notify_user_id: The user notified with ``notify_type`` ``USER``. Upstream documents
+            no list of users, so no task gives the id.
         custom: Custom field values to set by upstream's name, ``customField<id>`` with
             an ``id`` from ``list_custom_fields`` (``type`` ``ORDER``), e.g.
             ``{"customField3": "A-18"}``; the other stored values are kept.
