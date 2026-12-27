@@ -3263,7 +3263,7 @@ def test_list_certificate_templates_replays_the_recorded_list(
         assert template.system is template.is_system is True
     elements = {element.id: element for element in form.elements}
     ssn, transport, gross = elements[3], elements[8], elements[24]
-    assert (ssn.code, ssn.text, ssn.calculation) == ("C", "$employeeSsn", ""), "never a number"
+    assert (ssn.code, ssn.text, ssn.calculation) == ("C", "$employeeSsn", "")
     assert (ssn.x, ssn.y, ssn.alignment, ssn.pos) == (Decimal("2.2"), Decimal("1.87"), "LEFT", 2)
     assert (ssn.data_type, ssn.field_info, ssn.is_overridable) == (None, None, False)
     assert (transport.code, transport.data_type) == ("F", "CHECKBOX")
@@ -3464,16 +3464,16 @@ def test_a_nested_model_holds_every_field_of_its_objects(
     fixtures_dir: Path, name: str, case: tuple[str, str]
 ) -> None:
     """As the rows' own model does: upstream's names, and every parameter of the nested table."""
-    outer, field = case
+    outer, holder = case
     wrapper, create = RECORDED_MODELS[outer]
     rows = recorded_body(fixtures_dir, wrapper, "default")["data"]
+    objects = [item for row in rows for item in row[holder]]
     model = getattr(models, name)
     spelled = {field.validation_alias or name for name, field in model.model_fields.items()}
-    objects = [item for row in rows for item in row[field]]
     assert objects
     assert all(set(item) == spelled for item in objects)
-    documented = {name for name, _ in documented_parameters()[create]}
-    nested = {name.removeprefix(f"{field}.") for name in documented if name.startswith(f"{field}.")}
+    documented = [name for name, _ in documented_parameters()[create]]
+    nested = {n.removeprefix(f"{holder}.") for n in documented if n.startswith(f"{holder}.")}
     assert nested
     assert nested <= spelled
 
