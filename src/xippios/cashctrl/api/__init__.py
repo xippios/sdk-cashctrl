@@ -41,6 +41,11 @@ from xippios.cashctrl.api.customfield_list import customfield_list, customfield_
 from xippios.cashctrl.api.fiscalperiod_list import fiscalperiod_list
 from xippios.cashctrl.api.fiscalperiod_read import fiscalperiod_read
 from xippios.cashctrl.api.history_list import history_list, history_list_params
+from xippios.cashctrl.api.inventory_article_list import (
+    inventory_article_list,
+    inventory_article_list_params,
+)
+from xippios.cashctrl.api.inventory_unit_list import inventory_unit_list
 from xippios.cashctrl.api.journal_create import journal_create, journal_fields
 from xippios.cashctrl.api.journal_delete import journal_delete
 from xippios.cashctrl.api.journal_list import journal_list, journal_list_params
@@ -114,6 +119,8 @@ from xippios.cashctrl.api.report_element_download_xlsx import report_element_dow
 from xippios.cashctrl.api.report_element_download_xml import report_element_download_xml
 from xippios.cashctrl.api.report_tree import report_tree
 from xippios.cashctrl.api.rounding_list import rounding_list
+from xippios.cashctrl.api.salary_certificate_template_list import salary_certificate_template_list
+from xippios.cashctrl.api.salary_insurance_type_list import salary_insurance_type_list
 from xippios.cashctrl.api.sequencenumber_list import sequencenumber_list
 from xippios.cashctrl.api.tax_list import tax_list
 
@@ -141,6 +148,9 @@ __all__ = [
     "fiscalperiod_read",
     "history_list",
     "history_list_params",
+    "inventory_article_list",
+    "inventory_article_list_params",
+    "inventory_unit_list",
     "journal_create",
     "journal_delete",
     "journal_fields",
@@ -205,6 +215,8 @@ __all__ = [
     "report_element_download_xml",
     "report_tree",
     "rounding_list",
+    "salary_certificate_template_list",
+    "salary_insurance_type_list",
     "sequencenumber_list",
     "tax_list",
 ]

@@ -98,12 +98,14 @@ __all__ = [
     "AddressType",
     "Allocation",
     "AllocationInput",
+    "Article",
     "AttachmentInput",
     "BankAccount",
     "BankAccountInput",
     "BankAccountProjection",
     "BankAccountType",
     "Canton",
+    "CertificateTemplate",
     "ChildInput",
     "Color",
     "Comparison",
@@ -119,6 +121,7 @@ __all__ = [
     "FiscalPeriod",
     "HistoryEntry",
     "InsuranceContractInput",
+    "InsuranceType",
     "JournalEntry",
     "JournalEntryDetail",
     "JournalEntryDetailProjection",
@@ -171,6 +174,7 @@ __all__ = [
     "TaxCode",
     "TaxComponent",
     "TaxRate",
+    "Unit",
     "WriteAnswer",
     "WritePreview",
     "WriteResult",
@@ -2053,6 +2057,106 @@ class SequenceNumber(_AuditFields):
     last_increment: datetime | None = Field(default=None, validation_alias="lastIncrement")
     skip_existing: bool = Field(validation_alias="skipExisting")
     is_skip_existing: bool = Field(validation_alias="isSkipExisting")
+
+
+class Unit(UpstreamModel):
+    """One unit, an entry of ``inventory/unit/list.json`` (``docs/upstream/inventory.md``).
+
+    What an article or an order item is counted in, such as pieces or hours. Its ``id`` is the
+    ``unit_id`` of an article and of an order's item. No record was observed, so it is typed from
+    the table of ``inventory/unit/create.json`` alone, every field but ``id`` optional
+    (ADR-0001): ``name`` (localised).
+    """
+
+    id: int
+    name: str | None = None
+
+
+class Article(UpstreamModel):
+    """One article, an entry of ``inventory/article/list.json`` (``docs/upstream/inventory.md``).
+
+    A physical product that can have a stock, or a service. Its ``id`` is the ``inventory_id`` of
+    an order's item. No record was observed, so it is typed from the table of
+    ``inventory/article/create.json`` alone, every field but ``id`` optional (ADR-0001): ``nr``
+    (the article number, text), ``name`` and ``description`` (localised); ``category_id``,
+    ``currency_id``, ``sequence_number_id`` (the sequence that generates ``nr``) and
+    ``location_id`` (the building), with ``bin_location`` the place in it; ``sales_price`` and
+    ``last_purchase_price``, net unless ``is_sales_price_gross`` or ``is_purchase_price_gross``;
+    ``is_stock_article``, whether a stock is tracked, with ``stock``, ``min_stock`` and
+    ``max_stock``; ``is_inactive``, ``notes`` (HTML), ``custom`` (the custom fields' XML) and
+    ``attachments`` (documented as a list of ``{fileId}``, its items kept as sent). ``unit_id``
+    is documented as a TEXT that holds a unit's id and is kept as sent.
+    """
+
+    id: int
+    nr: str | None = None
+    name: str | None = None
+    description: str | None = None
+    category_id: int | None = Field(default=None, validation_alias="categoryId")
+    unit_id: JsonValue = Field(default=None, validation_alias="unitId")
+    currency_id: int | None = Field(default=None, validation_alias="currencyId")
+    sales_price: Decimal | None = Field(default=None, validation_alias="salesPrice")
+    is_sales_price_gross: bool | None = Field(default=None, validation_alias="isSalesPriceGross")
+    last_purchase_price: Decimal | None = Field(default=None, validation_alias="lastPurchasePrice")
+    is_purchase_price_gross: bool | None = Field(
+        default=None, validation_alias="isPurchasePriceGross"
+    )
+    is_stock_article: bool | None = Field(default=None, validation_alias="isStockArticle")
+    stock: Decimal | None = None
+    min_stock: Decimal | None = Field(default=None, validation_alias="minStock")
+    max_stock: Decimal | None = Field(default=None, validation_alias="maxStock")
+    location_id: int | None = Field(default=None, validation_alias="locationId")
+    bin_location: str | None = Field(default=None, validation_alias="binLocation")
+    sequence_number_id: int | None = Field(default=None, validation_alias="sequenceNumberId")
+    notes: str | None = None
+    custom: str | None = None
+    attachments: list[JsonValue] | None = None
+    is_inactive: bool | None = Field(default=None, validation_alias="isInactive")
+
+
+class CertificateTemplate(UpstreamModel):
+    """One certificate template, an entry of ``salary/certificate/template/list.json``.
+
+    How the salary certificate form (Form 11 in Switzerland) is filled in, a setting and no
+    payroll record (``docs/upstream/salary.md``, "Certificate template"). Its ``id`` is the
+    ``certificate_template_id`` of ``create_person`` and ``update_person``. No record was
+    observed, so it is typed from the table of ``salary/certificate/template/create.json`` alone,
+    every field but ``id`` optional (ADR-0001): ``name``; ``elements``, the texts and amounts
+    printed on the form, documented as a list of objects and its items kept as sent; ``file_id``,
+    the form's PDF; ``parent_id``, the template that PDF and elements are inherited from;
+    ``is_default``, ``is_inactive``; ``mail_subject`` and ``mail_template_id``, for sending the
+    certificate by e-mail; and ``org_location_id``, the location that gives the organisation's
+    address and phone number.
+    """
+
+    id: int
+    name: str | None = None
+    parent_id: int | None = Field(default=None, validation_alias="parentId")
+    file_id: int | None = Field(default=None, validation_alias="fileId")
+    elements: list[JsonValue] | None = None
+    org_location_id: int | None = Field(default=None, validation_alias="orgLocationId")
+    mail_subject: str | None = Field(default=None, validation_alias="mailSubject")
+    mail_template_id: int | None = Field(default=None, validation_alias="mailTemplateId")
+    is_default: bool | None = Field(default=None, validation_alias="isDefault")
+    is_inactive: bool | None = Field(default=None, validation_alias="isInactive")
+
+
+class InsuranceType(UpstreamModel):
+    """One insurance type, an entry of ``salary/insurance/type/list.json``.
+
+    A kind of social insurance, such as AHV or BVG, a setting and no payroll record
+    (``docs/upstream/salary.md``, "Insurance type"). Its ``id`` is the ``type_id`` of an
+    insurance contract of ``create_person`` and ``update_person``. No record was observed, so it
+    is typed from the table of ``salary/insurance/type/create.json`` alone, every field but
+    ``id`` optional (ADR-0001): ``name`` and ``description`` (localised), and ``codes`` (such as
+    A1 or A2), documented as a TEXT that holds a JSON array of ``{name, description}`` and kept
+    as sent.
+    """
+
+    id: int
+    name: str | None = None
+    description: str | None = None
+    codes: JsonValue = None
 
 
 class _LocationFields(_AuditFields):
