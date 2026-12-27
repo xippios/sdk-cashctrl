@@ -5,6 +5,46 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/) (pre-1.0: breaking changes bump the minor).
 A released section stands as its tag carries it, since it is that tag's message.
 
+## [0.8.1] - 2026-12-27
+
+### Added
+
+- `list_units`, `list_articles`, `list_certificate_templates` and `list_insurance_types` list
+  an organisation's units, its articles, its salary certificate templates and its insurance
+  types, each with its MCP tool and its HTTP route. They give the ids that the write tools take
+  as `unit_id` and `inventory_id` of an order's item, as `certificate_template_id` of a person
+  and as `type_id` of its insurance contracts. `list_articles` pages by `start` and `limit`, and
+  no article was observed, so its fields are those that CashCtrl documents for creating one,
+  each empty where the answer lacks it.
+  (ADR-0001, https://github.com/xippios/sdk-cashctrl/issues/81)
+- `list_cost_center_categories`, `list_bank_accounts`, `list_roundings` and
+  `list_sequence_numbers` list an organisation's cost center categories, its own bank accounts
+  without `iban` and `qr_iban`, its roundings and its sequence numbers, each with its MCP tool
+  and its HTTP route. They give the ids that `list_cost_centers` takes as `category_id` and the
+  write tools as `rounding_id` and `sequence_number_id`. No cost center category and no bank
+  account was observed, so the fields of these two lists are those that CashCtrl documents for
+  creating one, each empty where the answer lacks it.
+  (ADR-0001, https://github.com/xippios/sdk-cashctrl/issues/81)
+- Every read task that sends a request takes `lang`, one of `de`, `fr`, `it` and `en`, as the
+  write tasks do, and so does its MCP tool and its HTTP route. It is sent with the task's own
+  request and recorded in `meta.request`, and another value is refused before anything is
+  sent. With `de` CashCtrl refuses an unknown account in German and writes the balance sheet's
+  texts and column titles in German, and no other read is known to change.
+  (https://github.com/xippios/sdk-cashctrl/issues/188)
+
+### Changed
+
+- The four audit fields stand once in the code, in a mixin, and the read tasks that take
+  `org` and `lang` alone share one helper, where 17 models and eight tasks of 0.8.0 repeated
+  them. Every model keeps its fields in their order, which a test now holds. Nothing changes
+  for a caller. (https://github.com/xippios/sdk-cashctrl/issues/66)
+- The demo seeder `scripts/seed_demo.py` takes its form encoding, its content type and its
+  subdomain check from the package, and the write tasks take their check of a whole number
+  from the read tasks, where each kept a copy. The copies that stay, the seeder's pace and its
+  reading of a refusal and the marker of the recorder and the live tests, say why. Nothing
+  changes for a caller.
+  (https://github.com/xippios/sdk-cashctrl/issues/103)
+
 ## [0.8.0] - 2026-12-19
 
 ### Added
